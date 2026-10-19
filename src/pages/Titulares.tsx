@@ -1,0 +1,359 @@
+﻿import { useEffect, useState, useCallback } from 'react';
+import { Plus, PencilLine, Archive, ArchiveRestore, Mail, Phone, User, Building } from 'lucide-react';
+
+import { PageHeader }  from '@/components/layout/PageHeader';
+import { Button }      from '@/components/ui/button';
+import { Badge }       from '@/components/ui/badge';
+import { Input, Textarea } from '@/components/ui/input';
+import { Select, SelectOption } from '@/components/ui/select';
+import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/ui/dialog';
+import { confirm } from '@tauri-apps/plugin-dialog';
+import { titulares as api } from '@/api';
+import type { Titular } from '@/types';
+import { useTitular } from '@/context/TitularContext';
+
+const BLANK: Partial<Omit<Titular,'id'|'codigo'|'creado_en'|'modificado_en'>> = {
+  tipo_persona: 'fisica',
+  nombre: '',
+  pais_residencia: 'ES',
+  regimen_iva: 'general',
+  deducibilidad_iva: 'total',
+  idioma: 'es',
+  plazo_pago_dias: 30,
+};
+
+export function TitularesPage() {
+  const { recargar: recargarSidebar } = useTitular();
+  const [items, setItems]       = useState<Titular[]>([]);
+  const [loading, setLoading]   = useState(true);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editing, setEditing]       = useState<Titular | null>(null);
+  const [saving, setSaving]         = useState(false);
+  const [form, setForm]             = useState<typeof BLANK>(BLANK);
+  const [errors, setErrors]         = useState<Record<string,string>>({});
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try { setItems(await api.listar()); }
+    catch (e) { console.error(e); }
+    finally { setLoading(false); }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  function openNew() {
+    setEditing(null);
+    setForm(BLANK);
+    setErrors({});
+    setDialogOpen(true);
+  }
+
+  function openEdit(t: Titular) {
+    setEditing(t);
+    setForm({
+      tipo_persona: t.tipo_persona as 'fisica' | 'juridica',
+      nombre: t.nombre,
+      nif: t.nif ?? undefined,
+      nombre_comercial: t.nombre_comercial ?? undefined,
+      telefono: t.telefono ?? undefined,
+      email: t.email ?? undefined,
+      direccion: t.direccion ?? undefined,
+      cp: t.cp ?? undefined,
+      municipio: t.municipio ?? undefined,
+      provincia: t.provincia ?? undefined,
+      pais_residencia: t.pais_residencia,
+      regimen_iva: t.regimen_iva as 'general'|'simplificado'|'recargo_equivalencia'|'exento'|'otro',
+      deducibilidad_iva: t.deducibilidad_iva as 'total'|'no_deducible'|'prorrata'|'pendiente',
+      email_facturacion: t.email_facturacion ?? undefined,
+      idioma: t.idioma,
+      plazo_pago_dias: t.plazo_pago_dias,
+      notas: t.notas ?? undefined,
+    });
+    setErrors({});
+    setDialogOpen(true);
+  }
+
+  function validate() {
+    const e: Record<string,string> = {};
+    if (!form.nombre?.trim()) e.nombre = 'El nombre es obligatorio';
+    return e;
+  }
+
+  async function handleSave() {
+    const e = validate();
+    if (Object.keys(e).length > 0) { setErrors(e); return; }
+    setSaving(true);
+    try {
+      const input = {
+        tipo_persona: form.tipo_persona ?? 'fisica',
+        nombre: form.nombre!.trim(),
+        nif: form.nif?.trim() || null,
+        nombre_comercial: form.nombre_comercial?.trim() || null,
+        telefono: form.telefono?.trim() || null,
+        email: form.email?.trim() || null,
+        direccion: form.direccion?.trim() || null,
+        cp: form.cp?.trim() || null,
+        municipio: form.municipio?.trim() || null,
+        provincia: form.provincia?.trim() || null,
+        domicilio_fiscal: null,
+        pais_residencia: form.pais_residencia ?? 'ES',
+        regimen_iva: form.regimen_iva ?? 'general',
+        deducibilidad_iva: form.deducibilidad_iva ?? 'total',
+        email_facturacion: form.email_facturacion?.trim() || null,
+        logotipo_ruta: null,
+        idioma: form.idioma ?? 'es',
+        plazo_pago_dias: Number(form.plazo_pago_dias ?? 30),
+        estado: 'activo' as const,
+        notas: form.notas?.trim() || null,
+        archivado_en: null,
+      };
+      if (editing) await api.actualizar(editing.id, input);
+      else         await api.crear(input);
+      setDialogOpen(false);
+      await load();
+      recargarSidebar();
+    } catch (err) { console.error(err); }
+    finally { setSaving(false); }
+  }
+
+  async function handleArchivar(t: Titular) {
+    const ok = await confirm(`¿Archivar el titular "${t.nombre}"?`, { title: 'Archivar titular', kind: 'warning' });
+    if (!ok) return;
+    try { await api.archivar(t.id); await load(); recargarSidebar(); }
+    catch (e) { console.error(e); }
+  }
+
+  async function handleDesarchivar(t: Titular) {
+    const ok = await confirm(`¿Restaurar el titular "${t.nombre}"?`, { title: 'Restaurar titular', kind: 'info' });
+    if (!ok) return;
+    try { await api.desarchivar(t.id); await load(); recargarSidebar(); }
+    catch (e) { console.error(e); }
+  }
+
+  const activos    = items.filter(t => t.estado === 'activo');
+  const archivados = items.filter(t => t.estado === 'archivado');
+
+  return (
+    <>
+      <PageHeader
+        title="Titulares"
+        subtitle={loading ? '' : `${activos.length} activo${activos.length !== 1 ? 's' : ''}`}
+        actions={
+          <Button size="sm" variant="primary" onClick={openNew}>
+            <Plus size={13} /> Nuevo titular
+          </Button>
+        }
+      />
+
+      <div className="flex-1 overflow-y-auto">
+        {loading ? (
+          <div className="flex items-center justify-center py-20 text-[#484f58] text-[14px]">Cargando…</div>
+        ) : items.length === 0 ? (
+          <EmptyState onNew={openNew} />
+        ) : (
+          <>
+            {activos.length > 0 && (
+              <TitularList items={activos} onEdit={openEdit} onArchivar={handleArchivar} />
+            )}
+            {archivados.length > 0 && (
+              <section className="px-6 py-4">
+                <h3 className="text-[11px] font-semibold uppercase tracking-widest text-[#484f58] mb-3">
+                  Archivados ({archivados.length})
+                </h3>
+                <TitularList items={archivados} onEdit={openEdit} onArchivar={() => {}} onDesarchivar={handleDesarchivar} archived />
+              </section>
+            )}
+          </>
+        )}
+      </div>
+
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+        <DialogContent
+          title={editing ? `Editar ${editing.codigo}` : 'Nuevo titular'}
+          description={editing ? editing.nombre : 'Propietario o sociedad que figura en las facturas'}
+          className="max-w-xl"
+        >
+          <TitularForm
+            form={form}
+            errors={errors}
+            onChange={(k, v) => setForm(f => ({ ...f, [k]: v }))}
+          />
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button size="sm" variant="secondary">Cancelar</Button>
+            </DialogClose>
+            <Button size="sm" variant="primary" onClick={handleSave} disabled={saving}>
+              {saving ? 'Guardando…' : editing ? 'Guardar cambios' : 'Crear titular'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+// ── Lista ─────────────────────────────────────────────────────
+
+function TitularList({
+  items, onEdit, onArchivar, onDesarchivar, archived = false,
+}: {
+  items:          Titular[];
+  onEdit:         (t: Titular) => void;
+  onArchivar:     (t: Titular) => void;
+  onDesarchivar?: (t: Titular) => void;
+  archived?:      boolean;
+}) {
+  return (
+    <table className="w-full text-[14px]">
+      <thead>
+        <tr className="border-b border-[#30363d] text-left">
+          <th className="px-6 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Código</th>
+          <th className="px-6 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Nombre</th>
+          <th className="px-6 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">NIF</th>
+          <th className="px-6 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Contacto</th>
+          <th className="px-6 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">IVA</th>
+          <th className="px-6 py-2 w-20"></th>
+        </tr>
+      </thead>
+      <tbody>
+        {items.map(t => (
+          <tr key={t.id} className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
+            <td className="px-6 py-3">
+              <span className="font-mono text-[13px] text-[#8b949e]">{t.codigo}</span>
+            </td>
+            <td className="px-6 py-3">
+              <div className="flex items-center gap-2">
+                {t.tipo_persona === 'juridica'
+                  ? <Building size={13} className="text-[#484f58] shrink-0" />
+                  : <User size={13} className="text-[#484f58] shrink-0" />
+                }
+                <div>
+                  <p className={`font-medium leading-tight ${archived ? 'text-[#8b949e]' : 'text-[#e6edf3]'}`}>{t.nombre}</p>
+                  {t.nombre_comercial && (
+                    <p className="text-[12px] text-[#8b949e] mt-0.5">{t.nombre_comercial}</p>
+                  )}
+                </div>
+              </div>
+            </td>
+            <td className="px-6 py-3">
+              <span className="font-mono text-[13px] text-[#8b949e]">{t.nif ?? '—'}</span>
+            </td>
+            <td className="px-6 py-3">
+              <div className="flex flex-col gap-0.5">
+                {t.email && (
+                  <span className="flex items-center gap-1 text-[13px] text-[#8b949e]">
+                    <Mail size={11} className="opacity-50" />{t.email}
+                  </span>
+                )}
+                {t.telefono && (
+                  <span className="flex items-center gap-1 text-[13px] text-[#8b949e]">
+                    <Phone size={11} className="opacity-50" />{t.telefono}
+                  </span>
+                )}
+                {!t.email && !t.telefono && <span className="text-[#484f58]">—</span>}
+              </div>
+            </td>
+            <td className="px-6 py-3">
+              <Badge variant="muted">{t.regimen_iva.replace('_', ' ')}</Badge>
+            </td>
+            <td className="px-6 py-3">
+              <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                {archived ? (
+                  <button onClick={() => onDesarchivar?.(t)} className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#3fb950]/10 hover:text-[#3fb950]" title="Restaurar">
+                    <ArchiveRestore size={13} />
+                  </button>
+                ) : (
+                  <>
+                    <button onClick={() => onEdit(t)} className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]" title="Editar">
+                      <PencilLine size={13} />
+                    </button>
+                    <button onClick={() => onArchivar(t)} className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]" title="Archivar">
+                      <Archive size={13} />
+                    </button>
+                  </>
+                )}
+              </div>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+// ── Formulario ────────────────────────────────────────────────
+
+function TitularForm({
+  form, errors, onChange,
+}: {
+  form:    typeof BLANK;
+  errors:  Record<string,string>;
+  onChange: (k: string, v: unknown) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="grid grid-cols-2 gap-4">
+        <Select label="Tipo de persona" value={form.tipo_persona ?? 'fisica'} onChange={e => onChange('tipo_persona', e.target.value)}>
+          <SelectOption value="fisica">Persona física</SelectOption>
+          <SelectOption value="juridica">Persona jurídica</SelectOption>
+        </Select>
+        <Input label="NIF / CIF" value={form.nif ?? ''} onChange={e => onChange('nif', e.target.value)} placeholder="00000000A" className="font-mono" />
+      </div>
+
+      <Input label="Nombre completo / razón social" required value={form.nombre ?? ''} onChange={e => onChange('nombre', e.target.value)} error={errors.nombre} placeholder="Nombre tal como aparece en facturas" />
+
+      <Input label="Nombre comercial" value={form.nombre_comercial ?? ''} onChange={e => onChange('nombre_comercial', e.target.value)} placeholder="Nombre corto o comercial (opcional)" />
+
+      <div className="grid grid-cols-2 gap-4">
+        <Input label="Teléfono" type="tel" value={form.telefono ?? ''} onChange={e => onChange('telefono', e.target.value)} placeholder="+34 600 000 000" />
+        <Input label="Email" type="email" value={form.email ?? ''} onChange={e => onChange('email', e.target.value)} placeholder="contacto@ejemplo.com" />
+      </div>
+
+      <Input label="Calle y número" value={form.direccion ?? ''} onChange={e => onChange('direccion', e.target.value)} placeholder="Calle Mayor, 12, 3.º A" />
+
+      <div className="grid grid-cols-3 gap-4">
+        <Input label="Código postal" value={form.cp ?? ''} onChange={e => onChange('cp', e.target.value)} placeholder="28001" maxLength={10} />
+        <Input label="Municipio" value={form.municipio ?? ''} onChange={e => onChange('municipio', e.target.value)} placeholder="Madrid" />
+        <Input label="Provincia" value={form.provincia ?? ''} onChange={e => onChange('provincia', e.target.value)} placeholder="Madrid" />
+      </div>
+
+      <div className="grid grid-cols-3 gap-4">
+        <Select label="Régimen IVA" value={form.regimen_iva ?? 'general'} onChange={e => onChange('regimen_iva', e.target.value)}>
+          <SelectOption value="general">General</SelectOption>
+          <SelectOption value="simplificado">Simplificado</SelectOption>
+          <SelectOption value="recargo_equivalencia">Recargo equiv.</SelectOption>
+          <SelectOption value="exento">Exento</SelectOption>
+          <SelectOption value="otro">Otro</SelectOption>
+        </Select>
+        <Select label="Deducibilidad IVA" value={form.deducibilidad_iva ?? 'total'} onChange={e => onChange('deducibilidad_iva', e.target.value)}>
+          <SelectOption value="total">Total</SelectOption>
+          <SelectOption value="no_deducible">No deducible</SelectOption>
+          <SelectOption value="prorrata">Prorrata</SelectOption>
+          <SelectOption value="pendiente">Pendiente</SelectOption>
+        </Select>
+        <Input label="Plazo de pago (días)" type="number" min="0" max="365" value={form.plazo_pago_dias ?? 30} onChange={e => onChange('plazo_pago_dias', Number(e.target.value))} />
+      </div>
+
+      <Textarea label="Notas" value={form.notas ?? ''} onChange={e => onChange('notas', e.target.value)} rows={2} placeholder="Observaciones internas…" />
+    </div>
+  );
+}
+
+// ── Empty state ───────────────────────────────────────────────
+
+function EmptyState({ onNew }: { onNew: () => void }) {
+  return (
+    <div className="flex flex-col items-center justify-center py-20 gap-3">
+      <User size={32} className="text-[#484f58]" strokeWidth={1.5} />
+      <div className="text-center">
+        <p className="text-[15px] font-medium text-[#8b949e]">Sin titulares todavía</p>
+        <p className="text-[13px] text-[#484f58] mt-1">
+          Los titulares son los propietarios que aparecen en las facturas
+        </p>
+      </div>
+      <Button size="sm" variant="primary" onClick={onNew}>
+        <Plus size={13} /> Nuevo titular
+      </Button>
+    </div>
+  );
+}

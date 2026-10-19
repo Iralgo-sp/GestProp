@@ -1,0 +1,47 @@
+use rusqlite::{Connection, Result, params};
+use std::path::Path;
+use std::sync::Mutex;
+
+pub struct DbState(pub Mutex<Connection>);
+
+const MIGRATIONS: &[(&str, &str)] = &[
+    ("V01__nucleo",                   include_str!("../../migrations/V01__nucleo.sql")),
+    ("V02__contratos",                include_str!("../../migrations/V02__contratos.sql")),
+    ("V03__facturacion",              include_str!("../../migrations/V03__facturacion.sql")),
+    ("V04__gastos_pagos",             include_str!("../../migrations/V04__gastos_pagos.sql")),
+    ("V05__fianzas_docs_incidencias", include_str!("../../migrations/V05__fianzas_docs_incidencias.sql")),
+    ("V06__indices",                  include_str!("../../migrations/V06__indices.sql")),
+    ("V07__titular_direccion_estructurada", include_str!("../../migrations/V07__titular_direccion_estructurada.sql")),
+];
+
+pub fn abrir(ruta: &Path) -> Result<Connection> {
+    let conn = Connection::open(ruta)?;
+    conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS _migraciones (
+            nombre      TEXT PRIMARY KEY,
+            aplicada_en TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+        );",
+    )?;
+    for (nombre, sql) in MIGRATIONS {
+        let aplicada: bool = conn.query_row(
+            "SELECT COUNT(*) > 0 FROM _migraciones WHERE nombre = ?1",
+            params![nombre],
+            |row| row.get(0),
+        )?;
+        if !aplicada {
+            conn.execute_batch(sql)?;
+            conn.execute("INSERT INTO _migraciones (nombre) VALUES (?1)", params![nombre])?;
+        }
+    }
+    Ok(conn)
+}
+
+pub fn siguiente_codigo(conn: &Connection, prefijo: &str, tabla: &str) -> Result<String> {
+    let n: i64 = conn.query_row(
+        &format!("SELECT COUNT(*) FROM {}", tabla),
+        [],
+        |row| row.get::<_, i64>(0),
+    )? + 1;
+    Ok(format!("{}-{:04}", prefijo, n))
+}

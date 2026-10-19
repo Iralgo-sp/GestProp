@@ -1,0 +1,266 @@
+﻿import { useEffect, useState, useCallback } from 'react';
+import { Plus, PencilLine, Archive, Mail, Phone, User, Search } from 'lucide-react';
+
+import { PageHeader }  from '@/components/layout/PageHeader';
+import { Button }      from '@/components/ui/button';
+import { Badge }       from '@/components/ui/badge';
+import { Input, Textarea } from '@/components/ui/input';
+import { Select, SelectOption } from '@/components/ui/select';
+import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/ui/dialog';
+import { arrendatarios as api } from '@/api';
+import type { Arrendatario } from '@/types';
+
+const BLANK: Partial<Omit<Arrendatario,'id'|'codigo'|'creado_en'|'modificado_en'>> = {
+  tipo_persona: 'fisica',
+  nombre: '',
+  es_empresario: false,
+  pais_residencia: 'ES',
+  idioma: 'es',
+};
+
+export function ArrendatariosPage() {
+  const [items, setItems]       = useState<Arrendatario[]>([]);
+  const [loading, setLoading]   = useState(true);
+  const [search, setSearch]     = useState('');
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editing, setEditing]       = useState<Arrendatario | null>(null);
+  const [saving, setSaving]         = useState(false);
+  const [form, setForm]             = useState<typeof BLANK>(BLANK);
+  const [errors, setErrors]         = useState<Record<string,string>>({});
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try { setItems(await api.listar()); }
+    catch (e) { console.error(e); }
+    finally { setLoading(false); }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  const filtered = items.filter(i => {
+    const q = search.toLowerCase();
+    return !q ||
+      i.nombre.toLowerCase().includes(q) ||
+      i.codigo.toLowerCase().includes(q) ||
+      (i.nif ?? '').toLowerCase().includes(q) ||
+      (i.email ?? '').toLowerCase().includes(q);
+  });
+
+  function openNew() {
+    setEditing(null);
+    setForm(BLANK);
+    setErrors({});
+    setDialogOpen(true);
+  }
+
+  function openEdit(a: Arrendatario) {
+    setEditing(a);
+    setForm({
+      tipo_persona: a.tipo_persona as 'fisica'|'juridica',
+      nombre: a.nombre,
+      nif: a.nif ?? undefined,
+      nombre_comercial: a.nombre_comercial ?? undefined,
+      es_empresario: a.es_empresario,
+      telefono: a.telefono ?? undefined,
+      email: a.email ?? undefined,
+      direccion: a.direccion ?? undefined,
+      pais_residencia: a.pais_residencia,
+      idioma: a.idioma,
+      email_facturacion: a.email_facturacion ?? undefined,
+      notas: a.notas ?? undefined,
+    });
+    setErrors({});
+    setDialogOpen(true);
+  }
+
+  function validate() {
+    const e: Record<string,string> = {};
+    if (!form.nombre?.trim()) e.nombre = 'El nombre es obligatorio';
+    return e;
+  }
+
+  async function handleSave() {
+    const e = validate();
+    if (Object.keys(e).length > 0) { setErrors(e); return; }
+    setSaving(true);
+    try {
+      const input = {
+        tipo_persona: form.tipo_persona ?? 'fisica',
+        nombre: form.nombre!.trim(),
+        nif: form.nif?.trim() || null,
+        nombre_comercial: form.nombre_comercial?.trim() || null,
+        es_empresario: form.es_empresario ?? false,
+        telefono: form.telefono?.trim() || null,
+        email: form.email?.trim() || null,
+        direccion: form.direccion?.trim() || null,
+        domicilio_fiscal: null,
+        pais_residencia: form.pais_residencia ?? 'ES',
+        idioma: form.idioma ?? 'es',
+        email_facturacion: form.email_facturacion?.trim() || null,
+        estado: 'activo' as const,
+        notas: form.notas?.trim() || null,
+        archivado_en: null,
+      };
+      if (editing) await api.actualizar(editing.id, input);
+      else         await api.crear(input);
+      setDialogOpen(false);
+      await load();
+    } catch (err) { console.error(err); }
+    finally { setSaving(false); }
+  }
+
+  async function handleArchivar(a: Arrendatario) {
+    if (!confirm(`¿Archivar al arrendatario "${a.nombre}"?`)) return;
+    try { await api.archivar(a.id); await load(); }
+    catch (e) { console.error(e); }
+  }
+
+  return (
+    <>
+      <PageHeader
+        title="Arrendatarios"
+        subtitle={loading ? '' : `${items.filter(i=>i.estado==='activo').length} activos`}
+        actions={
+          <Button size="sm" variant="primary" onClick={openNew}>
+            <Plus size={13} /> Nuevo arrendatario
+          </Button>
+        }
+      />
+
+      {/* Search bar */}
+      <div className="border-b border-[#30363d] px-6 py-2">
+        <div className="relative w-64">
+          <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#484f58] pointer-events-none" />
+          <input
+            type="text"
+            placeholder="Buscar por nombre, NIF…"
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            className="h-8 w-full rounded-md border border-[#30363d] bg-[#0d1117] pl-7 pr-3 text-[13px] text-[#e6edf3] placeholder:text-[#484f58] outline-none focus:border-[#58a6ff]"
+          />
+        </div>
+      </div>
+
+      <div className="flex-1 overflow-y-auto">
+        {loading ? (
+          <div className="flex items-center justify-center py-20 text-[#484f58] text-[14px]">Cargando…</div>
+        ) : filtered.length === 0 ? (
+          <EmptyState hasItems={items.length > 0} onNew={openNew} />
+        ) : (
+          <table className="w-full text-[14px]">
+            <thead>
+              <tr className="border-b border-[#30363d] text-left">
+                <th className="px-6 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Código</th>
+                <th className="px-6 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Nombre</th>
+                <th className="px-6 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">NIF</th>
+                <th className="px-6 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Contacto</th>
+                <th className="px-6 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Tipo</th>
+                <th className="px-6 py-2 w-20"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map(a => (
+                <tr key={a.id} className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
+                  <td className="px-6 py-3">
+                    <span className="font-mono text-[13px] text-[#8b949e]">{a.codigo}</span>
+                  </td>
+                  <td className="px-6 py-3">
+                    <div className="flex items-center gap-2">
+                      <User size={13} className="text-[#484f58] shrink-0" />
+                      <div>
+                        <p className={`font-medium leading-tight ${a.estado==='archivado' ? 'text-[#8b949e]' : 'text-[#e6edf3]'}`}>{a.nombre}</p>
+                        {a.nombre_comercial && <p className="text-[12px] text-[#8b949e]">{a.nombre_comercial}</p>}
+                      </div>
+                    </div>
+                  </td>
+                  <td className="px-6 py-3">
+                    <span className="font-mono text-[13px] text-[#8b949e]">{a.nif ?? '—'}</span>
+                  </td>
+                  <td className="px-6 py-3">
+                    <div className="flex flex-col gap-0.5">
+                      {a.email && <span className="flex items-center gap-1 text-[13px] text-[#8b949e]"><Mail size={11} className="opacity-50" />{a.email}</span>}
+                      {a.telefono && <span className="flex items-center gap-1 text-[13px] text-[#8b949e]"><Phone size={11} className="opacity-50" />{a.telefono}</span>}
+                      {!a.email && !a.telefono && <span className="text-[#484f58]">—</span>}
+                    </div>
+                  </td>
+                  <td className="px-6 py-3">
+                    <div className="flex flex-col gap-1">
+                      <Badge variant="muted">{a.tipo_persona === 'juridica' ? 'Jurídica' : 'Física'}</Badge>
+                      {a.es_empresario && <Badge variant="default">Empresario</Badge>}
+                    </div>
+                  </td>
+                  <td className="px-6 py-3">
+                    {a.estado !== 'archivado' && (
+                      <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <button onClick={() => openEdit(a)} className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]" title="Editar"><PencilLine size={13} /></button>
+                        <button onClick={() => handleArchivar(a)} className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]" title="Archivar"><Archive size={13} /></button>
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+        <DialogContent
+          title={editing ? `Editar ${editing.codigo}` : 'Nuevo arrendatario'}
+          description={editing ? editing.nombre : 'Inquilino o empresa que figura en los contratos'}
+          className="max-w-xl"
+        >
+          <div className="flex flex-col gap-4">
+            <div className="grid grid-cols-2 gap-4">
+              <Select label="Tipo de persona" value={form.tipo_persona ?? 'fisica'} onChange={e => setForm(f=>({...f,tipo_persona:e.target.value as 'fisica'|'juridica'}))}>
+                <SelectOption value="fisica">Persona física</SelectOption>
+                <SelectOption value="juridica">Persona jurídica</SelectOption>
+              </Select>
+              <Input label="NIF / NIE / CIF" value={form.nif ?? ''} onChange={e => setForm(f=>({...f,nif:e.target.value}))} placeholder="00000000A" className="font-mono" />
+            </div>
+            <Input label="Nombre completo" required value={form.nombre ?? ''} onChange={e => setForm(f=>({...f,nombre:e.target.value}))} error={errors.nombre} placeholder="Nombre del arrendatario" />
+            <div className="grid grid-cols-2 gap-4">
+              <Input label="Teléfono" type="tel" value={form.telefono ?? ''} onChange={e => setForm(f=>({...f,telefono:e.target.value}))} placeholder="+34 600 000 000" />
+              <Input label="Email" type="email" value={form.email ?? ''} onChange={e => setForm(f=>({...f,email:e.target.value}))} placeholder="email@ejemplo.com" />
+            </div>
+            <Input label="Dirección" value={form.direccion ?? ''} onChange={e => setForm(f=>({...f,direccion:e.target.value}))} placeholder="Dirección de correspondencia" />
+            <div className="flex items-center gap-2 py-1">
+              <input
+                type="checkbox"
+                id="es_empresario"
+                checked={form.es_empresario ?? false}
+                onChange={e => setForm(f=>({...f,es_empresario:e.target.checked}))}
+                className="w-4 h-4 accent-[#58a6ff]"
+              />
+              <label htmlFor="es_empresario" className="text-[14px] text-[#e6edf3] cursor-pointer select-none">
+                Es empresario / profesional (afecta a la aplicación de IVA)
+              </label>
+            </div>
+            <Textarea label="Notas" value={form.notas ?? ''} onChange={e => setForm(f=>({...f,notas:e.target.value}))} rows={2} placeholder="Observaciones…" />
+          </div>
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button size="sm" variant="secondary">Cancelar</Button>
+            </DialogClose>
+            <Button size="sm" variant="primary" onClick={handleSave} disabled={saving}>
+              {saving ? 'Guardando…' : editing ? 'Guardar cambios' : 'Crear arrendatario'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+function EmptyState({ hasItems, onNew }: { hasItems: boolean; onNew: () => void }) {
+  return (
+    <div className="flex flex-col items-center justify-center py-20 gap-3">
+      <User size={32} className="text-[#484f58]" strokeWidth={1.5} />
+      <div className="text-center">
+        <p className="text-[15px] font-medium text-[#8b949e]">{hasItems ? 'Sin resultados' : 'Sin arrendatarios todavía'}</p>
+        <p className="text-[13px] text-[#484f58] mt-1">{hasItems ? 'Prueba a cambiar la búsqueda' : 'Añade los inquilinos de tus contratos'}</p>
+      </div>
+      {!hasItems && <Button size="sm" variant="primary" onClick={onNew}><Plus size={13} /> Nuevo arrendatario</Button>}
+    </div>
+  );
+}

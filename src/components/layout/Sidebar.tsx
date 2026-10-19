@@ -1,0 +1,139 @@
+import { useEffect } from 'react';
+import { NavLink, useLocation } from 'react-router-dom';
+import { invoke } from '@tauri-apps/api/core';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import { LogOut, ChevronDown, Users } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { Separator } from '@/components/ui/separator';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import { NAV_ITEMS } from './nav-items';
+import { Building2 } from 'lucide-react';
+import { useTitular } from '@/context/TitularContext';
+
+const GROUP_LABELS: Record<string, string> = {
+  principal: 'Principal',
+  economico: 'Económico',
+  sistema:   'Sistema',
+};
+
+export function Sidebar() {
+  const location = useLocation();
+  const { titulares, activoId, activo, setActivoId } = useTitular();
+
+  const groups = NAV_ITEMS.reduce<Record<string, typeof NAV_ITEMS>>((acc, item) => {
+    const g = item.group ?? 'principal';
+    if (!acc[g]) acc[g] = [];
+    acc[g].push(item);
+    return acc;
+  }, {});
+
+  const groupOrder = ['principal', 'economico', 'sistema'];
+
+  useEffect(() => {
+    const title = activo ? `GestProp · ${activo.nombre}` : 'GestProp';
+    getCurrentWindow().setTitle(title).catch(() => {});
+  }, [activo]);
+
+  async function handleExit() {
+    await invoke('sair_app');
+  }
+
+  return (
+    <TooltipProvider>
+      <aside
+        className="flex flex-col h-full w-[220px] shrink-0 border-r border-[#30363d]"
+        style={{ background: 'var(--color-sidebar)', fontFamily: "'Aptos', 'Calibri', 'Segoe UI', sans-serif" }}
+      >
+        {/* Logo */}
+        <div className="flex items-center gap-3 px-4 h-14 border-b border-[#30363d] shrink-0">
+          <div className="flex items-center justify-center w-8 h-8 rounded-md bg-[#1f6feb]">
+            <Building2 size={17} className="text-white" />
+          </div>
+          <span className="font-semibold text-[15px] tracking-tight text-[#e6edf3]">GestProp</span>
+        </div>
+
+        {/* Titular switcher */}
+        <div className="shrink-0 px-3 pt-3 pb-3">
+          <p className="text-[10px] font-semibold uppercase tracking-widest text-[#484f58] mb-2 flex items-center gap-1.5">
+            <Users size={10} />
+            Titular activo
+          </p>
+          <div className="relative">
+            <select
+              value={activoId ?? ''}
+              onChange={e => setActivoId(e.target.value === '' ? null : Number(e.target.value))}
+              className="w-full appearance-none rounded border border-[#30363d] bg-[#161b22] pl-3 pr-7 py-2 text-[14px] text-[#e6edf3] outline-none focus:border-[#58a6ff] transition-colors cursor-pointer"
+            >
+              <option value="">Todos los titulares</option>
+              {titulares.map(t => (
+                <option key={t.id} value={t.id}>
+                  {t.nombre}
+                </option>
+              ))}
+            </select>
+            <ChevronDown size={13} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[#484f58]" />
+          </div>
+          {activo && (
+            <p className="mt-1.5 text-[11px] text-[#484f58] truncate">{activo.codigo} · {activo.tipo_persona === 'juridica' ? 'Empresa' : 'Persona física'}</p>
+          )}
+        </div>
+
+        <Separator className="shrink-0" />
+
+        {/* Nav */}
+        <nav className="flex-1 overflow-y-auto py-3 px-2">
+          {groupOrder.map((groupKey, gi) => {
+            const items = groups[groupKey];
+            if (!items) return null;
+            return (
+              <div key={groupKey} className={gi > 0 ? 'mt-1' : ''}>
+                {gi > 0 && <Separator className="my-4" />}
+                <p className="px-2 mb-2 text-[11px] font-semibold uppercase tracking-widest text-[#484f58]">
+                  {GROUP_LABELS[groupKey]}
+                </p>
+                {items.map((item) => {
+                  const isActive = location.pathname.startsWith(item.path);
+                  const Icon = item.icon;
+                  return (
+                    <NavLink
+                      key={item.path}
+                      to={item.path}
+                      className={cn(
+                        'flex items-center gap-3 px-2 py-2.5 rounded text-[15px] font-medium mb-1',
+                        'transition-colors duration-100',
+                        isActive
+                          ? 'bg-[#1f6feb]/15 text-[#58a6ff]'
+                          : 'text-[#8b949e] hover:text-[#e6edf3] hover:bg-[#21262d]',
+                      )}
+                    >
+                      <Icon
+                        size={18}
+                        strokeWidth={isActive ? 2.2 : 1.8}
+                        className="shrink-0"
+                      />
+                      {item.label}
+                    </NavLink>
+                  );
+                })}
+              </div>
+            );
+          })}
+        </nav>
+
+        {/* Footer */}
+        <div className="shrink-0 border-t border-[#30363d]">
+          <button
+            onClick={handleExit}
+            className="flex items-center gap-3 w-full px-4 py-3 text-[14px] font-medium text-[#8b949e] hover:text-[#f85149] hover:bg-[#f85149]/10 transition-colors"
+          >
+            <LogOut size={16} strokeWidth={1.8} />
+            Salir de GestProp
+          </button>
+          <div className="px-4 pb-3 pt-0.5">
+            <p className="text-[11px] text-[#484f58]">v0.1.0</p>
+          </div>
+        </div>
+      </aside>
+    </TooltipProvider>
+  );
+}

@@ -1,0 +1,256 @@
+use rusqlite::params;
+use serde::{Deserialize, Serialize};
+use tauri::State;
+
+use crate::db::DbState;
+use crate::error::AppError;
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ContratoListItem {
+    pub id:                 i64,
+    pub codigo:             String,
+    pub tipo:               String,
+    pub estado:             String,
+    pub fecha_inicio:       String,
+    pub fecha_fin_prevista: Option<String>,
+    pub fecha_fin_real:     Option<String>,
+    // join: inmueble principal
+    pub inmueble_codigo:    Option<String>,
+    pub inmueble_nombre:    Option<String>,
+    pub inmueble_direccion: Option<String>,
+    // join: arrendatario principal
+    pub arrendatario_nombre: Option<String>,
+    // condición renta activa
+    pub renta_importe:      Option<i64>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ContratoDetalle {
+    pub id:                        i64,
+    pub codigo:                    String,
+    pub tipo:                      String,
+    pub estado:                    String,
+    pub fecha_firma:               Option<String>,
+    pub fecha_inicio:              String,
+    pub fecha_fin_prevista:        Option<String>,
+    pub fecha_posesion:            Option<String>,
+    pub fecha_fin_real:            Option<String>,
+    pub motivo_fin:                Option<String>,
+    pub modalidad_factura:         String,
+    pub dia_vencimiento:           i64,
+    pub plazo_pago_dias:           i64,
+    pub forma_pago:                String,
+    pub prorratear_primer_mes:     bool,
+    pub iva_defecto:               i64,
+    pub retencion_defecto:         i64,
+    pub notas:                     Option<String>,
+    pub creado_en:                 String,
+    pub modificado_en:             String,
+}
+
+/// Input para crear un contrato básico (un inmueble + un arrendatario + renta)
+#[derive(Debug, Deserialize)]
+pub struct ContratoBasicoInput {
+    pub tipo:               String,
+    pub fecha_inicio:       String,
+    pub fecha_fin_prevista: Option<String>,
+    pub inmueble_id:        i64,
+    pub arrendatario_id:    i64,
+    pub renta_importe:      i64,   // céntimos
+    pub dia_vencimiento:    Option<i64>,
+    pub plazo_pago_dias:    Option<i64>,
+    pub forma_pago:         Option<String>,
+    pub iva_defecto:        Option<i64>,    // centésimas
+    pub notas:              Option<String>,
+}
+
+#[tauri::command]
+pub fn listar_contratos(titular_id: Option<i64>, state: State<DbState>) -> Result<Vec<ContratoListItem>, AppError> {
+    let conn = state.0.lock().unwrap();
+    let titular_filter = if let Some(tid) = titular_id {
+        format!(
+            "AND EXISTS (
+                SELECT 1 FROM contrato_inmueble ci2
+                JOIN inmueble i2 ON i2.id = ci2.inmueble_id
+                JOIN titularidad t2 ON t2.inmueble_id = i2.id AND t2.fecha_fin IS NULL
+                WHERE ci2.contrato_id = c.id AND t2.titular_id = {}
+            )",
+            tid
+        )
+    } else {
+        String::new()
+    };
+    let sql = format!("
+        SELECT c.id, c.codigo, c.tipo, c.estado, c.fecha_inicio, c.fecha_fin_prevista, c.fecha_fin_real,
+               i.codigo, i.nombre, i.direccion,
+               a.nombre,
+               (SELECT cc.importe FROM contrato_condicion cc
+                WHERE cc.contrato_id = c.id AND cc.concepto = 'renta'
+                ORDER BY cc.fecha_efecto DESC LIMIT 1) AS renta
+        FROM contrato c
+        LEFT JOIN contrato_inmueble ci ON ci.contrato_id = c.id AND ci.es_principal = 1
+        LEFT JOIN inmueble i ON i.id = ci.inmueble_id
+        LEFT JOIN (
+            SELECT cp.contrato_id, arr.nombre
+            FROM contrato_participante cp
+            JOIN arrendatario arr ON arr.id = cp.arrendatario_id
+            WHERE cp.fecha_hasta IS NULL
+            GROUP BY cp.contrato_id
+        ) pa ON pa.contrato_id = c.id
+        WHERE 1=1 {}
+        ORDER BY c.estado = 'activo' DESC, c.fecha_inicio DESC
+    ", titular_filter);
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map([], |row| Ok(ContratoListItem {
+        id:                  row.get(0)?,
+        codigo:              row.get(1)?,
+        tipo:                row.get(2)?,
+        estado:              row.get(3)?,
+        fecha_inicio:        row.get(4)?,
+        fecha_fin_prevista:  row.get(5)?,
+        fecha_fin_real:      row.get(6)?,
+        inmueble_codigo:     row.get(7)?,
+        inmueble_nombre:     row.get(8)?,
+        inmueble_direccion:  row.get(9)?,
+        arrendatario_nombre: row.get(10)?,
+        renta_importe:       row.get(11)?,
+    }))?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+#[tauri::command]
+pub fn obtener_contrato(id: i64, state: State<DbState>) -> Result<ContratoDetalle, AppError> {
+    let conn = state.0.lock().unwrap();
+    conn.query_row(
+        "SELECT id, codigo, tipo, estado, fecha_firma, fecha_inicio, fecha_fin_prevista,
+                fecha_posesion, fecha_fin_real, motivo_fin, modalidad_factura,
+                dia_vencimiento, plazo_pago_dias, forma_pago, prorratear_primer_mes,
+                iva_defecto, retencion_defecto, notas, creado_en, modificado_en
+         FROM contrato WHERE id = ?1",
+        params![id],
+        |row| Ok(ContratoDetalle {
+            id:                    row.get(0)?,
+            codigo:                row.get(1)?,
+            tipo:                  row.get(2)?,
+            estado:                row.get(3)?,
+            fecha_firma:           row.get(4)?,
+            fecha_inicio:          row.get(5)?,
+            fecha_fin_prevista:    row.get(6)?,
+            fecha_posesion:        row.get(7)?,
+            fecha_fin_real:        row.get(8)?,
+            motivo_fin:            row.get(9)?,
+            modalidad_factura:     row.get(10)?,
+            dia_vencimiento:       row.get(11)?,
+            plazo_pago_dias:       row.get(12)?,
+            forma_pago:            row.get(13)?,
+            prorratear_primer_mes: row.get(14)?,
+            iva_defecto:           row.get(15)?,
+            retencion_defecto:     row.get(16)?,
+            notas:                 row.get(17)?,
+            creado_en:             row.get(18)?,
+            modificado_en:         row.get(19)?,
+        }),
+    ).map_err(AppError::from)
+}
+
+#[tauri::command]
+pub fn crear_contrato_basico(data: ContratoBasicoInput, state: State<DbState>) -> Result<ContratoDetalle, AppError> {
+    let conn = state.0.lock().unwrap();
+    let codigo = crate::db::siguiente_codigo(&conn, "CTR", "contrato")?;
+
+    conn.execute(
+        "INSERT INTO contrato (codigo, tipo, fecha_inicio, fecha_fin_prevista,
+             estado, modalidad_factura, dia_vencimiento, plazo_pago_dias,
+             forma_pago, prorratear_primer_mes, iva_defecto, retencion_defecto, notas)
+         VALUES (?1,?2,?3,?4,'pendiente_inicio','conjunta',?5,?6,?7,0,?8,0,?9)",
+        params![
+            codigo, data.tipo, data.fecha_inicio, data.fecha_fin_prevista,
+            data.dia_vencimiento.unwrap_or(5),
+            data.plazo_pago_dias.unwrap_or(7),
+            data.forma_pago.unwrap_or_else(|| "transferencia".into()),
+            data.iva_defecto.unwrap_or(0),
+            data.notas,
+        ],
+    )?;
+    let contrato_id = conn.last_insert_rowid();
+
+    // Vincular inmueble como principal
+    conn.execute(
+        "INSERT INTO contrato_inmueble (contrato_id, inmueble_id, es_principal, fecha_inicio)
+         VALUES (?1, ?2, 1, ?3)",
+        params![contrato_id, data.inmueble_id, data.fecha_inicio],
+    )?;
+
+    // Vincular arrendatario con 100% de participación
+    conn.execute(
+        "INSERT INTO contrato_participante (contrato_id, arrendatario_id, fecha_desde,
+             porcentaje, recibe_factura, obligado_pago)
+         VALUES (?1, ?2, ?3, 10000, 1, 1)",
+        params![contrato_id, data.arrendatario_id, data.fecha_inicio],
+    )?;
+
+    // Crear condición de renta
+    conn.execute(
+        "INSERT INTO contrato_condicion (contrato_id, concepto, descripcion, importe,
+             periodicidad, fecha_efecto, criterio_reparto)
+         VALUES (?1, 'renta', 'Renta mensual', ?2, 'mensual', ?3, 'participacion')",
+        params![contrato_id, data.renta_importe, data.fecha_inicio],
+    )?;
+
+    // Devolver el detalle
+    conn.query_row(
+        "SELECT id, codigo, tipo, estado, fecha_firma, fecha_inicio, fecha_fin_prevista,
+                fecha_posesion, fecha_fin_real, motivo_fin, modalidad_factura,
+                dia_vencimiento, plazo_pago_dias, forma_pago, prorratear_primer_mes,
+                iva_defecto, retencion_defecto, notas, creado_en, modificado_en
+         FROM contrato WHERE id = ?1",
+        params![contrato_id],
+        |row| Ok(ContratoDetalle {
+            id:                    row.get(0)?,
+            codigo:                row.get(1)?,
+            tipo:                  row.get(2)?,
+            estado:                row.get(3)?,
+            fecha_firma:           row.get(4)?,
+            fecha_inicio:          row.get(5)?,
+            fecha_fin_prevista:    row.get(6)?,
+            fecha_posesion:        row.get(7)?,
+            fecha_fin_real:        row.get(8)?,
+            motivo_fin:            row.get(9)?,
+            modalidad_factura:     row.get(10)?,
+            dia_vencimiento:       row.get(11)?,
+            plazo_pago_dias:       row.get(12)?,
+            forma_pago:            row.get(13)?,
+            prorratear_primer_mes: row.get(14)?,
+            iva_defecto:           row.get(15)?,
+            retencion_defecto:     row.get(16)?,
+            notas:                 row.get(17)?,
+            creado_en:             row.get(18)?,
+            modificado_en:         row.get(19)?,
+        }),
+    ).map_err(AppError::from)
+}
+
+#[tauri::command]
+pub fn finalizar_contrato(id: i64, motivo: Option<String>, state: State<DbState>) -> Result<(), AppError> {
+    let conn = state.0.lock().unwrap();
+    conn.execute(
+        "UPDATE contrato SET estado='finalizado',
+             fecha_fin_real=date('now'), motivo_fin=?2,
+             modificado_en=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id=?1",
+        params![id, motivo],
+    )?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn activar_contrato(id: i64, state: State<DbState>) -> Result<(), AppError> {
+    let conn = state.0.lock().unwrap();
+    conn.execute(
+        "UPDATE contrato SET estado='activo',
+             modificado_en=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id=?1 AND estado='pendiente_inicio'",
+        params![id],
+    )?;
+    Ok(())
+}

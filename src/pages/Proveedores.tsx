@@ -1,0 +1,212 @@
+﻿import { useEffect, useState, useCallback } from 'react';
+import { Plus, PencilLine, Archive, Mail, Phone, Search, Truck } from 'lucide-react';
+import { PageHeader }  from '@/components/layout/PageHeader';
+import { Button }      from '@/components/ui/button';
+import { Badge }       from '@/components/ui/badge';
+import { Input, Textarea } from '@/components/ui/input';
+import { Select, SelectOption } from '@/components/ui/select';
+import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/ui/dialog';
+import { proveedores as api } from '@/api';
+import type { Proveedor, ProveedorInput } from '@/types';
+
+const BLANK: Partial<ProveedorInput> = {
+  tipo: 'empresa',
+  pais_residencia: 'ES',
+  plazo_pago_dias: 30,
+  forma_pago: 'transferencia',
+};
+
+export function ProveedoresPage() {
+  const [items, setItems]   = useState<Proveedor[]>([]);
+  const [loading, setLoading]   = useState(true);
+  const [search, setSearch]     = useState('');
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editing, setEditing]       = useState<Proveedor | null>(null);
+  const [saving, setSaving]         = useState(false);
+  const [form, setForm]             = useState<Partial<ProveedorInput>>(BLANK);
+  const [errors, setErrors]         = useState<Record<string, string>>({});
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try { setItems(await api.listar()); }
+    catch (e) { console.error(e); }
+    finally { setLoading(false); }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  const filtered = items.filter(i => {
+    const q = search.toLowerCase();
+    return !q || i.nombre.toLowerCase().includes(q) || i.codigo.toLowerCase().includes(q) ||
+      (i.nif ?? '').toLowerCase().includes(q) || (i.nombre_comercial ?? '').toLowerCase().includes(q);
+  });
+
+  function openNew() {
+    setEditing(null); setForm(BLANK); setErrors({}); setDialogOpen(true);
+  }
+
+  function openEdit(p: Proveedor) {
+    setEditing(p);
+    setForm({
+      tipo: p.tipo as ProveedorInput['tipo'],
+      nombre: p.nombre,
+      nif: p.nif ?? undefined,
+      nombre_comercial: p.nombre_comercial ?? undefined,
+      telefono: p.telefono ?? undefined,
+      email: p.email ?? undefined,
+      direccion: p.direccion ?? undefined,
+      pais_residencia: p.pais_residencia,
+      plazo_pago_dias: p.plazo_pago_dias,
+      forma_pago: p.forma_pago,
+      iban: p.iban ?? undefined,
+      notas: p.notas ?? undefined,
+    });
+    setErrors({}); setDialogOpen(true);
+  }
+
+  async function handleSave() {
+    const e: Record<string, string> = {};
+    if (!form.nombre?.trim()) e.nombre = 'El nombre es obligatorio';
+    if (Object.keys(e).length > 0) { setErrors(e); return; }
+    setSaving(true);
+    try {
+      const input: ProveedorInput = {
+        tipo:             (form.tipo ?? 'empresa') as ProveedorInput['tipo'],
+        nombre:           form.nombre!.trim(),
+        nif:              form.nif?.trim() || null,
+        nombre_comercial: form.nombre_comercial?.trim() || null,
+        telefono:         form.telefono?.trim() || null,
+        email:            form.email?.trim() || null,
+        direccion:        form.direccion?.trim() || null,
+        domicilio_fiscal: null,
+        pais_residencia:  form.pais_residencia ?? 'ES',
+        categorias:       null,
+        plazo_pago_dias:  Number(form.plazo_pago_dias ?? 30),
+        forma_pago:       form.forma_pago ?? 'transferencia',
+        iban:             form.iban?.trim() || null,
+        estado:           'activo',
+        notas:            form.notas?.trim() || null,
+        archivado_en:     null,
+      };
+      if (editing) await api.actualizar(editing.id, input);
+      else         await api.crear(input);
+      setDialogOpen(false); await load();
+    } catch (err) { console.error(err); }
+    finally { setSaving(false); }
+  }
+
+  async function handleArchivar(p: Proveedor) {
+    if (!confirm(`¿Archivar el proveedor "${p.nombre}"?`)) return;
+    try { await api.archivar(p.id); await load(); } catch (e) { console.error(e); }
+  }
+
+  return (
+    <>
+      <PageHeader
+        title="Proveedores"
+        subtitle={loading ? '' : `${items.length} proveedor${items.length !== 1 ? 'es' : ''}`}
+        actions={<Button size="sm" variant="primary" onClick={openNew}><Plus size={13} /> Nuevo proveedor</Button>}
+      />
+
+      <div className="border-b border-[#30363d] px-6 py-2">
+        <div className="relative w-64">
+          <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#484f58] pointer-events-none" />
+          <input type="text" placeholder="Buscar por nombre, NIF…" value={search} onChange={e => setSearch(e.target.value)}
+            className="h-8 w-full rounded-md border border-[#30363d] bg-[#0d1117] pl-7 pr-3 text-[13px] text-[#e6edf3] placeholder:text-[#484f58] outline-none focus:border-[#58a6ff]" />
+        </div>
+      </div>
+
+      <div className="flex-1 overflow-y-auto">
+        {loading ? (
+          <div className="flex items-center justify-center py-20 text-[#484f58] text-[14px]">Cargando…</div>
+        ) : filtered.length === 0 ? (
+          <EmptyState hasItems={items.length > 0} onNew={openNew} />
+        ) : (
+          <table className="w-full text-[14px]">
+            <thead>
+              <tr className="border-b border-[#30363d] text-left">
+                {['Código','Nombre','NIF','Contacto','IBAN','Plazo',''].map(h => (
+                  <th key={h} className="px-6 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map(p => (
+                <tr key={p.id} className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
+                  <td className="px-6 py-3"><span className="font-mono text-[13px] text-[#8b949e]">{p.codigo}</span></td>
+                  <td className="px-6 py-3">
+                    <p className="font-medium text-[#e6edf3] leading-tight">{p.nombre}</p>
+                    {p.nombre_comercial && <p className="text-[12px] text-[#8b949e]">{p.nombre_comercial}</p>}
+                  </td>
+                  <td className="px-6 py-3"><span className="font-mono text-[13px] text-[#8b949e]">{p.nif ?? '—'}</span></td>
+                  <td className="px-6 py-3">
+                    <div className="flex flex-col gap-0.5">
+                      {p.email && <span className="flex items-center gap-1 text-[13px] text-[#8b949e]"><Mail size={11} className="opacity-50" />{p.email}</span>}
+                      {p.telefono && <span className="flex items-center gap-1 text-[13px] text-[#8b949e]"><Phone size={11} className="opacity-50" />{p.telefono}</span>}
+                      {!p.email && !p.telefono && <span className="text-[#484f58]">—</span>}
+                    </div>
+                  </td>
+                  <td className="px-6 py-3"><span className="font-mono text-[12px] text-[#8b949e]">{p.iban ?? '—'}</span></td>
+                  <td className="px-6 py-3 text-[#8b949e]">{p.plazo_pago_dias}d</td>
+                  <td className="px-6 py-3">
+                    <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <button onClick={() => openEdit(p)} className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]"><PencilLine size={13} /></button>
+                      <button onClick={() => handleArchivar(p)} className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]"><Archive size={13} /></button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+        <DialogContent title={editing ? `Editar ${editing.codigo}` : 'Nuevo proveedor'} description="Empresa o profesional que emite facturas al propietario" className="max-w-xl">
+          <div className="flex flex-col gap-4">
+            <div className="grid grid-cols-2 gap-4">
+              <Select label="Tipo" value={form.tipo ?? 'empresa'} onChange={e => setForm(f => ({ ...f, tipo: e.target.value as ProveedorInput['tipo'] }))}>
+                <SelectOption value="empresa">Empresa</SelectOption>
+                <SelectOption value="profesional">Profesional autónomo</SelectOption>
+                <SelectOption value="particular">Particular</SelectOption>
+                <SelectOption value="otro">Otro</SelectOption>
+              </Select>
+              <Input label="NIF / CIF" value={form.nif ?? ''} onChange={e => setForm(f => ({ ...f, nif: e.target.value }))} placeholder="00000000A" className="font-mono" />
+            </div>
+            <Input label="Nombre / razón social" required value={form.nombre ?? ''} onChange={e => setForm(f => ({ ...f, nombre: e.target.value }))} error={errors.nombre} />
+            <Input label="Nombre comercial" value={form.nombre_comercial ?? ''} onChange={e => setForm(f => ({ ...f, nombre_comercial: e.target.value }))} />
+            <div className="grid grid-cols-2 gap-4">
+              <Input label="Teléfono" type="tel" value={form.telefono ?? ''} onChange={e => setForm(f => ({ ...f, telefono: e.target.value }))} />
+              <Input label="Email" type="email" value={form.email ?? ''} onChange={e => setForm(f => ({ ...f, email: e.target.value }))} />
+            </div>
+            <Input label="Dirección" value={form.direccion ?? ''} onChange={e => setForm(f => ({ ...f, direccion: e.target.value }))} />
+            <div className="grid grid-cols-2 gap-4">
+              <Input label="IBAN" value={form.iban ?? ''} onChange={e => setForm(f => ({ ...f, iban: e.target.value }))} placeholder="ES00 0000 …" className="font-mono" />
+              <Input label="Plazo de pago (días)" type="number" min="0" value={form.plazo_pago_dias ?? 30} onChange={e => setForm(f => ({ ...f, plazo_pago_dias: Number(e.target.value) }))} />
+            </div>
+            <Textarea label="Notas" value={form.notas ?? ''} onChange={e => setForm(f => ({ ...f, notas: e.target.value }))} rows={2} />
+          </div>
+          <DialogFooter>
+            <DialogClose asChild><Button size="sm" variant="secondary">Cancelar</Button></DialogClose>
+            <Button size="sm" variant="primary" onClick={handleSave} disabled={saving}>
+              {saving ? 'Guardando…' : editing ? 'Guardar cambios' : 'Crear proveedor'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+function EmptyState({ hasItems, onNew }: { hasItems: boolean; onNew: () => void }) {
+  return (
+    <div className="flex flex-col items-center justify-center py-20 gap-3">
+      <Truck size={32} className="text-[#484f58]" strokeWidth={1.5} />
+      <div className="text-center">
+        <p className="text-[15px] font-medium text-[#8b949e]">{hasItems ? 'Sin resultados' : 'Sin proveedores todavía'}</p>
+        <p className="text-[13px] text-[#484f58] mt-1">{hasItems ? 'Prueba a cambiar la búsqueda' : 'Añade los proveedores que emiten facturas'}</p>
+      </div>
+      {!hasItems && <Button size="sm" variant="primary" onClick={onNew}><Plus size={13} /> Nuevo proveedor</Button>}
+    </div>
+  );
+}
