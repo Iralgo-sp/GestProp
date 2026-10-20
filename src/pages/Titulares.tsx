@@ -1,5 +1,5 @@
 ﻿import { useEffect, useState, useCallback } from 'react';
-import { Plus, PencilLine, Archive, ArchiveRestore, Mail, Phone, User, Building } from 'lucide-react';
+import { Plus, PencilLine, Archive, ArchiveRestore, Trash2, Mail, Phone, User, Building } from 'lucide-react';
 
 import { PageHeader }  from '@/components/layout/PageHeader';
 import { Button }      from '@/components/ui/button';
@@ -7,10 +7,11 @@ import { Badge }       from '@/components/ui/badge';
 import { Input, Textarea } from '@/components/ui/input';
 import { Select, SelectOption } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/ui/dialog';
-import { confirm } from '@tauri-apps/plugin-dialog';
+import { confirm, message } from '@/components/ui/confirm-dialog';
 import { titulares as api } from '@/api';
 import type { Titular } from '@/types';
 import { useTitular } from '@/context/TitularContext';
+import { tipoDocumento, validarNif, validarCif } from '@/lib/validaciones';
 
 const BLANK: Partial<Omit<Titular,'id'|'codigo'|'creado_en'|'modificado_en'>> = {
   tipo_persona: 'fisica',
@@ -76,6 +77,23 @@ export function TitularesPage() {
   function validate() {
     const e: Record<string,string> = {};
     if (!form.nombre?.trim()) e.nombre = 'El nombre es obligatorio';
+
+    const nif = form.nif?.trim();
+    if (nif) {
+      const tipo = tipoDocumento(nif);
+      if (tipo === 'desconocido') {
+        e.nif = 'Formato de NIF/NIE/CIF no reconocido';
+      } else if (tipo === 'nif' && form.tipo_persona === 'juridica') {
+        e.nif = 'Una empresa debe identificarse con CIF, no con NIF/NIE';
+      } else if (tipo === 'cif' && form.tipo_persona === 'fisica') {
+        e.nif = 'Una persona física debe identificarse con NIF/NIE, no con CIF';
+      } else if (tipo === 'nif' && !validarNif(nif)) {
+        e.nif = 'NIF/NIE inválido: la letra de control no coincide';
+      } else if (tipo === 'cif' && !validarCif(nif)) {
+        e.nif = 'CIF inválido: el carácter de control no coincide';
+      }
+    }
+
     return e;
   }
 
@@ -130,6 +148,15 @@ export function TitularesPage() {
     catch (e) { console.error(e); }
   }
 
+  async function handleEliminar(t: Titular) {
+    const ok = await confirm(`¿Eliminar definitivamente el titular "${t.nombre}"? Esta acción no se puede deshacer.`, { title: 'Eliminar titular', kind: 'warning' });
+    if (!ok) return;
+    try { await api.eliminar(t.id); await load(); recargarSidebar(); }
+    catch (e: any) {
+      await message(e?.mensaje ?? String(e), { title: 'No se puede eliminar', kind: 'error' });
+    }
+  }
+
   const activos    = items.filter(t => t.estado === 'activo');
   const archivados = items.filter(t => t.estado === 'archivado');
 
@@ -153,14 +180,14 @@ export function TitularesPage() {
         ) : (
           <>
             {activos.length > 0 && (
-              <TitularList items={activos} onEdit={openEdit} onArchivar={handleArchivar} />
+              <TitularList items={activos} onEdit={openEdit} onArchivar={handleArchivar} onEliminar={handleEliminar} />
             )}
             {archivados.length > 0 && (
-              <section className="px-6 py-4">
+              <section className="px-8 py-4">
                 <h3 className="text-[11px] font-semibold uppercase tracking-widest text-[#484f58] mb-3">
                   Archivados ({archivados.length})
                 </h3>
-                <TitularList items={archivados} onEdit={openEdit} onArchivar={() => {}} onDesarchivar={handleDesarchivar} archived />
+                <TitularList items={archivados} onEdit={openEdit} onArchivar={() => {}} onDesarchivar={handleDesarchivar} onEliminar={handleEliminar} archived />
               </section>
             )}
           </>
@@ -195,33 +222,34 @@ export function TitularesPage() {
 // ── Lista ─────────────────────────────────────────────────────
 
 function TitularList({
-  items, onEdit, onArchivar, onDesarchivar, archived = false,
+  items, onEdit, onArchivar, onDesarchivar, onEliminar, archived = false,
 }: {
   items:          Titular[];
   onEdit:         (t: Titular) => void;
   onArchivar:     (t: Titular) => void;
   onDesarchivar?: (t: Titular) => void;
+  onEliminar:     (t: Titular) => void;
   archived?:      boolean;
 }) {
   return (
     <table className="w-full text-[14px]">
       <thead>
         <tr className="border-b border-[#30363d] text-left">
-          <th className="px-6 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Código</th>
-          <th className="px-6 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Nombre</th>
-          <th className="px-6 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">NIF</th>
-          <th className="px-6 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Contacto</th>
-          <th className="px-6 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">IVA</th>
-          <th className="px-6 py-2 w-20"></th>
+          <th className="px-8 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Código</th>
+          <th className="px-8 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Nombre</th>
+          <th className="px-8 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">NIF</th>
+          <th className="px-8 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Contacto</th>
+          <th className="px-8 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">IVA</th>
+          <th className="px-8 py-2 w-20"></th>
         </tr>
       </thead>
       <tbody>
         {items.map(t => (
           <tr key={t.id} className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
-            <td className="px-6 py-3">
+            <td className="px-8 py-3">
               <span className="font-mono text-[13px] text-[#8b949e]">{t.codigo}</span>
             </td>
-            <td className="px-6 py-3">
+            <td className="px-8 py-3">
               <div className="flex items-center gap-2">
                 {t.tipo_persona === 'juridica'
                   ? <Building size={13} className="text-[#484f58] shrink-0" />
@@ -235,10 +263,10 @@ function TitularList({
                 </div>
               </div>
             </td>
-            <td className="px-6 py-3">
+            <td className="px-8 py-3">
               <span className="font-mono text-[13px] text-[#8b949e]">{t.nif ?? '—'}</span>
             </td>
-            <td className="px-6 py-3">
+            <td className="px-8 py-3">
               <div className="flex flex-col gap-0.5">
                 {t.email && (
                   <span className="flex items-center gap-1 text-[13px] text-[#8b949e]">
@@ -253,15 +281,20 @@ function TitularList({
                 {!t.email && !t.telefono && <span className="text-[#484f58]">—</span>}
               </div>
             </td>
-            <td className="px-6 py-3">
+            <td className="px-8 py-3">
               <Badge variant="muted">{t.regimen_iva.replace('_', ' ')}</Badge>
             </td>
-            <td className="px-6 py-3">
+            <td className="px-8 py-3">
               <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                 {archived ? (
-                  <button onClick={() => onDesarchivar?.(t)} className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#3fb950]/10 hover:text-[#3fb950]" title="Restaurar">
-                    <ArchiveRestore size={13} />
-                  </button>
+                  <>
+                    <button onClick={() => onDesarchivar?.(t)} className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#3fb950]/10 hover:text-[#3fb950]" title="Restaurar">
+                      <ArchiveRestore size={13} />
+                    </button>
+                    <button onClick={() => onEliminar(t)} className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]" title="Eliminar definitivamente">
+                      <Trash2 size={13} />
+                    </button>
+                  </>
                 ) : (
                   <>
                     <button onClick={() => onEdit(t)} className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]" title="Editar">
@@ -269,6 +302,9 @@ function TitularList({
                     </button>
                     <button onClick={() => onArchivar(t)} className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]" title="Archivar">
                       <Archive size={13} />
+                    </button>
+                    <button onClick={() => onEliminar(t)} className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]" title="Eliminar definitivamente">
+                      <Trash2 size={13} />
                     </button>
                   </>
                 )}
@@ -297,7 +333,14 @@ function TitularForm({
           <SelectOption value="fisica">Persona física</SelectOption>
           <SelectOption value="juridica">Persona jurídica</SelectOption>
         </Select>
-        <Input label="NIF / CIF" value={form.nif ?? ''} onChange={e => onChange('nif', e.target.value)} placeholder="00000000A" className="font-mono" />
+        <Input
+          label="NIF / CIF"
+          value={form.nif ?? ''}
+          onChange={e => onChange('nif', e.target.value)}
+          error={errors.nif}
+          placeholder={form.tipo_persona === 'juridica' ? 'B00000000' : '00000000A'}
+          className="font-mono"
+        />
       </div>
 
       <Input label="Nombre completo / razón social" required value={form.nombre ?? ''} onChange={e => onChange('nombre', e.target.value)} error={errors.nombre} placeholder="Nombre tal como aparece en facturas" />

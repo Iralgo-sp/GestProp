@@ -8,6 +8,7 @@ import { ContratosPage }     from '@/pages/Contratos';
 import { FacturacionPage }   from '@/pages/Facturacion';
 import { CobrosPage }        from '@/pages/Cobros';
 import { GastosPage }        from '@/pages/Gastos';
+import { PagosPage }         from '@/pages/Pagos';
 import { ProveedoresPage }   from '@/pages/Proveedores';
 import { InformesPage }      from '@/pages/Informes';
 import { ConfiguracionPage } from '@/pages/Configuracion';
@@ -24,6 +25,7 @@ export default function App() {
         <Route path="/facturacion/*"   element={<FacturacionPage />} />
         <Route path="/cobros/*"        element={<CobrosPage />} />
         <Route path="/gastos/*"        element={<GastosPage />} />
+        <Route path="/pagos/*"         element={<PagosPage />} />
         <Route path="/proveedores/*"   element={<ProveedoresPage />} />
         <Route path="/titulares/*"     element={<TitularesPage />} />
         <Route path="/informes/*"      element={<InformesPage />} />

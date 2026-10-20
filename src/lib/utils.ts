@@ -26,6 +26,19 @@ export function fDate(iso: string | null | undefined): string {
   return `${d}/${m}/${y}`;
 }
 
+/**
+ * Último día de un mes "AAAA-MM" como fecha ISO "AAAA-MM-DD", calculado por
+ * aritmética pura (sin pasar por Date/toISOString, que desplaza la fecha al
+ * convertir a UTC según la zona horaria local y puede dar el día anterior).
+ */
+export function finDeMes(mesStr: string): string {
+  const [anio, mes] = mesStr.split('-').map(Number);
+  const bisiesto = (anio % 4 === 0 && anio % 100 !== 0) || anio % 400 === 0;
+  const dias = [31, bisiesto ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  const ultimo = dias[mes - 1];
+  return `${mesStr}-${String(ultimo).padStart(2, '0')}`;
+}
+
 /** Diferencia en días entre hoy y una fecha ISO (positivo = futuro) */
 export function diasHasta(iso: string): number {
   const hoy  = new Date(); hoy.setHours(0,0,0,0);

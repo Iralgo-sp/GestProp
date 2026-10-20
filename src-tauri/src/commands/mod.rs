@@ -6,3 +6,6 @@ pub mod contratos;
 pub mod config;
 pub mod economico;
 pub mod dashboard;
+pub mod previsiones;
+pub mod fianzas;
+pub mod incidencias;

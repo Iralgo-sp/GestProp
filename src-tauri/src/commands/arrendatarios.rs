@@ -17,6 +17,9 @@ pub struct Arrendatario {
     pub telefono:          Option<String>,
     pub email:             Option<String>,
     pub direccion:         Option<String>,
+    pub cp:                Option<String>,
+    pub municipio:         Option<String>,
+    pub provincia:         Option<String>,
     pub domicilio_fiscal:  Option<String>,
     pub pais_residencia:   String,
     pub idioma:            String,
@@ -38,6 +41,9 @@ pub struct ArrendatarioInput {
     pub telefono:          Option<String>,
     pub email:             Option<String>,
     pub direccion:         Option<String>,
+    pub cp:                Option<String>,
+    pub municipio:         Option<String>,
+    pub provincia:         Option<String>,
     pub domicilio_fiscal:  Option<String>,
     pub pais_residencia:   Option<String>,
     pub idioma:            Option<String>,
@@ -47,7 +53,7 @@ pub struct ArrendatarioInput {
 
 const SELECT_COLS: &str =
     "id, codigo, tipo_persona, nombre, nif, nombre_comercial, es_empresario,
-     telefono, email, direccion, domicilio_fiscal, pais_residencia, idioma,
+     telefono, email, direccion, cp, municipio, provincia, domicilio_fiscal, pais_residencia, idioma,
      email_facturacion, estado, notas, creado_en, modificado_en, archivado_en";
 
 fn map_arrendatario(row: &rusqlite::Row) -> rusqlite::Result<Arrendatario> {
@@ -62,15 +68,18 @@ fn map_arrendatario(row: &rusqlite::Row) -> rusqlite::Result<Arrendatario> {
         telefono:          row.get(7)?,
         email:             row.get(8)?,
         direccion:         row.get(9)?,
-        domicilio_fiscal:  row.get(10)?,
-        pais_residencia:   row.get(11)?,
-        idioma:            row.get(12)?,
-        email_facturacion: row.get(13)?,
-        estado:            row.get(14)?,
-        notas:             row.get(15)?,
-        creado_en:         row.get(16)?,
-        modificado_en:     row.get(17)?,
-        archivado_en:      row.get(18)?,
+        cp:                row.get(10)?,
+        municipio:         row.get(11)?,
+        provincia:         row.get(12)?,
+        domicilio_fiscal:  row.get(13)?,
+        pais_residencia:   row.get(14)?,
+        idioma:            row.get(15)?,
+        email_facturacion: row.get(16)?,
+        estado:            row.get(17)?,
+        notas:             row.get(18)?,
+        creado_en:         row.get(19)?,
+        modificado_en:     row.get(20)?,
+        archivado_en:      row.get(21)?,
     })
 }
 
@@ -105,15 +114,15 @@ pub fn crear_arrendatario(data: ArrendatarioInput, state: State<DbState>) -> Res
 
     conn.execute(
         "INSERT INTO arrendatario (codigo, tipo_persona, nombre, nif, nombre_comercial,
-             es_empresario, telefono, email, direccion, domicilio_fiscal,
+             es_empresario, telefono, email, direccion, cp, municipio, provincia, domicilio_fiscal,
              pais_residencia, idioma, email_facturacion, notas)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)",
         params![
             codigo,
             data.tipo_persona.unwrap_or_else(|| "fisica".into()),
             data.nombre, data.nif, data.nombre_comercial,
             data.es_empresario.unwrap_or(false),
-            data.telefono, data.email, data.direccion, data.domicilio_fiscal,
+            data.telefono, data.email, data.direccion, data.cp, data.municipio, data.provincia, data.domicilio_fiscal,
             data.pais_residencia.unwrap_or_else(|| "ES".into()),
             data.idioma.unwrap_or_else(|| "es".into()),
             data.email_facturacion, data.notas,
@@ -129,15 +138,15 @@ pub fn actualizar_arrendatario(id: i64, data: ArrendatarioInput, state: State<Db
     let conn = state.0.lock().unwrap();
     conn.execute(
         "UPDATE arrendatario SET tipo_persona=?1, nombre=?2, nif=?3, nombre_comercial=?4,
-             es_empresario=?5, telefono=?6, email=?7, direccion=?8, domicilio_fiscal=?9,
-             pais_residencia=?10, idioma=?11, email_facturacion=?12, notas=?13,
+             es_empresario=?5, telefono=?6, email=?7, direccion=?8, cp=?9, municipio=?10, provincia=?11,
+             domicilio_fiscal=?12, pais_residencia=?13, idioma=?14, email_facturacion=?15, notas=?16,
              modificado_en=strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         WHERE id=?14",
+         WHERE id=?17",
         params![
             data.tipo_persona.unwrap_or_else(|| "fisica".into()),
             data.nombre, data.nif, data.nombre_comercial,
             data.es_empresario.unwrap_or(false),
-            data.telefono, data.email, data.direccion, data.domicilio_fiscal,
+            data.telefono, data.email, data.direccion, data.cp, data.municipio, data.provincia, data.domicilio_fiscal,
             data.pais_residencia.unwrap_or_else(|| "ES".into()),
             data.idioma.unwrap_or_else(|| "es".into()),
             data.email_facturacion, data.notas, id,
@@ -157,4 +166,17 @@ pub fn archivar_arrendatario(id: i64, state: State<DbState>) -> Result<(), AppEr
         params![id],
     )?;
     Ok(())
+}
+
+#[tauri::command]
+pub fn eliminar_arrendatario(id: i64, state: State<DbState>) -> Result<(), AppError> {
+    let conn = state.0.lock().unwrap();
+    match conn.execute("DELETE FROM arrendatario WHERE id = ?1", params![id]) {
+        Ok(_) => Ok(()),
+        Err(e) if crate::db::es_violacion_fk(&e) => Err(AppError {
+            codigo:  "EN_USO".into(),
+            mensaje: "No se puede eliminar: el arrendatario tiene contratos o cobros vinculados. Archívalo en su lugar.".into(),
+        }),
+        Err(e) => Err(e.into()),
+    }
 }

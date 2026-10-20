@@ -12,6 +12,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("V05__fianzas_docs_incidencias", include_str!("../../migrations/V05__fianzas_docs_incidencias.sql")),
     ("V06__indices",                  include_str!("../../migrations/V06__indices.sql")),
     ("V07__titular_direccion_estructurada", include_str!("../../migrations/V07__titular_direccion_estructurada.sql")),
+    ("V08__arrendatario_direccion_estructurada", include_str!("../../migrations/V08__arrendatario_direccion_estructurada.sql")),
 ];
 
 pub fn abrir(ruta: &Path) -> Result<Connection> {
@@ -44,4 +45,13 @@ pub fn siguiente_codigo(conn: &Connection, prefijo: &str, tabla: &str) -> Result
         |row| row.get::<_, i64>(0),
     )? + 1;
     Ok(format!("{}-{:04}", prefijo, n))
+}
+
+/// True si el error de rusqlite corresponde a una violación de clave foránea
+/// (p. ej. al intentar borrar una fila todavía referenciada por otra tabla).
+pub fn es_violacion_fk(e: &rusqlite::Error) -> bool {
+    matches!(
+        e,
+        rusqlite::Error::SqliteFailure(_, Some(msg)) if msg.contains("FOREIGN KEY constraint failed")
+    )
 }

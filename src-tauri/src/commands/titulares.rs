@@ -197,6 +197,19 @@ pub fn archivar_titular(id: i64, state: State<DbState>) -> Result<(), AppError> 
 }
 
 #[tauri::command]
+pub fn eliminar_titular(id: i64, state: State<DbState>) -> Result<(), AppError> {
+    let conn = state.0.lock().unwrap();
+    match conn.execute("DELETE FROM titular WHERE id = ?1", params![id]) {
+        Ok(_) => Ok(()),
+        Err(e) if crate::db::es_violacion_fk(&e) => Err(AppError {
+            codigo:  "EN_USO".into(),
+            mensaje: "No se puede eliminar: el titular tiene inmuebles, facturas, cobros o gastos vinculados. Archívalo en su lugar.".into(),
+        }),
+        Err(e) => Err(e.into()),
+    }
+}
+
+#[tauri::command]
 pub fn desarchivar_titular(id: i64, state: State<DbState>) -> Result<(), AppError> {
     let conn = state.0.lock().unwrap();
     conn.execute(

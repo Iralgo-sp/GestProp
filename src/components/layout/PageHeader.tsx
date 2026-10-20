@@ -10,7 +10,7 @@ interface PageHeaderProps {
 export function PageHeader({ title, subtitle, actions, className }: PageHeaderProps) {
   return (
     <div className={cn(
-      'flex items-center justify-between px-6 h-14 shrink-0',
+      'flex items-center justify-between px-8 h-14 shrink-0',
       'border-b border-[#30363d]',
       className,
     )}>

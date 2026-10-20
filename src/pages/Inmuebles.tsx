@@ -1,7 +1,7 @@
 ﻿import { useEffect, useState, useCallback } from 'react';
 import {
-  Building2, Plus, Search, PencilLine, Archive, ArchiveRestore,
-  MapPin, Ruler, Filter,
+  Building2, Plus, Search, PencilLine, Archive, ArchiveRestore, Trash2,
+  MapPin, Ruler, Filter, AlertTriangle, CheckCircle2,
 } from 'lucide-react';
 
 import { PageHeader }  from '@/components/layout/PageHeader';
@@ -12,9 +12,9 @@ import { Select, SelectOption } from '@/components/ui/select';
 import {
   Dialog, DialogContent, DialogFooter, DialogClose,
 } from '@/components/ui/dialog';
-import { confirm } from '@tauri-apps/plugin-dialog';
-import { inmuebles as api } from '@/api';
-import type { Inmueble, InmuebleInput, EstadoOcupacion, TipoInmueble } from '@/types';
+import { confirm, message } from '@/components/ui/confirm-dialog';
+import { inmuebles as api, incidencias as apiInc, proveedores as apiProv, type IncidenciaItem } from '@/api';
+import type { Inmueble, InmuebleInput, EstadoOcupacion, TipoInmueble, Proveedor } from '@/types';
 import { useTitular } from '@/context/TitularContext';
 
 // ── Badges de estado ──────────────────────────────────────────
@@ -53,7 +53,8 @@ const BLANK_FORM: Partial<InmuebleInput> = {
 
 export function InmueblesPage() {
   const { activoId } = useTitular();
-  const [items, setItems]       = useState<Inmueble[]>([]);
+  const [activosItems, setActivosItems]       = useState<Inmueble[]>([]);
+  const [archivadosItems, setArchivadosItems] = useState<Inmueble[]>([]);
   const [loading, setLoading]   = useState(true);
   const [search, setSearch]     = useState('');
   const [filtroEstado, setFiltroEstado] = useState<string>('todos');
@@ -66,20 +67,25 @@ export function InmueblesPage() {
   const [saveError, setSaveError]       = useState<string | null>(null);
 
   const soloArchivados = filtroEstado === 'archivado';
+  const items = soloArchivados ? archivadosItems : activosItems;
 
   const load = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
     try {
-      const data = await api.listar(activoId, filtroEstado === 'archivado');
-      setItems(data);
+      const [activos, archivados] = await Promise.all([
+        api.listar(activoId, false),
+        api.listar(activoId, true),
+      ]);
+      setActivosItems(activos);
+      setArchivadosItems(archivados);
     } catch (e) {
       console.error(e);
       setLoadError(String(e));
     } finally {
       setLoading(false);
     }
-  }, [activoId, filtroEstado]);
+  }, [activoId]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -219,12 +225,23 @@ export function InmueblesPage() {
     }
   }
 
+  async function handleEliminar(item: Inmueble) {
+    const ok = await confirm(`¿Eliminar definitivamente "${item.codigo}"? Esta acción no se puede deshacer.`, { title: 'Eliminar inmueble', kind: 'warning' });
+    if (!ok) return;
+    try {
+      await api.eliminar(item.id);
+      await load();
+    } catch (e: any) {
+      await message(e?.mensaje ?? String(e), { title: 'No se puede eliminar', kind: 'error' });
+    }
+  }
+
   // ── Conteos para filtros ──────────────────────────────────
   const counts = {
-    todos:         items.length,
-    alquilado:     items.filter(i => i.estado_ocupacion === 'alquilado').length,
-    disponible:    items.filter(i => i.estado_ocupacion === 'disponible').length,
-    no_disponible: items.filter(i => i.estado_ocupacion === 'no_disponible').length,
+    todos:         activosItems.length,
+    alquilado:     activosItems.filter(i => i.estado_ocupacion === 'alquilado').length,
+    disponible:    activosItems.filter(i => i.estado_ocupacion === 'disponible').length,
+    no_disponible: activosItems.filter(i => i.estado_ocupacion === 'no_disponible').length,
   };
 
   return (
@@ -245,16 +262,17 @@ export function InmueblesPage() {
       />
 
       {/* ── Barra de filtros ──────────────────────────────── */}
-      <div className="flex items-center gap-3 border-b border-[#30363d] px-6 py-2">
+      <div className="flex items-center gap-3 border-b border-[#30363d] px-8 py-2">
         {/* Búsqueda */}
-        <div className="relative w-64">
-          <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#484f58] pointer-events-none" />
+        <div className="flex items-center h-8 w-72 rounded-md border border-[#30363d] bg-[#0d1117] focus-within:border-[#58a6ff]" style={{ paddingLeft: '10px', paddingRight: '10px' }}>
+          <Search size={13} className="text-[#484f58] shrink-0" style={{ marginRight: '8px' }} />
           <input
             type="text"
             placeholder="Buscar por código, dirección…"
             value={search}
             onChange={e => setSearch(e.target.value)}
-            className="h-8 w-full rounded-md border border-[#30363d] bg-[#0d1117] pl-7 pr-3 text-[13px] text-[#e6edf3] placeholder:text-[#484f58] outline-none focus:border-[#58a6ff]"
+            autoComplete="off"
+            className="flex-1 min-w-0 bg-transparent text-[13px] text-[#e6edf3] placeholder:text-[#484f58] outline-none"
           />
         </div>
 
@@ -287,7 +305,7 @@ export function InmueblesPage() {
                 : 'text-[#8b949e] hover:text-[#e6edf3]'
             }`}
           >
-            Archivados {soloArchivados && <span className="text-[11px] opacity-70">({items.length})</span>}
+            Archivados <span className="text-[11px] opacity-70">({archivadosItems.length})</span>
           </button>
         </div>
       </div>
@@ -324,6 +342,7 @@ export function InmueblesPage() {
                   onEdit={() => openEdit(item)}
                   onArchivar={() => handleArchivar(item)}
                   onDesarchivar={() => handleDesarchivar(item)}
+                  onEliminar={() => handleEliminar(item)}
                 />
               ))}
             </tbody>
@@ -365,12 +384,13 @@ export function InmueblesPage() {
 // ── Fila de la tabla ─────────────────────────────────────────
 
 function InmuebleRow({
-  item, onEdit, onArchivar, onDesarchivar,
+  item, onEdit, onArchivar, onDesarchivar, onEliminar,
 }: {
   item:          Inmueble;
   onEdit:        () => void;
   onArchivar:    () => void;
   onDesarchivar: () => void;
+  onEliminar:    () => void;
 }) {
   const estado = (item.estado_ocupacion ?? 'disponible') as EstadoOcupacion;
   const archivado = estado === 'archivado';
@@ -422,14 +442,24 @@ function InmuebleRow({
       {/* Acciones */}
       <td className="px-4 py-3">
         <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+          <IncidenciasBtn inmuebleId={item.id} codigo={item.codigo} />
           {archivado ? (
-            <button
-              onClick={onDesarchivar}
-              className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#3fb950]/10 hover:text-[#3fb950]"
-              title="Restaurar"
-            >
-              <ArchiveRestore size={13} />
-            </button>
+            <>
+              <button
+                onClick={onDesarchivar}
+                className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#3fb950]/10 hover:text-[#3fb950]"
+                title="Restaurar"
+              >
+                <ArchiveRestore size={13} />
+              </button>
+              <button
+                onClick={onEliminar}
+                className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]"
+                title="Eliminar definitivamente"
+              >
+                <Trash2 size={13} />
+              </button>
+            </>
           ) : (
             <>
               <button
@@ -445,6 +475,13 @@ function InmuebleRow({
                 title="Archivar"
               >
                 <Archive size={13} />
+              </button>
+              <button
+                onClick={onEliminar}
+                className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]"
+                title="Eliminar definitivamente"
+              >
+                <Trash2 size={13} />
               </button>
             </>
           )}
@@ -570,6 +607,162 @@ function InmuebleForm({
         placeholder="Observaciones internas…"
       />
     </div>
+  );
+}
+
+// ── Incidencias del inmueble ───────────────────────────────────
+
+const PRIORIDAD_VARIANT: Record<string, 'ok'|'warn'|'default'|'muted'|'danger'> = {
+  baja: 'muted', normal: 'default', alta: 'warn', urgente: 'danger',
+};
+const ESTADO_INC_VARIANT: Record<string, 'ok'|'warn'|'default'|'muted'|'danger'> = {
+  abierta: 'warn', en_curso: 'default', pendiente_tercero: 'warn', resuelta: 'ok', cerrada: 'muted',
+};
+const ESTADO_INC_LABEL: Record<string, string> = {
+  abierta: 'Abierta', en_curso: 'En curso', pendiente_tercero: 'Pendiente de tercero', resuelta: 'Resuelta', cerrada: 'Cerrada',
+};
+
+function IncidenciasBtn({ inmuebleId, codigo }: { inmuebleId: number; codigo: string }) {
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [items, setItems] = useState<IncidenciaItem[]>([]);
+  const [provList, setProvList] = useState<Proveedor[]>([]);
+  const [nuevaOpen, setNuevaOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState({
+    fecha_apertura: new Date().toISOString().slice(0, 10),
+    descripcion: '', prioridad: 'normal', proveedor_id: '', notas: '',
+  });
+
+  async function load() {
+    setLoading(true);
+    try { setItems(await apiInc.listar(inmuebleId)); }
+    catch (e) { console.error(e); }
+    finally { setLoading(false); }
+  }
+
+  function openDialog() { setOpen(true); load(); apiProv.listar().then(setProvList); }
+
+  async function handleCrear() {
+    if (!form.descripcion.trim()) return;
+    setSaving(true);
+    try {
+      await apiInc.crear({
+        inmueble_id: inmuebleId,
+        fecha_apertura: form.fecha_apertura,
+        descripcion: form.descripcion.trim(),
+        prioridad: form.prioridad,
+        proveedor_id: form.proveedor_id ? Number(form.proveedor_id) : null,
+        notas: form.notas || null,
+      });
+      setNuevaOpen(false);
+      setForm({ fecha_apertura: new Date().toISOString().slice(0, 10), descripcion: '', prioridad: 'normal', proveedor_id: '', notas: '' });
+      await load();
+    } catch (e: any) {
+      await message(e?.mensaje ?? String(e), { title: 'No se pudo crear', kind: 'error' });
+    } finally { setSaving(false); }
+  }
+
+  async function handleCambiarEstado(inc: IncidenciaItem, estado: string) {
+    try {
+      await apiInc.actualizar(inc.id, { estado, fecha_resolucion: estado === 'resuelta' || estado === 'cerrada' ? new Date().toISOString().slice(0, 10) : null });
+      await load();
+    } catch (e: any) {
+      await message(e?.mensaje ?? String(e), { title: 'No se pudo actualizar', kind: 'error' });
+    }
+  }
+
+  const abiertas = items.filter(i => i.estado !== 'resuelta' && i.estado !== 'cerrada').length;
+
+  return (
+    <>
+      <button onClick={openDialog} title="Incidencias" className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#d29922]/10 hover:text-[#d29922] relative">
+        <AlertTriangle size={13} />
+        {abiertas > 0 && (
+          <span className="absolute -top-0.5 -right-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[#d29922] text-[9px] font-bold text-[#0d1117]">
+            {abiertas}
+          </span>
+        )}
+      </button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent title={`Incidencias · ${codigo}`} description="Averías, mantenimiento y gestiones con proveedores" className="max-w-xl">
+          {loading ? (
+            <div className="py-8 text-center text-[13px] text-[#484f58]">Cargando…</div>
+          ) : (
+            <div className="flex flex-col gap-3">
+              {items.length === 0 && !nuevaOpen && (
+                <p className="text-[13px] text-[#484f58] py-4 text-center">Sin incidencias registradas</p>
+              )}
+              {items.map(inc => (
+                <div key={inc.id} className="rounded-md border border-[#30363d] px-3 py-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="text-[13px] text-[#e6edf3]">{inc.descripcion}</p>
+                      <p className="text-[12px] text-[#8b949e] mt-0.5">
+                        {inc.fecha_apertura}
+                        {inc.proveedor_nombre && ` · ${inc.proveedor_nombre}`}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <Badge variant={PRIORIDAD_VARIANT[inc.prioridad] ?? 'muted'}>{inc.prioridad}</Badge>
+                      <Badge variant={ESTADO_INC_VARIANT[inc.estado] ?? 'muted'}>{ESTADO_INC_LABEL[inc.estado] ?? inc.estado}</Badge>
+                    </div>
+                  </div>
+                  {inc.estado !== 'resuelta' && inc.estado !== 'cerrada' && (
+                    <div className="flex items-center gap-1 mt-2">
+                      {inc.estado === 'abierta' && (
+                        <Button size="sm" variant="secondary" onClick={() => handleCambiarEstado(inc, 'en_curso')}>En curso</Button>
+                      )}
+                      <Button size="sm" variant="secondary" onClick={() => handleCambiarEstado(inc, 'resuelta')}>
+                        <CheckCircle2 size={12} /> Resolver
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              ))}
+
+              {nuevaOpen ? (
+                <div className="rounded-md border border-[#30363d] p-3 flex flex-col gap-3">
+                  <Input label="Descripción" required value={form.descripcion}
+                    onChange={e => setForm(f => ({ ...f, descripcion: e.target.value }))}
+                    placeholder="Fuga de agua en el baño…" />
+                  <div className="grid grid-cols-2 gap-2">
+                    <Input label="Fecha de apertura" type="date" value={form.fecha_apertura}
+                      onChange={e => setForm(f => ({ ...f, fecha_apertura: e.target.value }))} />
+                    <Select label="Prioridad" value={form.prioridad} onChange={e => setForm(f => ({ ...f, prioridad: e.target.value }))}>
+                      <SelectOption value="baja">Baja</SelectOption>
+                      <SelectOption value="normal">Normal</SelectOption>
+                      <SelectOption value="alta">Alta</SelectOption>
+                      <SelectOption value="urgente">Urgente</SelectOption>
+                    </Select>
+                  </div>
+                  <Select label="Proveedor (opcional)" value={form.proveedor_id} onChange={e => setForm(f => ({ ...f, proveedor_id: e.target.value }))}>
+                    <option value="">— Sin proveedor —</option>
+                    {provList.map(p => (
+                      <SelectOption key={p.id} value={String(p.id)}>{p.nombre}</SelectOption>
+                    ))}
+                  </Select>
+                  <Textarea label="Notas" value={form.notas} onChange={e => setForm(f => ({ ...f, notas: e.target.value }))} rows={2} />
+                  <div className="flex items-center justify-end gap-2">
+                    <Button size="sm" variant="secondary" onClick={() => setNuevaOpen(false)}>Cancelar</Button>
+                    <Button size="sm" variant="primary" onClick={handleCrear} disabled={saving}>
+                      {saving ? 'Creando…' : 'Crear incidencia'}
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <Button size="sm" variant="secondary" onClick={() => setNuevaOpen(true)} className="self-start">
+                  <Plus size={13} /> Nueva incidencia
+                </Button>
+              )}
+            </div>
+          )}
+          <DialogFooter>
+            <DialogClose asChild><Button size="sm" variant="secondary">Cerrar</Button></DialogClose>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 

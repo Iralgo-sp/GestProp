@@ -59,7 +59,7 @@ export function DashboardPage() {
         }
       />
 
-      <div className="flex-1 overflow-y-auto px-6 py-6 space-y-8">
+      <div className="flex-1 overflow-y-auto px-8 py-6 space-y-8">
 
         {/* ── KPIs de ocupación ─────────────────────────────── */}
         <section>

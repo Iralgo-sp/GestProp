@@ -1,13 +1,16 @@
 ﻿import { useEffect, useState, useCallback } from 'react';
-import { Plus, ArrowDownCircle, Search } from 'lucide-react';
+import { ArrowDownCircle, Search, Link2, Ban, Trash2, Banknote } from 'lucide-react';
 import { PageHeader }  from '@/components/layout/PageHeader';
 import { Button }      from '@/components/ui/button';
 import { Badge }       from '@/components/ui/badge';
-import { Input, Textarea } from '@/components/ui/input';
+import { Input } from '@/components/ui/input';
 import { Select, SelectOption } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/ui/dialog';
-import { cobros as api, arrendatarios as apiArr, type CobroRegistrarInput } from '@/api';
-import type { Cobro, Arrendatario } from '@/types';
+import { confirm, message } from '@/components/ui/confirm-dialog';
+import {
+  cobros as api, facturas as apiFac,
+  type CobroListItem, type FacturaListItem, type CobroAsignacionItem,
+} from '@/api';
 import { useTitular } from '@/context/TitularContext';
 import { eur } from '@/lib/utils';
 
@@ -37,141 +40,222 @@ const ESTADO_LABEL: Record<string, string> = {
 
 export function CobrosPage() {
   const { activoId } = useTitular();
-  const [items, setItems]   = useState<Cobro[]>([]);
+  const [facturasPendientes, setFacturasPendientes] = useState<FacturaListItem[]>([]);
+  const [cobrosItems, setCobrosItems] = useState<CobroListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch]   = useState('');
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [saving, setSaving]         = useState(false);
-  const [arrList, setArrList]       = useState<Arrendatario[]>([]);
-
-  const [form, setForm] = useState({
-    fecha:           new Date().toISOString().slice(0, 10),
-    importe_euros:   '',
-    medio:           'transferencia',
-    referencia:      '',
-    arrendatario_id: '',
-    notas:           '',
-  });
-  const [errors, setErrors] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     setLoading(true);
-    try { setItems(await api.listar(activoId)); }
-    catch (e) { console.error(e); }
+    try {
+      const [facturas, cobros] = await Promise.all([apiFac.listar(activoId), api.listar(activoId)]);
+      setFacturasPendientes(facturas.filter(f => (f.estado === 'emitida' || f.estado === 'cobro_parcial') && f.pendiente > 0));
+      setCobrosItems(cobros);
+    } catch (e) { console.error(e); }
     finally { setLoading(false); }
   }, [activoId]);
 
   useEffect(() => { load(); }, [load]);
 
-  function openNew() {
-    apiArr.listar().then(arr => setArrList(arr.filter(a => a.estado === 'activo')));
-    setForm({
-      fecha: new Date().toISOString().slice(0, 10),
-      importe_euros: '', medio: 'transferencia', referencia: '', arrendatario_id: '', notas: '',
-    });
-    setErrors({});
-    setDialogOpen(true);
+  async function handleAnular(c: CobroListItem) {
+    const ok = await confirm(`¿Anular el cobro "${c.codigo}"? Esta acción no se puede deshacer.`, { title: 'Anular cobro', kind: 'warning' });
+    if (!ok) return;
+    try { await api.anular(c.id); await load(); }
+    catch (e: any) { await message(e?.mensaje ?? String(e), { title: 'No se puede anular', kind: 'error' }); }
   }
 
-  async function handleSave() {
-    const e: Record<string, string> = {};
-    if (!form.fecha)                                  e.fecha         = 'La fecha es obligatoria';
-    if (!form.importe_euros || Number(form.importe_euros) <= 0) e.importe_euros = 'El importe debe ser mayor que 0';
-    if (Object.keys(e).length > 0) { setErrors(e); return; }
-    setSaving(true);
-    try {
-      const input: CobroRegistrarInput = {
-        fecha:            form.fecha,
-        importe:          Math.round(parseFloat(form.importe_euros) * 100),
-        medio:            form.medio,
-        titular_id:       activoId!,
-        referencia:       form.referencia || null,
-        arrendatario_id:  form.arrendatario_id ? Number(form.arrendatario_id) : null,
-        notas:            form.notas || null,
-      };
-      await api.registrar(input);
-      setDialogOpen(false);
-      await load();
-    } catch (err) { console.error(err); }
-    finally { setSaving(false); }
-  }
+  const q = search.toLowerCase();
+  const facturasFiltradas = facturasPendientes.filter(f =>
+    !q ||
+    (f.numero_completo ?? f.codigo).toLowerCase().includes(q) ||
+    (f.arrendatario_nombre ?? '').toLowerCase().includes(q) ||
+    (f.inmueble_direccion ?? '').toLowerCase().includes(q));
+  const cobrosFiltrados = cobrosItems.filter(c =>
+    !q ||
+    c.codigo.toLowerCase().includes(q) ||
+    (c.referencia ?? '').toLowerCase().includes(q));
 
-  const filtered = items.filter(i => {
-    const q = search.toLowerCase();
-    return !q || i.codigo.toLowerCase().includes(q) || (i.referencia ?? '').toLowerCase().includes(q);
-  });
-
-  const totalSinAsignar = filtered
-    .filter(i => i.estado === 'sin_asignar' || i.estado === 'parcial')
-    .reduce((s, i) => s + (i.pendiente ?? i.importe), 0);
+  const totalPendiente = facturasFiltradas.reduce((s, f) => s + f.pendiente, 0);
 
   return (
     <>
       <PageHeader
         title="Cobros"
-        subtitle={loading ? '' : `${items.length} cobro${items.length !== 1 ? 's' : ''}${totalSinAsignar > 0 ? ` · ${eur(totalSinAsignar)} sin asignar` : ''}`}
-        actions={<Button size="sm" variant="primary" onClick={openNew} disabled={activoId === null} title={activoId === null ? 'Selecciona un titular para registrar cobros' : undefined}><Plus size={13} /> Registrar cobro</Button>}
+        subtitle={loading ? '' : `${facturasFiltradas.length} factura${facturasFiltradas.length !== 1 ? 's' : ''} pendiente${facturasFiltradas.length !== 1 ? 's' : ''}${totalPendiente > 0 ? ` · ${eur(totalPendiente)}` : ''}`}
       />
 
-      <div className="border-b border-[#30363d] px-6 py-2">
-        <div className="relative w-64">
-          <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#484f58] pointer-events-none" />
-          <input type="text" placeholder="Buscar por código o referencia…" value={search} onChange={e => setSearch(e.target.value)}
-            className="h-8 w-full rounded-md border border-[#30363d] bg-[#0d1117] pl-7 pr-3 text-[13px] text-[#e6edf3] placeholder:text-[#484f58] outline-none focus:border-[#58a6ff]" />
+      <div className="border-b border-[#30363d] px-8 py-2">
+        <div className="flex items-center h-8 w-72 rounded-md border border-[#30363d] bg-[#0d1117] focus-within:border-[#58a6ff]" style={{ paddingLeft: '10px', paddingRight: '10px' }}>
+          <Search size={13} className="text-[#484f58] shrink-0" style={{ marginRight: '8px' }} />
+          <input type="text" placeholder="Buscar factura, cobro, arrendatario…" value={search} onChange={e => setSearch(e.target.value)} autoComplete="off"
+            className="flex-1 min-w-0 bg-transparent text-[13px] text-[#e6edf3] placeholder:text-[#484f58] outline-none" />
         </div>
       </div>
 
       <div className="flex-1 overflow-y-auto">
         {loading ? (
           <div className="flex items-center justify-center py-20 text-[#484f58] text-[14px]">Cargando…</div>
-        ) : filtered.length === 0 ? (
-          <EmptyState hasItems={items.length > 0} onNew={openNew} />
         ) : (
-          <table className="w-full text-[14px]">
-            <thead>
-              <tr className="border-b border-[#30363d] text-left">
-                {['Código','Fecha','Importe','Medio','Referencia','Pendiente','Estado'].map(h => (
-                  <th key={h} className="px-6 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map(c => (
-                <tr key={c.id} className="border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
-                  <td className="px-6 py-3"><span className="font-mono text-[13px] text-[#8b949e]">{c.codigo}</span></td>
-                  <td className="px-6 py-3 text-[#8b949e]">{c.fecha}</td>
-                  <td className="px-6 py-3 tabular-nums font-medium text-[#e6edf3]">{eur(c.importe)}</td>
-                  <td className="px-6 py-3"><Badge variant="muted">{MEDIO_LABEL[c.medio] ?? c.medio}</Badge></td>
-                  <td className="px-6 py-3 font-mono text-[13px] text-[#8b949e]">{c.referencia ?? '—'}</td>
-                  <td className="px-6 py-3 tabular-nums">
-                    {c.pendiente != null && c.pendiente > 0
-                      ? <span className="text-[#d29922] font-medium">{eur(c.pendiente)}</span>
-                      : <span className="text-[#3fb950]">—</span>
-                    }
-                  </td>
-                  <td className="px-6 py-3">
-                    <Badge variant={ESTADO_VARIANT[c.estado] ?? 'muted'}>
-                      {ESTADO_LABEL[c.estado] ?? c.estado}
-                    </Badge>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <>
+            <section>
+              <h3 className="px-8 py-2 text-[11px] font-semibold uppercase tracking-widest text-[#484f58] border-b border-[#21262d]">
+                Facturas pendientes de cobro ({facturasFiltradas.length})
+              </h3>
+              {facturasFiltradas.length === 0 ? (
+                <EmptyState />
+              ) : (
+                <table className="w-full text-[14px]">
+                  <thead>
+                    <tr className="border-b border-[#30363d] text-left">
+                      {['Número','Vencimiento','Inmueble / Arrendatario','Importe','Pendiente',''].map(h => (
+                        <th key={h} className="px-8 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {facturasFiltradas.map(f => {
+                      const vencida = f.fecha_vencimiento && f.fecha_vencimiento < new Date().toISOString().slice(0, 10);
+                      return (
+                        <tr key={f.id} className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
+                          <td className="px-8 py-3"><span className="font-mono text-[13px] text-[#e6edf3] font-medium">{f.numero_completo ?? f.codigo}</span></td>
+                          <td className={`px-8 py-3 ${vencida ? 'text-[#f85149]' : 'text-[#8b949e]'}`}>{f.fecha_vencimiento ?? '—'}</td>
+                          <td className="px-8 py-3">
+                            {f.inmueble_direccion && <p className="text-[12px] text-[#484f58]">{f.inmueble_direccion}</p>}
+                            <p className="text-[#e6edf3]">{f.arrendatario_nombre ?? '—'}</p>
+                          </td>
+                          <td className="px-8 py-3 tabular-nums text-[#8b949e]">{eur(f.total)}</td>
+                          <td className="px-8 py-3 tabular-nums font-medium text-[#d29922]">{eur(f.pendiente)}</td>
+                          <td className="px-8 py-3">
+                            <div className="flex items-center opacity-0 group-hover:opacity-100 transition-opacity">
+                              <CobrarFacturaBtn factura={f} onDone={load} />
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+            </section>
+
+            <section>
+              <h3 className="px-8 py-2 text-[11px] font-semibold uppercase tracking-widest text-[#484f58] border-b border-[#21262d]">
+                Historial de cobros ({cobrosFiltrados.length})
+              </h3>
+              {cobrosFiltrados.length === 0 ? (
+                <p className="px-8 py-6 text-[13px] text-[#484f58]">Todavía no se ha registrado ningún cobro</p>
+              ) : (
+                <table className="w-full text-[14px]">
+                  <thead>
+                    <tr className="border-b border-[#30363d] text-left">
+                      {['Código','Fecha','Importe','Medio','Referencia','Pendiente','Estado',''].map(h => (
+                        <th key={h} className="px-8 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {cobrosFiltrados.map(c => (
+                      <tr key={c.id} className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
+                        <td className="px-8 py-3"><span className="font-mono text-[13px] text-[#8b949e]">{c.codigo}</span></td>
+                        <td className="px-8 py-3 text-[#8b949e]">{c.fecha}</td>
+                        <td className="px-8 py-3 tabular-nums font-medium text-[#e6edf3]">{eur(c.importe)}</td>
+                        <td className="px-8 py-3"><Badge variant="muted">{MEDIO_LABEL[c.medio] ?? c.medio}</Badge></td>
+                        <td className="px-8 py-3 font-mono text-[13px] text-[#8b949e]">{c.referencia ?? '—'}</td>
+                        <td className="px-8 py-3 tabular-nums">
+                          {c.pendiente != null && c.pendiente > 0
+                            ? <span className="text-[#d29922] font-medium">{eur(c.pendiente)}</span>
+                            : <span className="text-[#3fb950]">—</span>
+                          }
+                        </td>
+                        <td className="px-8 py-3">
+                          <Badge variant={ESTADO_VARIANT[c.estado] ?? 'muted'}>
+                            {ESTADO_LABEL[c.estado] ?? c.estado}
+                          </Badge>
+                        </td>
+                        <td className="px-8 py-3">
+                          <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                            {c.estado !== 'anulado' && (
+                              <>
+                                <AsignarCobroBtn cobro={c} onDone={load} />
+                                {c.estado === 'sin_asignar' && (
+                                  <button onClick={() => handleAnular(c)} title="Anular" className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
+                                    <Ban size={13} />
+                                  </button>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </section>
+          </>
         )}
       </div>
+    </>
+  );
+}
 
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent title="Registrar cobro" description="Ingreso recibido de un arrendatario o contrato">
+// ── Cobrar una factura pendiente ──────────────────────────────
+
+function CobrarFacturaBtn({ factura, onDone }: { factura: FacturaListItem; onDone: () => void }) {
+  const { activoId } = useTitular();
+  const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState({
+    fecha: new Date().toISOString().slice(0, 10),
+    importe_euros: '',
+    medio: 'transferencia',
+    referencia: '',
+  });
+
+  function openDialog() {
+    setOpen(true);
+    setForm({
+      fecha: new Date().toISOString().slice(0, 10),
+      importe_euros: (factura.pendiente / 100).toFixed(2),
+      medio: 'transferencia',
+      referencia: '',
+    });
+  }
+
+  async function handleCobrar() {
+    if (!activoId || !form.importe_euros || Number(form.importe_euros) <= 0) return;
+    setSaving(true);
+    try {
+      const importe = Math.round(parseFloat(form.importe_euros) * 100);
+      const cobro = await api.registrar({
+        fecha: form.fecha,
+        importe,
+        medio: form.medio,
+        titular_id: activoId,
+        arrendatario_id: factura.arrendatario_id,
+        referencia: form.referencia || null,
+        notas: null,
+      });
+      await api.asignar({ cobro_id: cobro.id, factura_id: factura.id, importe, fecha: form.fecha });
+      setOpen(false);
+      onDone();
+    } catch (e: any) {
+      await message(e?.mensaje ?? String(e), { title: 'No se pudo registrar el cobro', kind: 'error' });
+    } finally { setSaving(false); }
+  }
+
+  return (
+    <>
+      <Button size="sm" variant="primary" onClick={openDialog}>
+        <Banknote size={13} /> Cobrar
+      </Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent title={`Cobrar ${factura.numero_completo ?? factura.codigo}`} description={`${factura.arrendatario_nombre ?? '—'} · pendiente ${eur(factura.pendiente)}`}>
           <div className="flex flex-col gap-4">
             <div className="grid grid-cols-2 gap-4">
-              <Input label="Fecha" required type="date" value={form.fecha}
-                onChange={e => setForm(f => ({ ...f, fecha: e.target.value }))}
-                error={errors.fecha} />
-              <Input label="Importe (€)" required type="number" min="0" step="0.01"
-                value={form.importe_euros}
-                onChange={e => setForm(f => ({ ...f, importe_euros: e.target.value }))}
-                error={errors.importe_euros} placeholder="0,00" />
+              <Input label="Fecha" required type="date" value={form.fecha} onChange={e => setForm(f => ({ ...f, fecha: e.target.value }))} />
+              <Input label="Importe (€)" required type="number" min="0" step="0.01" value={form.importe_euros}
+                onChange={e => setForm(f => ({ ...f, importe_euros: e.target.value }))} />
             </div>
             <div className="grid grid-cols-2 gap-4">
               <Select label="Medio de pago" value={form.medio} onChange={e => setForm(f => ({ ...f, medio: e.target.value }))}>
@@ -182,22 +266,19 @@ export function CobrosPage() {
                 <SelectOption value="cheque">Cheque</SelectOption>
                 <SelectOption value="otro">Otro</SelectOption>
               </Select>
-              <Input label="Referencia / concepto" value={form.referencia}
+              <Input label="Referencia (opcional)" value={form.referencia}
                 onChange={e => setForm(f => ({ ...f, referencia: e.target.value }))} placeholder="REF-001" />
             </div>
-            <Select label="Arrendatario (opcional)" value={form.arrendatario_id}
-              onChange={e => setForm(f => ({ ...f, arrendatario_id: e.target.value }))}>
-              <option value="">— Sin arrendatario —</option>
-              {arrList.map(a => (
-                <SelectOption key={a.id} value={String(a.id)}>{a.nombre}</SelectOption>
-              ))}
-            </Select>
-            <Textarea label="Notas" value={form.notas} onChange={e => setForm(f => ({ ...f, notas: e.target.value }))} rows={2} />
+            {Number(form.importe_euros) > factura.pendiente / 100 && (
+              <p className="text-[12px] text-[#d29922]">
+                El importe supera lo pendiente de esta factura; el resto quedará disponible en el cobro para asignar a otra.
+              </p>
+            )}
           </div>
           <DialogFooter>
             <DialogClose asChild><Button size="sm" variant="secondary">Cancelar</Button></DialogClose>
-            <Button size="sm" variant="primary" onClick={handleSave} disabled={saving}>
-              {saving ? 'Guardando…' : 'Registrar cobro'}
+            <Button size="sm" variant="primary" onClick={handleCobrar} disabled={saving}>
+              {saving ? 'Registrando…' : 'Registrar cobro'}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -206,15 +287,158 @@ export function CobrosPage() {
   );
 }
 
-function EmptyState({ hasItems, onNew }: { hasItems: boolean; onNew: () => void }) {
+// ── Reasignar / anular desde el historial ─────────────────────
+
+function AsignarCobroBtn({ cobro, onDone }: { cobro: CobroListItem; onDone: () => void }) {
+  const { activoId } = useTitular();
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [facturasPendientes, setFacturasPendientes] = useState<FacturaListItem[]>([]);
+  const [asignaciones, setAsignaciones] = useState<CobroAsignacionItem[]>([]);
+  const [facturaId, setFacturaId] = useState('');
+  const [importeEuros, setImporteEuros] = useState('');
+  const [fecha, setFecha] = useState(() => new Date().toISOString().slice(0, 10));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function openDialog() {
+    setOpen(true);
+    setLoading(true);
+    setError(null);
+    try {
+      const [facturas, asigs] = await Promise.all([
+        apiFac.listar(activoId),
+        api.asignaciones(cobro.id),
+      ]);
+      setFacturasPendientes(facturas.filter(f => (f.estado === 'emitida' || f.estado === 'cobro_parcial') && f.pendiente > 0));
+      setAsignaciones(asigs);
+      setFacturaId('');
+      setImporteEuros('');
+      setFecha(new Date().toISOString().slice(0, 10));
+    } catch (e: any) {
+      setError(e?.mensaje ?? String(e));
+    } finally { setLoading(false); }
+  }
+
+  function onPickFactura(id: string) {
+    setFacturaId(id);
+    const f = facturasPendientes.find(x => String(x.id) === id);
+    if (f) {
+      const sugerido = Math.min(f.pendiente, cobro.pendiente);
+      setImporteEuros((sugerido / 100).toFixed(2));
+    }
+  }
+
+  async function handleAsignar() {
+    if (!facturaId) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await api.asignar({
+        cobro_id: cobro.id,
+        factura_id: Number(facturaId),
+        importe: Math.round(parseFloat(importeEuros || '0') * 100),
+        fecha,
+      });
+      await openDialog();
+      onDone();
+    } catch (e: any) {
+      setError(e?.mensaje ?? String(e));
+    } finally { setSaving(false); }
+  }
+
+  async function handleAnularAsignacion(a: CobroAsignacionItem) {
+    const ok = await confirm('¿Anular esta asignación? El importe volverá a estar disponible en el cobro.', { title: 'Anular asignación', kind: 'warning' });
+    if (!ok) return;
+    try {
+      await api.anular_asignacion(a.id);
+      await openDialog();
+      onDone();
+    } catch (e: any) {
+      await message(e?.mensaje ?? String(e), { title: 'No se pudo anular', kind: 'error' });
+    }
+  }
+
   return (
-    <div className="flex flex-col items-center justify-center py-20 gap-3">
-      <ArrowDownCircle size={32} className="text-[#484f58]" strokeWidth={1.5} />
-      <div className="text-center">
-        <p className="text-[15px] font-medium text-[#8b949e]">{hasItems ? 'Sin resultados' : 'Sin cobros todavía'}</p>
-        <p className="text-[13px] text-[#484f58] mt-1">{hasItems ? 'Prueba a cambiar la búsqueda' : 'Registra los pagos recibidos de los arrendatarios'}</p>
-      </div>
-      {!hasItems && <Button size="sm" variant="primary" onClick={onNew}><Plus size={13} /> Registrar cobro</Button>}
+    <>
+      <button onClick={openDialog} title="Asignar a factura" className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#58a6ff]/10 hover:text-[#58a6ff]">
+        <Link2 size={13} />
+      </button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent title={`Asignar cobro ${cobro.codigo}`} description={`Importe total ${eur(cobro.importe)} · pendiente ${eur(cobro.pendiente)}`} className="max-w-xl">
+          {loading ? (
+            <div className="py-8 text-center text-[13px] text-[#484f58]">Cargando…</div>
+          ) : (
+            <div className="flex flex-col gap-4">
+              {asignaciones.length > 0 && (
+                <div className="flex flex-col gap-1.5">
+                  <p className="text-[12px] font-medium text-[#8b949e]">Asignaciones existentes</p>
+                  <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d]">
+                    {asignaciones.map(a => (
+                      <div key={a.id} className="flex items-center justify-between px-3 py-2 text-[13px]">
+                        <div>
+                          <span className="font-mono text-[#8b949e]">{a.factura_numero ?? '—'}</span>
+                          <span className="ml-2 text-[#484f58]">{a.fecha}</span>
+                          {a.anulada && <Badge variant="muted">Anulada</Badge>}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className={a.anulada ? 'text-[#484f58] line-through' : 'text-[#e6edf3] font-medium'}>{eur(a.importe)}</span>
+                          {!a.anulada && (
+                            <button onClick={() => handleAnularAsignacion(a)} title="Anular asignación" className="flex h-6 w-6 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
+                              <Trash2 size={12} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {cobro.pendiente > 0 ? (
+                <div className="flex flex-col gap-3 rounded-md border border-[#30363d] p-3">
+                  <Select label="Factura pendiente" value={facturaId} onChange={e => onPickFactura(e.target.value)}>
+                    <option value="">— Selecciona factura —</option>
+                    {facturasPendientes.map(f => (
+                      <SelectOption key={f.id} value={String(f.id)}>
+                        {f.numero_completo ?? f.codigo} — {f.arrendatario_nombre ?? '—'} · pendiente {eur(f.pendiente)}
+                      </SelectOption>
+                    ))}
+                  </Select>
+                  <div className="grid grid-cols-2 gap-4">
+                    <Input label="Importe a asignar (€)" type="number" min="0" step="0.01" value={importeEuros}
+                      onChange={e => setImporteEuros(e.target.value)} />
+                    <Input label="Fecha" type="date" value={fecha} onChange={e => setFecha(e.target.value)} />
+                  </div>
+                  <Button size="sm" variant="primary" onClick={handleAsignar} disabled={!facturaId || saving} className="self-end">
+                    {saving ? 'Asignando…' : 'Asignar'}
+                  </Button>
+                </div>
+              ) : (
+                <p className="text-[13px] text-[#3fb950]">Este cobro ya está completamente asignado.</p>
+              )}
+
+              {error && (
+                <div className="rounded-md border border-[#f85149]/40 bg-[#f85149]/10 px-4 py-3 text-[13px] text-[#f85149]">
+                  {error}
+                </div>
+              )}
+            </div>
+          )}
+          <DialogFooter>
+            <DialogClose asChild><Button size="sm" variant="secondary">Cerrar</Button></DialogClose>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+function EmptyState() {
+  return (
+    <div className="flex flex-col items-center justify-center py-10 gap-2">
+      <ArrowDownCircle size={28} className="text-[#484f58]" strokeWidth={1.5} />
+      <p className="text-[13px] text-[#484f58]">Sin facturas pendientes de cobro</p>
     </div>
   );
 }

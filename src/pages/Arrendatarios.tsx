@@ -1,5 +1,5 @@
 ﻿import { useEffect, useState, useCallback } from 'react';
-import { Plus, PencilLine, Archive, Mail, Phone, User, Search } from 'lucide-react';
+import { Plus, PencilLine, Archive, Trash2, Mail, Phone, User, Search } from 'lucide-react';
 
 import { PageHeader }  from '@/components/layout/PageHeader';
 import { Button }      from '@/components/ui/button';
@@ -7,6 +7,7 @@ import { Badge }       from '@/components/ui/badge';
 import { Input, Textarea } from '@/components/ui/input';
 import { Select, SelectOption } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/ui/dialog';
+import { confirm, message } from '@/components/ui/confirm-dialog';
 import { arrendatarios as api } from '@/api';
 import type { Arrendatario } from '@/types';
 
@@ -64,6 +65,9 @@ export function ArrendatariosPage() {
       telefono: a.telefono ?? undefined,
       email: a.email ?? undefined,
       direccion: a.direccion ?? undefined,
+      cp: a.cp ?? undefined,
+      municipio: a.municipio ?? undefined,
+      provincia: a.provincia ?? undefined,
       pais_residencia: a.pais_residencia,
       idioma: a.idioma,
       email_facturacion: a.email_facturacion ?? undefined,
@@ -93,6 +97,9 @@ export function ArrendatariosPage() {
         telefono: form.telefono?.trim() || null,
         email: form.email?.trim() || null,
         direccion: form.direccion?.trim() || null,
+        cp: form.cp?.trim() || null,
+        municipio: form.municipio?.trim() || null,
+        provincia: form.provincia?.trim() || null,
         domicilio_fiscal: null,
         pais_residencia: form.pais_residencia ?? 'ES',
         idioma: form.idioma ?? 'es',
@@ -110,9 +117,19 @@ export function ArrendatariosPage() {
   }
 
   async function handleArchivar(a: Arrendatario) {
-    if (!confirm(`¿Archivar al arrendatario "${a.nombre}"?`)) return;
+    const ok = await confirm(`¿Archivar al arrendatario "${a.nombre}"?`, { title: 'Archivar arrendatario', kind: 'warning' });
+    if (!ok) return;
     try { await api.archivar(a.id); await load(); }
     catch (e) { console.error(e); }
+  }
+
+  async function handleEliminar(a: Arrendatario) {
+    const ok = await confirm(`¿Eliminar definitivamente a "${a.nombre}"? Esta acción no se puede deshacer.`, { title: 'Eliminar arrendatario', kind: 'warning' });
+    if (!ok) return;
+    try { await api.eliminar(a.id); await load(); }
+    catch (e: any) {
+      await message(e?.mensaje ?? String(e), { title: 'No se puede eliminar', kind: 'error' });
+    }
   }
 
   return (
@@ -128,15 +145,16 @@ export function ArrendatariosPage() {
       />
 
       {/* Search bar */}
-      <div className="border-b border-[#30363d] px-6 py-2">
-        <div className="relative w-64">
-          <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#484f58] pointer-events-none" />
+      <div className="border-b border-[#30363d] px-8 py-2">
+        <div className="flex items-center h-8 w-72 rounded-md border border-[#30363d] bg-[#0d1117] focus-within:border-[#58a6ff]" style={{ paddingLeft: '10px', paddingRight: '10px' }}>
+          <Search size={13} className="text-[#484f58] shrink-0" style={{ marginRight: '8px' }} />
           <input
             type="text"
             placeholder="Buscar por nombre, NIF…"
             value={search}
             onChange={e => setSearch(e.target.value)}
-            className="h-8 w-full rounded-md border border-[#30363d] bg-[#0d1117] pl-7 pr-3 text-[13px] text-[#e6edf3] placeholder:text-[#484f58] outline-none focus:border-[#58a6ff]"
+            autoComplete="off"
+            className="flex-1 min-w-0 bg-transparent text-[13px] text-[#e6edf3] placeholder:text-[#484f58] outline-none"
           />
         </div>
       </div>
@@ -150,21 +168,21 @@ export function ArrendatariosPage() {
           <table className="w-full text-[14px]">
             <thead>
               <tr className="border-b border-[#30363d] text-left">
-                <th className="px-6 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Código</th>
-                <th className="px-6 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Nombre</th>
-                <th className="px-6 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">NIF</th>
-                <th className="px-6 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Contacto</th>
-                <th className="px-6 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Tipo</th>
-                <th className="px-6 py-2 w-20"></th>
+                <th className="px-8 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Código</th>
+                <th className="px-8 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Nombre</th>
+                <th className="px-8 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">NIF</th>
+                <th className="px-8 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Contacto</th>
+                <th className="px-8 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Tipo</th>
+                <th className="px-8 py-2 w-20"></th>
               </tr>
             </thead>
             <tbody>
               {filtered.map(a => (
                 <tr key={a.id} className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
-                  <td className="px-6 py-3">
+                  <td className="px-8 py-3">
                     <span className="font-mono text-[13px] text-[#8b949e]">{a.codigo}</span>
                   </td>
-                  <td className="px-6 py-3">
+                  <td className="px-8 py-3">
                     <div className="flex items-center gap-2">
                       <User size={13} className="text-[#484f58] shrink-0" />
                       <div>
@@ -173,29 +191,32 @@ export function ArrendatariosPage() {
                       </div>
                     </div>
                   </td>
-                  <td className="px-6 py-3">
+                  <td className="px-8 py-3">
                     <span className="font-mono text-[13px] text-[#8b949e]">{a.nif ?? '—'}</span>
                   </td>
-                  <td className="px-6 py-3">
+                  <td className="px-8 py-3">
                     <div className="flex flex-col gap-0.5">
                       {a.email && <span className="flex items-center gap-1 text-[13px] text-[#8b949e]"><Mail size={11} className="opacity-50" />{a.email}</span>}
                       {a.telefono && <span className="flex items-center gap-1 text-[13px] text-[#8b949e]"><Phone size={11} className="opacity-50" />{a.telefono}</span>}
                       {!a.email && !a.telefono && <span className="text-[#484f58]">—</span>}
                     </div>
                   </td>
-                  <td className="px-6 py-3">
+                  <td className="px-8 py-3">
                     <div className="flex flex-col gap-1">
                       <Badge variant="muted">{a.tipo_persona === 'juridica' ? 'Jurídica' : 'Física'}</Badge>
                       {a.es_empresario && <Badge variant="default">Empresario</Badge>}
                     </div>
                   </td>
-                  <td className="px-6 py-3">
-                    {a.estado !== 'archivado' && (
-                      <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                        <button onClick={() => openEdit(a)} className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]" title="Editar"><PencilLine size={13} /></button>
-                        <button onClick={() => handleArchivar(a)} className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]" title="Archivar"><Archive size={13} /></button>
-                      </div>
-                    )}
+                  <td className="px-8 py-3">
+                    <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                      {a.estado !== 'archivado' && (
+                        <>
+                          <button onClick={() => openEdit(a)} className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]" title="Editar"><PencilLine size={13} /></button>
+                          <button onClick={() => handleArchivar(a)} className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]" title="Archivar"><Archive size={13} /></button>
+                        </>
+                      )}
+                      <button onClick={() => handleEliminar(a)} className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]" title="Eliminar definitivamente"><Trash2 size={13} /></button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -224,6 +245,11 @@ export function ArrendatariosPage() {
               <Input label="Email" type="email" value={form.email ?? ''} onChange={e => setForm(f=>({...f,email:e.target.value}))} placeholder="email@ejemplo.com" />
             </div>
             <Input label="Dirección" value={form.direccion ?? ''} onChange={e => setForm(f=>({...f,direccion:e.target.value}))} placeholder="Dirección de correspondencia" />
+            <div className="grid grid-cols-3 gap-4">
+              <Input label="Código postal" value={form.cp ?? ''} onChange={e => setForm(f=>({...f,cp:e.target.value}))} placeholder="28001" maxLength={10} />
+              <Input label="Municipio" value={form.municipio ?? ''} onChange={e => setForm(f=>({...f,municipio:e.target.value}))} placeholder="Madrid" />
+              <Input label="Provincia" value={form.provincia ?? ''} onChange={e => setForm(f=>({...f,provincia:e.target.value}))} placeholder="Madrid" />
+            </div>
             <div className="flex items-center gap-2 py-1">
               <input
                 type="checkbox"

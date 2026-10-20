@@ -1,8 +1,16 @@
 ﻿import { useEffect, useState, useCallback } from 'react';
-import { FileText, Search } from 'lucide-react';
+import { FileText, Search, Trash2 } from 'lucide-react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Badge }      from '@/components/ui/badge';
-import { facturas as api } from '@/api';
+import { Button }     from '@/components/ui/button';
+import { Input }      from '@/components/ui/input';
+import { Select, SelectOption } from '@/components/ui/select';
+import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/ui/dialog';
+import { confirm, message } from '@/components/ui/confirm-dialog';
+import {
+  facturas as api,
+  type FacturaDetalle, type FacturaLineaItem,
+} from '@/api';
 import { eur } from '@/lib/utils';
 import { useTitular } from '@/context/TitularContext';
 
@@ -44,6 +52,18 @@ const ESTADO_LABEL: Record<string, string> = {
   rectificada:   'Rectificada',
   anulada:       'Anulada',
 };
+const CONCEPTO_LABEL: Record<string, string> = {
+  renta:             'Renta',
+  gasto_repercutido: 'Gasto repercutido',
+  ajuste:            'Ajuste',
+  descuento:         'Descuento',
+  otro:              'Otro',
+};
+
+function conceptoLabel(l: FacturaLineaItem) {
+  if (l.concepto === 'otro' && l.calificacion_iva === 'no_sujeta') return 'Suplido';
+  return CONCEPTO_LABEL[l.concepto] ?? l.concepto;
+}
 
 // ── Página ────────────────────────────────────────────────────
 
@@ -53,6 +73,7 @@ export function FacturacionPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch]   = useState('');
   const [filtroEstado, setFiltroEstado] = useState('');
+  const [selectedId, setSelectedId] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -67,19 +88,21 @@ export function FacturacionPage() {
 
   const filtered = items.filter(i => {
     const q = search.toLowerCase();
-    return !q ||
+    const matchText = !q ||
       (i.codigo ?? '').toLowerCase().includes(q) ||
       (i.numero_completo ?? '').toLowerCase().includes(q) ||
       (i.arrendatario_nombre ?? '').toLowerCase().includes(q) ||
       (i.inmueble_codigo ?? '').toLowerCase().includes(q);
+    const matchEstado = !filtroEstado || i.estado === filtroEstado;
+    return matchText && matchEstado;
   });
 
   const ESTADOS = [
     { key: '',             label: 'Todas' },
+    { key: 'borrador',     label: 'Borradores' },
     { key: 'emitida',      label: 'Emitidas' },
     { key: 'cobro_parcial',label: 'Parciales' },
     { key: 'cobrada',      label: 'Cobradas' },
-    { key: 'borrador',     label: 'Borradores' },
   ];
 
   return (
@@ -89,11 +112,11 @@ export function FacturacionPage() {
         subtitle={loading ? '' : `${filtered.length} factura${filtered.length !== 1 ? 's' : ''}`}
       />
 
-      <div className="border-b border-[#30363d] px-6 py-2 flex items-center gap-3">
-        <div className="relative w-64">
-          <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#484f58] pointer-events-none" />
-          <input type="text" placeholder="Buscar factura, arrendatario…" value={search} onChange={e => setSearch(e.target.value)}
-            className="h-8 w-full rounded-md border border-[#30363d] bg-[#0d1117] pl-7 pr-3 text-[13px] text-[#e6edf3] placeholder:text-[#484f58] outline-none focus:border-[#58a6ff]" />
+      <div className="border-b border-[#30363d] px-8 py-2 flex items-center gap-3">
+        <div className="flex items-center h-8 w-72 rounded-md border border-[#30363d] bg-[#0d1117] focus-within:border-[#58a6ff]" style={{ paddingLeft: '10px', paddingRight: '10px' }}>
+          <Search size={13} className="text-[#484f58] shrink-0" style={{ marginRight: '8px' }} />
+          <input type="text" placeholder="Buscar factura, arrendatario…" value={search} onChange={e => setSearch(e.target.value)} autoComplete="off"
+            className="flex-1 min-w-0 bg-transparent text-[13px] text-[#e6edf3] placeholder:text-[#484f58] outline-none" />
         </div>
         <div className="flex gap-1">
           {ESTADOS.map(e => (
@@ -120,7 +143,7 @@ export function FacturacionPage() {
             <thead>
               <tr className="border-b border-[#30363d] text-left">
                 {['Número','Fecha emisión','Período','Inmueble / Arrendatario','Importe','Pendiente','Estado'].map(h => (
-                  <th key={h} className="px-6 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">{h}</th>
+                  <th key={h} className="px-8 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">{h}</th>
                 ))}
               </tr>
             </thead>
@@ -128,31 +151,32 @@ export function FacturacionPage() {
               {filtered.map(f => {
                 const vencida = f.pendiente > 0 && f.fecha_vencimiento && f.fecha_vencimiento < new Date().toISOString().slice(0,10);
                 return (
-                  <tr key={f.id} className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
-                    <td className="px-6 py-3">
+                  <tr key={f.id} onClick={() => setSelectedId(f.id)}
+                    className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors cursor-pointer">
+                    <td className="px-8 py-3">
                       <span className="font-mono text-[13px] text-[#e6edf3] font-medium">
                         {f.numero_completo ?? f.codigo}
                       </span>
                     </td>
-                    <td className="px-6 py-3 text-[#8b949e]">{f.fecha_emision ?? '—'}</td>
-                    <td className="px-6 py-3 text-[13px] text-[#8b949e]">
+                    <td className="px-8 py-3 text-[#8b949e]">{f.fecha_emision ?? '—'}</td>
+                    <td className="px-8 py-3 text-[13px] text-[#8b949e]">
                       {f.periodo_desde && f.periodo_hasta
                         ? `${f.periodo_desde} – ${f.periodo_hasta}`
                         : '—'}
                     </td>
-                    <td className="px-6 py-3">
+                    <td className="px-8 py-3">
                       {f.inmueble_codigo && <p className="text-[12px] text-[#484f58]">{f.inmueble_codigo}</p>}
                       <p className="text-[#e6edf3]">{f.arrendatario_nombre ?? '—'}</p>
                     </td>
-                    <td className="px-6 py-3 tabular-nums text-right font-medium text-[#e6edf3]">
+                    <td className="px-8 py-3 tabular-nums text-right font-medium text-[#e6edf3]">
                       {eur(f.total)}
                     </td>
-                    <td className={`px-6 py-3 tabular-nums text-right font-medium ${
+                    <td className={`px-8 py-3 tabular-nums text-right font-medium ${
                       f.pendiente <= 0 ? 'text-[#3fb950]' : vencida ? 'text-[#f85149]' : 'text-[#d29922]'
                     }`}>
                       {f.pendiente <= 0 ? '—' : eur(f.pendiente)}
                     </td>
-                    <td className="px-6 py-3">
+                    <td className="px-8 py-3">
                       <Badge variant={ESTADO_VARIANT[f.estado] ?? 'muted'}>
                         {ESTADO_LABEL[f.estado] ?? f.estado}
                       </Badge>
@@ -164,7 +188,328 @@ export function FacturacionPage() {
           </table>
         )}
       </div>
+
+      {selectedId != null && (
+        <FacturaDetailDialog
+          facturaId={selectedId}
+          onClose={() => setSelectedId(null)}
+          onNavigate={setSelectedId}
+          onChanged={load}
+        />
+      )}
     </>
+  );
+}
+
+// ── Diálogo de detalle / edición ──────────────────────────────
+
+function FacturaDetailDialog({ facturaId, onClose, onNavigate, onChanged }: {
+  facturaId:  number;
+  onClose:    () => void;
+  onNavigate: (id: number) => void;
+  onChanged:  () => void;
+}) {
+  const [loading, setLoading] = useState(true);
+  const [detalle, setDetalle] = useState<FacturaDetalle | null>(null);
+  const [lineas, setLineas]   = useState<FacturaLineaItem[]>([]);
+  const [vencimiento, setVencimiento] = useState('');
+  const [notas, setNotas] = useState('');
+  const [nuevaLineaOpen, setNuevaLineaOpen] = useState(false);
+  const [savingLinea, setSavingLinea] = useState(false);
+  const [lineaForm, setLineaForm] = useState({
+    concepto: 'gasto_repercutido', descripcion: '', importe_euros: '', iva_pct: '21', retencion_pct: '0',
+  });
+  const [emitirOpen, setEmitirOpen] = useState(false);
+  const [fechaEmision, setFechaEmision] = useState(() => new Date().toISOString().slice(0, 10));
+  const [emitiendo, setEmitiendo] = useState(false);
+  const [rectificarOpen, setRectificarOpen] = useState(false);
+  const [motivoRectificacion, setMotivoRectificacion] = useState('');
+  const [rectificando, setRectificando] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [d, l] = await Promise.all([api.obtener(facturaId), api.lineas(facturaId)]);
+      setDetalle(d);
+      setLineas(l);
+      setVencimiento(d.fecha_vencimiento ?? '');
+      setNotas(d.notas ?? '');
+    } catch (e) { console.error(e); }
+    finally { setLoading(false); }
+  }, [facturaId]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const esBorrador = detalle?.estado === 'borrador';
+  const puedeRectificar = !!detalle
+    && ['emitida', 'cobro_parcial', 'cobrada'].includes(detalle.estado)
+    && detalle.factura_rectificativa_id == null;
+
+  async function guardarCabecera(cambios: { fecha_vencimiento?: string | null; notas?: string | null }) {
+    try { await api.actualizar_cabecera(facturaId, cambios); onChanged(); }
+    catch (e: any) { await message(e?.mensaje ?? String(e), { title: 'No se pudo guardar', kind: 'error' }); }
+  }
+
+  async function handleAddLinea() {
+    if (!lineaForm.importe_euros) return;
+    setSavingLinea(true);
+    try {
+      const esSuplido = lineaForm.concepto === 'suplido';
+      await api.agregar_linea({
+        factura_id:       facturaId,
+        concepto:         esSuplido ? 'otro' : lineaForm.concepto,
+        descripcion:      lineaForm.descripcion || (esSuplido ? 'Suplido' : null),
+        cantidad:         100,
+        precio_unitario:  Math.round(parseFloat(lineaForm.importe_euros) * 100),
+        tipo_iva:         esSuplido ? 0 : Math.round(parseFloat(lineaForm.iva_pct || '0') * 100),
+        calificacion_iva: esSuplido ? 'no_sujeta' : 'gravada',
+        tipo_retencion:   Math.round(parseFloat(lineaForm.retencion_pct || '0') * 100),
+      });
+      setNuevaLineaOpen(false);
+      setLineaForm({ concepto: 'gasto_repercutido', descripcion: '', importe_euros: '', iva_pct: '21', retencion_pct: '0' });
+      await load();
+      onChanged();
+    } catch (e: any) {
+      await message(e?.mensaje ?? String(e), { title: 'No se pudo añadir la línea', kind: 'error' });
+    } finally { setSavingLinea(false); }
+  }
+
+  async function handleEliminarLinea(id: number) {
+    const ok = await confirm('¿Eliminar esta línea de la factura?', { title: 'Eliminar línea', kind: 'warning' });
+    if (!ok) return;
+    try { await api.eliminar_linea(id); await load(); onChanged(); }
+    catch (e: any) { await message(e?.mensaje ?? String(e), { title: 'No se pudo eliminar', kind: 'error' }); }
+  }
+
+  async function handleDescartar() {
+    const ok = await confirm('¿Descartar este borrador? Se eliminará por completo y no podrás recuperarlo.', { title: 'Descartar borrador', kind: 'warning' });
+    if (!ok) return;
+    try { await api.descartar_borrador(facturaId); onChanged(); onClose(); }
+    catch (e: any) { await message(e?.mensaje ?? String(e), { title: 'No se pudo descartar', kind: 'error' }); }
+  }
+
+  async function handleEliminar() {
+    const ok = await confirm(`¿Eliminar definitivamente la factura "${detalle?.numero_completo ?? detalle?.codigo}"? Solo es posible si es la última emitida de su serie, y no se puede deshacer.`, { title: 'Eliminar factura', kind: 'warning' });
+    if (!ok) return;
+    try { await api.eliminar(facturaId); onChanged(); onClose(); }
+    catch (e: any) { await message(e?.mensaje ?? String(e), { title: 'No se pudo eliminar', kind: 'error' }); }
+  }
+
+  async function handleEmitir() {
+    setEmitiendo(true);
+    try {
+      await api.emitir(facturaId, fechaEmision);
+      setEmitirOpen(false);
+      onChanged();
+      await load();
+    } catch (e: any) {
+      await message(e?.mensaje ?? String(e), { title: 'No se pudo emitir', kind: 'error' });
+    } finally { setEmitiendo(false); }
+  }
+
+  async function handleRectificar() {
+    if (!motivoRectificacion.trim()) return;
+    setRectificando(true);
+    try {
+      const borrador = await api.rectificar(facturaId, motivoRectificacion.trim());
+      setRectificarOpen(false);
+      setMotivoRectificacion('');
+      onChanged();
+      onNavigate(borrador.id);
+    } catch (e: any) {
+      await message(e?.mensaje ?? String(e), { title: 'No se pudo rectificar', kind: 'error' });
+    } finally { setRectificando(false); }
+  }
+
+  return (
+    <Dialog open onOpenChange={v => { if (!v) onClose(); }}>
+      <DialogContent
+        title={detalle ? (detalle.numero_completo ?? detalle.codigo) : 'Factura'}
+        description={detalle
+          ? `${ESTADO_LABEL[detalle.estado] ?? detalle.estado}${detalle.periodo_desde ? ` · ${detalle.periodo_desde} – ${detalle.periodo_hasta}` : ''}`
+          : undefined}
+        className="max-w-2xl"
+      >
+        {loading || !detalle ? (
+          <div className="py-8 text-center text-[13px] text-[#484f58]">Cargando…</div>
+        ) : (
+          <div className="flex flex-col gap-4">
+            <div className="grid grid-cols-2 gap-4 text-[13px]">
+              <div><p className="text-[#484f58]">Arrendatario</p><p className="text-[#e6edf3]">{detalle.arrendatario_nombre ?? '—'}</p></div>
+              <div><p className="text-[#484f58]">Inmueble</p><p className="text-[#e6edf3]">{detalle.inmueble_direccion ?? '—'}</p></div>
+            </div>
+
+            {detalle.es_rectificativa && detalle.factura_rectificada_id != null && (
+              <div className="rounded-md border border-[#58a6ff]/40 bg-[#58a6ff]/10 px-3 py-2 text-[13px] text-[#58a6ff]">
+                Rectificativa de <button onClick={() => onNavigate(detalle.factura_rectificada_id!)} className="underline hover:no-underline">{detalle.factura_rectificada_codigo}</button>
+                {detalle.motivo_rectificacion && <> · {detalle.motivo_rectificacion}</>}
+              </div>
+            )}
+            {detalle.factura_rectificativa_id != null && (
+              <div className="rounded-md border border-[#d29922]/40 bg-[#d29922]/10 px-3 py-2 text-[13px] text-[#d29922]">
+                Esta factura ha sido rectificada — ver la{' '}
+                <button onClick={() => onNavigate(detalle.factura_rectificativa_id!)} className="underline hover:no-underline">factura rectificativa</button>.
+              </div>
+            )}
+
+            {esBorrador ? (
+              <div className="grid grid-cols-2 gap-4">
+                <Input label="Fecha de vencimiento" type="date" value={vencimiento}
+                  onChange={e => setVencimiento(e.target.value)}
+                  onBlur={() => guardarCabecera({ fecha_vencimiento: vencimiento || null })} />
+                <Input label="Notas" value={notas}
+                  onChange={e => setNotas(e.target.value)}
+                  onBlur={() => guardarCabecera({ notas: notas || null })} />
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-4 text-[13px]">
+                <div><p className="text-[#484f58]">Fecha de emisión</p><p className="text-[#e6edf3]">{detalle.fecha_emision ?? '—'}</p></div>
+                <div><p className="text-[#484f58]">Vencimiento</p><p className="text-[#e6edf3]">{detalle.fecha_vencimiento ?? '—'}</p></div>
+              </div>
+            )}
+
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <p className="text-[12px] font-medium text-[#8b949e]">Líneas</p>
+                {esBorrador && (
+                  <button onClick={() => setNuevaLineaOpen(v => !v)} className="text-[12px] text-[#58a6ff] hover:underline">
+                    + Añadir línea
+                  </button>
+                )}
+              </div>
+              <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d]">
+                {lineas.map(l => (
+                  <div key={l.id} className="flex items-center justify-between gap-3 px-3 py-2 text-[13px]">
+                    <div className="flex-1 min-w-0">
+                      <span className="text-[#e6edf3]">{l.descripcion ?? conceptoLabel(l)}</span>
+                      <span className="ml-2 text-[12px] text-[#484f58]">
+                        {conceptoLabel(l)}{l.tipo_iva > 0 ? ` · IVA ${l.tipo_iva / 100}%` : ''}
+                      </span>
+                    </div>
+                    <span className="text-[#e6edf3] font-medium tabular-nums shrink-0">{eur(l.base)}</span>
+                    {esBorrador && (
+                      <button onClick={() => handleEliminarLinea(l.id)} title="Eliminar línea" className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
+                        <Trash2 size={12} />
+                      </button>
+                    )}
+                  </div>
+                ))}
+                {lineas.length === 0 && (
+                  <p className="px-3 py-3 text-[13px] text-[#484f58]">Sin líneas</p>
+                )}
+              </div>
+
+              {esBorrador && nuevaLineaOpen && (
+                <div className="mt-2 rounded-md border border-[#30363d] p-3 flex flex-col gap-3">
+                  <div className="grid grid-cols-2 gap-2">
+                    <Select label="Concepto" value={lineaForm.concepto} onChange={e => setLineaForm(f => ({ ...f, concepto: e.target.value }))}>
+                      <SelectOption value="gasto_repercutido">Gasto repercutido</SelectOption>
+                      <SelectOption value="suplido">Suplido (no sujeto a IVA)</SelectOption>
+                      <SelectOption value="ajuste">Ajuste</SelectOption>
+                      <SelectOption value="descuento">Descuento</SelectOption>
+                      <SelectOption value="otro">Otro</SelectOption>
+                    </Select>
+                    <Input label="Importe (€)" type="number" step="0.01" value={lineaForm.importe_euros}
+                      onChange={e => setLineaForm(f => ({ ...f, importe_euros: e.target.value }))}
+                      placeholder={lineaForm.concepto === 'descuento' ? '-50,00' : '0,00'} />
+                  </div>
+                  <Input label="Descripción" value={lineaForm.descripcion}
+                    onChange={e => setLineaForm(f => ({ ...f, descripcion: e.target.value }))}
+                    placeholder="Comunidad de propietarios, IBI…" />
+                  {lineaForm.concepto !== 'suplido' && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <Input label="IVA (%)" type="number" min="0" max="21" value={lineaForm.iva_pct}
+                        onChange={e => setLineaForm(f => ({ ...f, iva_pct: e.target.value }))} />
+                      <Input label="Retención (%)" type="number" min="0" value={lineaForm.retencion_pct}
+                        onChange={e => setLineaForm(f => ({ ...f, retencion_pct: e.target.value }))} />
+                    </div>
+                  )}
+                  <Button size="sm" variant="primary" onClick={handleAddLinea} disabled={savingLinea} className="self-end">
+                    {savingLinea ? 'Añadiendo…' : 'Añadir línea'}
+                  </Button>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between rounded-md bg-[#161b22] border border-[#30363d] px-3 py-2 text-[13px]">
+              <span className="text-[#484f58]">
+                {eur(detalle.base_total)} base
+                {detalle.cuota_iva_total !== 0 && ` + ${eur(detalle.cuota_iva_total)} IVA`}
+                {detalle.retencion_total !== 0 && ` − ${eur(detalle.retencion_total)} ret.`}
+              </span>
+              <span className="font-medium text-[#e6edf3]">= {eur(detalle.total)}</span>
+            </div>
+
+            {!esBorrador && (
+              <div className="flex items-center justify-between text-[13px]">
+                <span className="text-[#8b949e]">Pendiente de cobro</span>
+                <span className={detalle.pendiente > 0 ? 'text-[#d29922] font-medium' : 'text-[#3fb950]'}>
+                  {detalle.pendiente > 0 ? eur(detalle.pendiente) : 'Cobrada'}
+                </span>
+              </div>
+            )}
+
+            {!esBorrador && (
+              <div className="flex items-center justify-between text-[13px]">
+                <span className="text-[#8b949e]">Documento</span>
+                {detalle.pdf_ruta ? (
+                  <button onClick={() => api.abrir_pdf(facturaId).catch(async (e: any) => message(e?.mensaje ?? String(e), { title: 'No se pudo abrir el PDF', kind: 'error' }))}
+                    className="text-[#58a6ff] hover:underline">
+                    Ver PDF
+                  </button>
+                ) : (
+                  <span className="text-[#484f58]">Sin PDF generado</span>
+                )}
+              </div>
+            )}
+
+            {esBorrador && emitirOpen && (
+              <div className="rounded-md border border-[#58a6ff]/40 bg-[#58a6ff]/10 p-3 flex flex-col gap-3">
+                <Input label="Fecha de emisión" type="date" value={fechaEmision} onChange={e => setFechaEmision(e.target.value)} />
+                <div className="flex items-center justify-end gap-2">
+                  <Button size="sm" variant="secondary" onClick={() => setEmitirOpen(false)}>Cancelar</Button>
+                  <Button size="sm" variant="primary" onClick={handleEmitir} disabled={emitiendo}>
+                    {emitiendo ? 'Emitiendo…' : 'Confirmar emisión'}
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {rectificarOpen && (
+              <div className="rounded-md border border-[#f85149]/40 bg-[#f85149]/10 p-3 flex flex-col gap-3">
+                <Input label="Motivo de la rectificación" required value={motivoRectificacion}
+                  onChange={e => setMotivoRectificacion(e.target.value)}
+                  placeholder="Error en el importe, cambio de renta con efecto retroactivo…" />
+                <p className="text-[12px] text-[#8b949e]">
+                  Se creará un borrador que anula esta factura (líneas en negativo); podrás corregir el importe antes de emitirlo.
+                </p>
+                <div className="flex items-center justify-end gap-2">
+                  <Button size="sm" variant="secondary" onClick={() => setRectificarOpen(false)}>Cancelar</Button>
+                  <Button size="sm" variant="danger" onClick={handleRectificar} disabled={rectificando || !motivoRectificacion.trim()}>
+                    {rectificando ? 'Creando…' : 'Crear rectificativa'}
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+        <DialogFooter>
+          {esBorrador && (
+            <Button size="sm" variant="danger" onClick={handleDescartar}>Descartar borrador</Button>
+          )}
+          {puedeRectificar && !rectificarOpen && (
+            <>
+              <Button size="sm" variant="danger" onClick={() => setRectificarOpen(true)}>Rectificar factura</Button>
+              <Button size="sm" variant="danger" onClick={handleEliminar}>Eliminar factura</Button>
+            </>
+          )}
+          <DialogClose asChild><Button size="sm" variant="secondary">Cerrar</Button></DialogClose>
+          {esBorrador && !emitirOpen && (
+            <Button size="sm" variant="primary" onClick={() => setEmitirOpen(true)}>Emitir factura</Button>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

@@ -53,42 +53,51 @@ export function Sidebar() {
         </div>
 
         {/* Titular switcher */}
-        <div className="shrink-0 px-3 pt-3 pb-3">
-          <p className="text-[10px] font-semibold uppercase tracking-widest text-[#484f58] mb-2 flex items-center gap-1.5">
-            <Users size={10} />
-            Titular activo
-          </p>
-          <div className="relative">
-            <select
-              value={activoId ?? ''}
-              onChange={e => setActivoId(e.target.value === '' ? null : Number(e.target.value))}
-              className="w-full appearance-none rounded border border-[#30363d] bg-[#161b22] pl-3 pr-7 py-2 text-[14px] text-[#e6edf3] outline-none focus:border-[#58a6ff] transition-colors cursor-pointer"
-            >
-              <option value="">Todos los titulares</option>
-              {titulares.map(t => (
-                <option key={t.id} value={t.id}>
-                  {t.nombre}
-                </option>
-              ))}
-            </select>
-            <ChevronDown size={13} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[#484f58]" />
+        <div className="shrink-0 px-3" style={{ paddingTop: '16px', paddingBottom: '20px' }}>
+          <div
+            className="rounded-lg p-3"
+            style={{ background: 'rgba(88, 166, 255, 0.10)', border: '1px solid rgba(88, 166, 255, 0.35)' }}
+          >
+            <p className="text-[15px] font-bold uppercase tracking-widest text-[#58a6ff] mb-2.5 flex items-center justify-center gap-1.5">
+              <Users size={16} />
+              Titular activo
+            </p>
+            <div className="relative">
+              <select
+                value={activoId ?? ''}
+                onChange={e => setActivoId(e.target.value === '' ? null : Number(e.target.value))}
+                className="w-full appearance-none rounded-md border border-[#30363d] bg-[#0d1117] pl-3 pr-8 py-2.5 text-[16px] font-bold text-[#e6edf3] outline-none focus:border-[#58a6ff] transition-colors cursor-pointer"
+              >
+                <option value="">Todos los titulares</option>
+                {titulares.map(t => (
+                  <option key={t.id} value={t.id}>
+                    {t.nombre}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown size={14} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8b949e]" />
+            </div>
+            {activo && (
+              <p className="mt-2 text-[13px] font-semibold text-[#8b949e] text-center truncate">
+                {activo.codigo} · {activo.tipo_persona === 'juridica' ? 'Empresa' : 'Persona física'}
+              </p>
+            )}
           </div>
-          {activo && (
-            <p className="mt-1.5 text-[11px] text-[#484f58] truncate">{activo.codigo} · {activo.tipo_persona === 'juridica' ? 'Empresa' : 'Persona física'}</p>
-          )}
         </div>
 
-        <Separator className="shrink-0" />
+        <div className="px-3">
+          <Separator className="shrink-0" />
+        </div>
 
         {/* Nav */}
-        <nav className="flex-1 overflow-y-auto py-3 px-2">
+        <nav className="flex-1 overflow-y-auto px-2" style={{ paddingTop: '20px', paddingBottom: '16px' }}>
           {groupOrder.map((groupKey, gi) => {
             const items = groups[groupKey];
             if (!items) return null;
             return (
-              <div key={groupKey} className={gi > 0 ? 'mt-1' : ''}>
-                {gi > 0 && <Separator className="my-4" />}
-                <p className="px-2 mb-2 text-[11px] font-semibold uppercase tracking-widest text-[#484f58]">
+              <div key={groupKey} style={gi > 0 ? { marginTop: '24px' } : undefined}>
+                {gi > 0 && <Separator className="mb-1" />}
+                <p className="px-2 mb-2.5 text-[11px] font-semibold uppercase tracking-widest text-[#484f58]">
                   {GROUP_LABELS[groupKey]}
                 </p>
                 {items.map((item) => {

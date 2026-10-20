@@ -26,6 +26,7 @@ export const titulares = {
   actualizar:(id: number, data: Partial<TitularInput>) => invoke<Titular>('actualizar_titular', { id, data }),
   archivar:    (id: number)                 => invoke<void>('archivar_titular', { id }),
   desarchivar: (id: number)                 => invoke<void>('desarchivar_titular', { id }),
+  eliminar:    (id: number)                 => invoke<void>('eliminar_titular', { id }),
   series:   (id: number)                   => invoke<SerieFatura[]>('listar_series_titular', { titularId: id }),
   prorrata: (id: number, ejercicio: number) => invoke<ProrrataTitular | null>('obtener_prorrata_titular', { titularId: id, ejercicio }),
   guardar_prorrata: (data: Omit<ProrrataTitular,'id'>) => invoke<ProrrataTitular>('guardar_prorrata_titular', { data }),
@@ -41,6 +42,7 @@ export const inmuebles = {
   actualizar:(id: number, data: Partial<InmuebleInput>)           => invoke<Inmueble>('actualizar_inmueble', { id, data }),
   archivar: (id: number)                                          => invoke<void>('archivar_inmueble', { id }),
   desarchivar:(id: number)                                        => invoke<void>('desarchivar_inmueble', { id }),
+  eliminar: (id: number)                                          => invoke<void>('eliminar_inmueble', { id }),
   titularidades: (id: number)                                     => invoke<Titularidad[]>('listar_titularidades', { inmuebleId: id }),
   asignar_titular: (data: Omit<Titularidad,'id'|'titular'>)       => invoke<Titularidad>('asignar_titular_inmueble', { data }),
 };
@@ -53,6 +55,7 @@ export const arrendatarios = {
   crear:    (data: ArrendatarioInput)        => invoke<Arrendatario>('crear_arrendatario', { data }),
   actualizar:(id: number, data: Partial<ArrendatarioInput>) => invoke<Arrendatario>('actualizar_arrendatario', { id, data }),
   archivar: (id: number)                     => invoke<void>('archivar_arrendatario', { id }),
+  eliminar: (id: number)                     => invoke<void>('eliminar_arrendatario', { id }),
   contactos:(id: number)                     => invoke<Contacto[]>('listar_contactos', { entidadTipo: 'arrendatario', entidadId: id }),
 };
 
@@ -72,12 +75,28 @@ export interface ContratoBasicoInput {
   notas?:             string | null;
 }
 
+export interface ContratoBasicoUpdate {
+  tipo:               string;
+  fecha_inicio:       string;
+  fecha_fin_prevista: string | null;
+  inmueble_id:        number;
+  arrendatario_id:    number;
+  renta_importe:      number; // céntimos
+  dia_vencimiento:    number;
+  plazo_pago_dias:    number;
+  forma_pago:         string;
+  iva_defecto:        number; // centésimas
+  notas:              string | null;
+}
+
 export const contratos = {
   listar:       (titularId?: number | null) => invoke<Contrato[]>('listar_contratos', { titularId: titularId ?? null }),
   obtener:      (id: number)                                          => invoke<Contrato>('obtener_contrato', { id }),
   crear_basico: (data: ContratoBasicoInput)                           => invoke<Contrato>('crear_contrato_basico', { data }),
+  actualizar_basico: (id: number, data: ContratoBasicoUpdate)         => invoke<void>('actualizar_contrato_basico', { id, data }),
   finalizar:    (id: number, motivo?: string)                         => invoke<Contrato>('finalizar_contrato', { id, motivo: motivo ?? null }),
   activar:      (id: number)                                          => invoke<Contrato>('activar_contrato', { id }),
+  eliminar:     (id: number)                                          => invoke<void>('eliminar_contrato', { id }),
   // legacy / future
   actualizar:   (id: number, data: Partial<ContratoInput>)            => invoke<Contrato>('actualizar_contrato', { id, data }),
   inmuebles:    (id: number)    => invoke<ContratoInmueble[]>('listar_contrato_inmuebles', { contratoId: id }),
@@ -90,15 +109,103 @@ export const contratos = {
 
 // ── Facturación ───────────────────────────────────────────────
 
+export interface FacturaBorrador {
+  id:             number;
+  codigo:         string;
+  estado:         string;
+  periodo_desde:  string | null;
+  periodo_hasta:  string | null;
+  total:          number; // céntimos
+}
+
+/** Forma real devuelta por listar_facturas (listado, no la ficha completa). */
+export interface FacturaListItem {
+  id:                  number;
+  codigo:              string;
+  numero_completo:     string | null;
+  estado:              string;
+  fecha_emision:       string | null;
+  fecha_vencimiento:   string | null;
+  total:               number; // céntimos
+  pendiente:           number; // céntimos
+  arrendatario_id:     number | null;
+  arrendatario_nombre: string | null;
+  inmueble_direccion:  string | null;
+}
+
+/** Forma real devuelta por obtener_factura. */
+export interface FacturaDetalle {
+  id:                          number;
+  codigo:                      string;
+  numero_completo:             string | null;
+  estado:                      string;
+  contrato_id:                 number | null;
+  fecha_emision:               string | null;
+  periodo_desde:               string | null;
+  periodo_hasta:               string | null;
+  fecha_vencimiento:           string | null;
+  base_total:                  number; // céntimos
+  cuota_iva_total:             number; // céntimos
+  retencion_total:             number; // céntimos
+  total:                       number; // céntimos
+  pendiente:                   number; // céntimos
+  notas:                       string | null;
+  arrendatario_nombre:         string | null;
+  inmueble_direccion:          string | null;
+  es_rectificativa:            boolean;
+  factura_rectificada_id:      number | null;
+  factura_rectificada_codigo:  string | null;
+  motivo_rectificacion:        string | null;
+  factura_rectificativa_id:    number | null;
+  pdf_ruta:                    string | null;
+}
+
+/** Forma real devuelta por listar_lineas_factura. */
+export interface FacturaLineaItem {
+  id:               number;
+  orden:            number;
+  concepto:         string;
+  descripcion:      string | null;
+  cantidad:         number; // centésimas (100 = 1 unidad)
+  precio_unitario:  number; // céntimos
+  base:             number; // céntimos
+  tipo_iva:         number; // centésimas de %
+  cuota_iva:        number; // céntimos
+  calificacion_iva: string;
+  tipo_retencion:   number; // centésimas de %
+  cuota_retencion:  number; // céntimos
+}
+
+export interface FacturaLineaInput {
+  factura_id:       number;
+  concepto:         string;
+  descripcion?:     string | null;
+  cantidad:         number; // centésimas (100 = 1 unidad)
+  precio_unitario:  number; // céntimos
+  tipo_iva:         number; // centésimas de %
+  calificacion_iva: string;
+  tipo_retencion:   number; // centésimas de %
+}
+
+export interface FacturaCabeceraUpdate {
+  fecha_vencimiento?: string | null;
+  notas?:             string | null;
+}
+
 export const facturas = {
-  listar:  (titularId?: number | null) => invoke<Factura[]>('listar_facturas', { titularId: titularId ?? null }),
-  obtener: (id: number)                    => invoke<Factura>('obtener_factura', { id }),
-  lineas:  (id: number)                    => invoke<FacturaLinea[]>('listar_lineas_factura', { facturaId: id }),
-  crear_borrador: (contratoId: number, periodo_desde: string, periodo_hasta: string) =>
-    invoke<Factura>('crear_borrador_factura', { contratoId, periodoDeside: periodo_desde, periodoHasta: periodo_hasta }),
-  emitir:  (id: number)                    => invoke<Factura>('emitir_factura', { id }),
-  rectificar: (id: number, motivo: string) => invoke<Factura>('rectificar_factura', { id, motivo }),
-  generar_pdf:(id: number)                 => invoke<string>('generar_pdf_factura', { id }),
+  listar:  (titularId?: number | null) => invoke<FacturaListItem[]>('listar_facturas', { titularId: titularId ?? null }),
+  obtener: (id: number)                    => invoke<FacturaDetalle>('obtener_factura', { id }),
+  lineas:  (id: number)                    => invoke<FacturaLineaItem[]>('listar_lineas_factura', { facturaId: id }),
+  crear_borrador: (contratoId: number, periodoDesde: string, periodoHasta: string) =>
+    invoke<FacturaBorrador>('crear_borrador_factura', { contratoId, periodoDesde, periodoHasta }),
+  agregar_linea:    (data: FacturaLineaInput)              => invoke<void>('agregar_linea_factura', { data }),
+  eliminar_linea:   (id: number)                           => invoke<void>('eliminar_linea_factura', { id }),
+  actualizar_cabecera: (id: number, data: FacturaCabeceraUpdate) => invoke<void>('actualizar_cabecera_factura', { id, data }),
+  descartar_borrador:  (id: number)                        => invoke<void>('descartar_factura_borrador', { id }),
+  eliminar:            (id: number)                        => invoke<void>('eliminar_factura', { id }),
+  emitir:  (id: number, fechaEmision?: string) => invoke<void>('emitir_factura', { id, fechaEmision: fechaEmision ?? null }),
+  rectificar: (id: number, motivo: string) => invoke<FacturaBorrador>('crear_rectificativa', { id, data: { motivo } }),
+  abrir_pdf:  (id: number)                 => invoke<void>('abrir_pdf_factura', { id }),
 };
 
 // ── Cobros ────────────────────────────────────────────────────
@@ -113,14 +220,45 @@ export interface CobroRegistrarInput {
   notas?:           string | null;
 }
 
+/** Forma real devuelta por listar_cobros/obtener_cobro/registrar_cobro. */
+export interface CobroListItem {
+  id:                  number;
+  codigo:              string;
+  fecha:               string;
+  importe:             number; // céntimos
+  medio:               string;
+  referencia:          string | null;
+  estado:              string;
+  asignado:            number; // céntimos
+  pendiente:           number; // céntimos
+  arrendatario_nombre: string | null;
+}
+
+export interface CobroAsignacionItem {
+  id:             number;
+  factura_id:     number;
+  importe:        number; // céntimos
+  fecha:          string;
+  anulada:        boolean;
+  motivo:         string | null;
+  factura_numero: string | null;
+}
+
+export interface AsignarCobroInput {
+  cobro_id:   number;
+  factura_id: number;
+  importe:    number; // céntimos
+  fecha:      string;
+}
+
 export const cobros = {
-  listar:    (titularId?: number | null) => invoke<Cobro[]>('listar_cobros', { titularId: titularId ?? null }),
-  registrar: (data: CobroRegistrarInput) => invoke<Cobro>('registrar_cobro', { data }),
-  // future
-  obtener:   (id: number)                 => invoke<Cobro>('obtener_cobro', { id }),
-  anular:    (id: number, motivo: string) => invoke<void>('anular_cobro', { id, motivo }),
-  asignaciones: (id: number)              => invoke<CobroAsignacion[]>('listar_asignaciones_cobro', { cobroId: id }),
-  asignar:   (data: Omit<CobroAsignacion,'id'|'creado_en'>) => invoke<CobroAsignacion>('asignar_cobro', { data }),
+  listar:    (titularId?: number | null) => invoke<CobroListItem[]>('listar_cobros', { titularId: titularId ?? null }),
+  registrar: (data: CobroRegistrarInput) => invoke<CobroListItem>('registrar_cobro', { data }),
+  obtener:   (id: number)                     => invoke<CobroListItem>('obtener_cobro', { id }),
+  anular:    (id: number, motivo?: string)    => invoke<void>('anular_cobro', { id, motivo: motivo ?? null }),
+  asignaciones: (cobroId: number)             => invoke<CobroAsignacionItem[]>('listar_asignaciones_cobro', { cobroId }),
+  asignar:   (data: AsignarCobroInput)        => invoke<void>('asignar_cobro', { data }),
+  anular_asignacion: (id: number, motivo?: string) => invoke<void>('anular_asignacion_cobro', { id, motivo: motivo ?? null }),
 };
 
 // ── Proveedores ───────────────────────────────────────────────
@@ -149,58 +287,196 @@ export interface GastoRegistrarInput {
   notas?:           string | null;
 }
 
+/** Forma real devuelta por listar_gastos/registrar_gasto. */
+export interface GastoListItem {
+  id:                 number;
+  codigo:             string;
+  tipo_documento:     string;
+  numero_documento:   string | null;
+  fecha_documento:    string | null;
+  fecha_vencimiento:  string | null;
+  descripcion:        string | null;
+  base:               number; // céntimos
+  cuota_iva:          number; // céntimos
+  total:              number; // céntimos
+  estado:             string;
+  pagado:             number; // céntimos
+  pendiente:          number; // céntimos
+  proveedor_nombre:   string | null;
+}
+
 export const gastos = {
-  listar:    (titularId?: number | null) => invoke<Gasto[]>('listar_gastos', { titularId: titularId ?? null }),
-  registrar: (data: GastoRegistrarInput) => invoke<Gasto>('registrar_gasto', { data }),
-  // future
-  obtener:   (id: number)  => invoke<Gasto>('obtener_gasto', { id }),
-  anular:    (id: number)  => invoke<void>('anular_gasto', { id }),
+  listar:    (titularId?: number | null) => invoke<GastoListItem[]>('listar_gastos', { titularId: titularId ?? null }),
+  registrar: (data: GastoRegistrarInput) => invoke<GastoListItem>('registrar_gasto', { data }),
+  // pendientes de implementar en backend (imputación/repercusión/anulación de gasto)
   imputaciones: (id: number) => invoke<GastoImputacion[]>('listar_imputaciones_gasto', { gastoId: id }),
   repercusiones:(id: number) => invoke<GastoRepercusion[]>('listar_repercusiones_gasto', { gastoId: id }),
 };
 
 // ── Pagos ─────────────────────────────────────────────────────
 
+export interface PagoRegistrarInput {
+  fecha:          string;
+  importe:        number; // céntimos
+  medio:          string;
+  titular_id:     number;
+  referencia?:    string | null;
+  proveedor_id?:  number | null;
+  notas?:         string | null;
+}
+
+/** Forma real devuelta por listar_pagos/obtener_pago/registrar_pago. */
+export interface PagoListItem {
+  id:               number;
+  codigo:           string;
+  fecha:            string;
+  importe:          number; // céntimos
+  medio:            string;
+  referencia:       string | null;
+  estado:           string;
+  asignado:         number; // céntimos
+  pendiente:        number; // céntimos
+  proveedor_nombre: string | null;
+}
+
+export interface PagoAsignacionItem {
+  id:                number;
+  gasto_id:          number;
+  importe:           number; // céntimos
+  fecha:             string;
+  anulada:           boolean;
+  motivo:            string | null;
+  gasto_descripcion: string | null;
+}
+
+export interface AsignarPagoInput {
+  pago_id:  number;
+  gasto_id: number;
+  importe:  number; // céntimos
+  fecha:    string;
+}
+
 export const pagos = {
-  listar:   (params?: { titular_id?: number; estado?: string; desde?: string; hasta?: string }) =>
-    invoke<Pago[]>('listar_pagos', { params }),
-  obtener:  (id: number)          => invoke<Pago>('obtener_pago', { id }),
-  crear:    (data: Omit<Pago,'id'|'creado_en'|'modificado_en'|'asignado_total'|'pendiente'>) =>
-    invoke<Pago>('crear_pago', { data }),
-  anular:   (id: number, motivo: string) => invoke<void>('anular_pago', { id, motivo }),
-  asignaciones: (id: number)      => invoke<PagoAsignacion[]>('listar_asignaciones_pago', { pagoId: id }),
-  asignar:  (data: Omit<PagoAsignacion,'id'|'creado_en'>) => invoke<PagoAsignacion>('asignar_pago', { data }),
+  listar:    (titularId?: number | null) => invoke<PagoListItem[]>('listar_pagos', { titularId: titularId ?? null }),
+  registrar: (data: PagoRegistrarInput)  => invoke<PagoListItem>('registrar_pago', { data }),
+  obtener:   (id: number)                     => invoke<PagoListItem>('obtener_pago', { id }),
+  anular:    (id: number, motivo?: string)    => invoke<void>('anular_pago', { id, motivo: motivo ?? null }),
+  asignaciones: (pagoId: number)              => invoke<PagoAsignacionItem[]>('listar_asignaciones_pago', { pagoId }),
+  asignar:   (data: AsignarPagoInput)         => invoke<void>('asignar_pago', { data }),
+  anular_asignacion: (id: number, motivo?: string) => invoke<void>('anular_asignacion_pago', { id, motivo: motivo ?? null }),
 };
 
 // ── Previsiones ───────────────────────────────────────────────
 
+/** Forma real devuelta por listar_previsiones. */
+export interface PrevisionListItem {
+  id:                 number;
+  codigo:             string;
+  descripcion:        string;
+  importe_estimado:   number; // céntimos
+  periodicidad:       string;
+  estado:             string;
+  proveedor_nombre:   string | null;
+  inmueble_codigo:    string | null;
+  proxima_ocurrencia: string | null;
+}
+
+export interface PrevisionInput {
+  descripcion:      string;
+  proveedor_id?:    number | null;
+  inmueble_id?:     number | null;
+  categoria_id?:    number | null;
+  importe_estimado: number; // céntimos
+  fijo_o_variable:  string;
+  periodicidad:     string;
+  fecha_inicio:     string;
+  fecha_fin?:       string | null;
+  notas?:           string | null;
+}
+
+export interface PrevisionUpdate {
+  descripcion?:      string | null;
+  importe_estimado?: number | null;
+  periodicidad?:     string | null;
+  fecha_fin?:        string | null;
+  estado?:           string | null;
+  notas?:            string | null;
+}
+
+/** Forma real devuelta por listar_ocurrencias_pendientes. */
+export interface OcurrenciaPendiente {
+  id:               number;
+  prevision_id:     number;
+  fecha_prevista:   string;
+  descripcion:      string;
+  importe_estimado: number; // céntimos
+  proveedor_nombre: string | null;
+  inmueble_id:      number | null;
+  inmueble_codigo:  string | null;
+}
+
 export const previsiones = {
-  listar:   (params?: { estado?: string; desde?: string; hasta?: string }) =>
-    invoke<PrevisionGasto[]>('listar_previsiones', { params }),
-  obtener:  (id: number)          => invoke<PrevisionGasto>('obtener_prevision', { id }),
-  crear:    (data: Omit<PrevisionGasto,'id'|'creado_en'|'modificado_en'>) => invoke<PrevisionGasto>('crear_prevision', { data }),
-  actualizar:(id: number, data: Partial<PrevisionGasto>) => invoke<PrevisionGasto>('actualizar_prevision', { id, data }),
-  ocurrencias_pendientes: () => invoke<(PrevisionOcurrencia & { prevision: PrevisionGasto })[]>('listar_ocurrencias_pendientes'),
-  confirmar_ocurrencia: (id: number) => invoke<PrevisionOcurrencia>('confirmar_ocurrencia', { id }),
-  posponer_ocurrencia:  (id: number, fecha_nueva: string, motivo?: string) =>
-    invoke<PrevisionOcurrencia>('posponer_ocurrencia', { id, fechaNueva: fecha_nueva, motivo }),
+  listar:    ()                          => invoke<PrevisionListItem[]>('listar_previsiones'),
+  crear:     (data: PrevisionInput)      => invoke<void>('crear_prevision', { data }),
+  actualizar:(id: number, data: PrevisionUpdate) => invoke<void>('actualizar_prevision', { id, data }),
+  ocurrencias_pendientes: ()             => invoke<OcurrenciaPendiente[]>('listar_ocurrencias_pendientes'),
+  confirmar_ocurrencia: (id: number, titularId: number) => invoke<void>('confirmar_ocurrencia', { id, titularId }),
+  posponer_ocurrencia:  (id: number, fechaNueva: string, motivo?: string) =>
+    invoke<void>('posponer_ocurrencia', { id, fechaNueva, motivo: motivo ?? null }),
   descartar_ocurrencia: (id: number, motivo?: string) =>
-    invoke<PrevisionOcurrencia>('descartar_ocurrencia', { id, motivo }),
+    invoke<void>('descartar_ocurrencia', { id, motivo: motivo ?? null }),
 };
 
 // ── Fianzas ───────────────────────────────────────────────────
 
+/** Forma real devuelta por listar_fianzas_contrato. */
+export interface FianzaListItem {
+  id:               number;
+  contrato_id:      number;
+  tipo:             string;
+  importe_pactado:  number; // céntimos
+  mensualidades:    number | null;
+  organismo_nombre: string | null;
+  estado:           string;
+  saldo_inquilino:  number; // céntimos
+  saldo_organismo:  number; // céntimos
+  notas:            string | null;
+}
+
+export interface FianzaInput {
+  contrato_id:     number;
+  tipo:            string;
+  importe_pactado: number; // céntimos
+  mensualidades?:  number | null;
+  notas?:          string | null;
+}
+
+export interface FianzaMovimientoItem {
+  id:      number;
+  tipo:    string;
+  fecha:   string;
+  importe: number; // céntimos
+  motivo:  string | null;
+}
+
+export interface MovimientoFianzaInput {
+  fianza_id: number;
+  tipo:      string;
+  fecha:     string;
+  importe:   number; // céntimos
+  motivo?:   string | null;
+}
+
 export const fianzas = {
-  listar_contrato: (contratoId: number) => invoke<Fianza[]>('listar_fianzas_contrato', { contratoId }),
-  obtener:    (id: number)              => invoke<Fianza>('obtener_fianza', { id }),
-  crear:      (data: Omit<Fianza,'id'|'creado_en'|'modificado_en'|'saldo_inquilino'|'saldo_organismo'>) =>
-    invoke<Fianza>('crear_fianza', { data }),
-  movimientos:(id: number)              => invoke<FianzaMovimiento[]>('listar_movimientos_fianza', { fianzaId: id }),
-  registrar_movimiento: (data: Omit<FianzaMovimiento,'id'|'creado_en'>) =>
-    invoke<FianzaMovimiento>('registrar_movimiento_fianza', { data }),
+  listar_contrato: (contratoId: number) => invoke<FianzaListItem[]>('listar_fianzas_contrato', { contratoId }),
+  crear:           (data: FianzaInput)  => invoke<void>('crear_fianza', { data }),
+  movimientos:     (fianzaId: number)   => invoke<FianzaMovimientoItem[]>('listar_movimientos_fianza', { fianzaId }),
+  registrar_movimiento: (data: MovimientoFianzaInput) => invoke<void>('registrar_movimiento_fianza', { data }),
 };
 
 // ── Documentos ────────────────────────────────────────────────
+// Pendiente de implementar en backend: requiere decidir el manejo de
+// archivos (copia a carpeta local + hash) antes de construir la UI.
 
 export const documentos = {
   listar_entidad: (entidad_tipo: string, entidad_id: number) =>
@@ -213,12 +489,44 @@ export const documentos = {
 
 // ── Incidencias ───────────────────────────────────────────────
 
+/** Forma real devuelta por listar_incidencias. */
+export interface IncidenciaItem {
+  id:               number;
+  codigo:           string;
+  inmueble_id:      number;
+  fecha_apertura:   string;
+  descripcion:      string;
+  prioridad:        string;
+  estado:           string;
+  proveedor_nombre: string | null;
+  fecha_resolucion: string | null;
+  resolucion:       string | null;
+  notas:            string | null;
+}
+
+export interface IncidenciaInput {
+  inmueble_id:    number;
+  fecha_apertura: string;
+  descripcion:    string;
+  prioridad:      string;
+  proveedor_id?:  number | null;
+  notas?:         string | null;
+}
+
+export interface IncidenciaUpdate {
+  descripcion?:      string | null;
+  prioridad?:        string | null;
+  estado?:           string | null;
+  proveedor_id?:     number | null;
+  fecha_resolucion?: string | null;
+  resolucion?:       string | null;
+  notas?:            string | null;
+}
+
 export const incidencias = {
-  listar:   (params?: { inmueble_id?: number; estado?: string }) =>
-    invoke<Incidencia[]>('listar_incidencias', { params }),
-  obtener:  (id: number)    => invoke<Incidencia>('obtener_incidencia', { id }),
-  crear:    (data: Omit<Incidencia,'id'|'creado_en'|'modificado_en'>) => invoke<Incidencia>('crear_incidencia', { data }),
-  actualizar:(id: number, data: Partial<Incidencia>) => invoke<Incidencia>('actualizar_incidencia', { id, data }),
+  listar:    (inmuebleId?: number | null) => invoke<IncidenciaItem[]>('listar_incidencias', { inmuebleId: inmuebleId ?? null }),
+  crear:     (data: IncidenciaInput)      => invoke<void>('crear_incidencia', { data }),
+  actualizar:(id: number, data: IncidenciaUpdate) => invoke<void>('actualizar_incidencia', { id, data }),
 };
 
 // ── Configuración ─────────────────────────────────────────────

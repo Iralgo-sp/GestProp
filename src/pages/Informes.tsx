@@ -56,7 +56,7 @@ export function InformesPage() {
         subtitle="Análisis y exportaciones"
       />
 
-      <div className="flex-1 overflow-y-auto px-6 py-5 space-y-8">
+      <div className="flex-1 overflow-y-auto px-8 py-5 space-y-8">
         {CATEGORIAS.map(cat => {
           const lista = INFORMES.filter(i => i.categoria === cat);
           if (lista.length === 0) return null;

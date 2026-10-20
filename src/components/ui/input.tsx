@@ -19,6 +19,7 @@ export function Input({ label, error, hint, className, id, ...props }: InputProp
       )}
       <input
         id={inputId}
+        autoComplete="off"
         className={cn(
           'h-9 w-full rounded-md border border-[#484f58] bg-[#0d1117] px-3 text-[14px] text-[#e6edf3]',
           'placeholder:text-[#484f58] outline-none',
@@ -52,6 +53,7 @@ export function Textarea({ label, error, className, id, ...props }: TextareaProp
       )}
       <textarea
         id={inputId}
+        autoComplete="off"
         className={cn(
           'w-full resize-none rounded-md border border-[#484f58] bg-[#0d1117] px-3 py-2.5',
           'text-[14px] text-[#e6edf3] placeholder:text-[#484f58] outline-none',

@@ -1,13 +1,20 @@
 ﻿import { useEffect, useState, useCallback } from 'react';
-import { Plus, ArrowUpCircle, Search } from 'lucide-react';
+import {
+  Plus, ArrowUpCircle, Search, CalendarClock, CheckCircle2, Clock, XCircle, Pause, Play, Flag,
+} from 'lucide-react';
 import { PageHeader }  from '@/components/layout/PageHeader';
 import { Button }      from '@/components/ui/button';
 import { Badge }       from '@/components/ui/badge';
 import { Input, Textarea } from '@/components/ui/input';
 import { Select, SelectOption } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/ui/dialog';
-import { gastos as api, proveedores as apiProv, type GastoRegistrarInput } from '@/api';
-import type { Gasto, Proveedor } from '@/types';
+import { confirm, message } from '@/components/ui/confirm-dialog';
+import {
+  gastos as api, proveedores as apiProv, previsiones as apiPrev,
+  type GastoRegistrarInput, type GastoListItem,
+  type PrevisionListItem, type PrevisionInput, type OcurrenciaPendiente,
+} from '@/api';
+import type { Proveedor } from '@/types';
 import { useTitular } from '@/context/TitularContext';
 import { eur } from '@/lib/utils';
 
@@ -24,11 +31,21 @@ const ESTADO_VARIANT: Record<string, 'ok'|'warn'|'default'|'muted'|'danger'> = {
   anulado:     'danger',
 };
 
+const PERIODICIDAD_LABEL: Record<string, string> = {
+  mensual:     'Mensual',
+  trimestral:  'Trimestral',
+  semestral:   'Semestral',
+  anual:       'Anual',
+  puntual:     'Puntual',
+};
+
 // ── Página ────────────────────────────────────────────────────
 
 export function GastosPage() {
   const { activoId } = useTitular();
-  const [items, setItems]   = useState<Gasto[]>([]);
+  const [tab, setTab] = useState<'gastos' | 'previsiones'>('gastos');
+
+  const [items, setItems]   = useState<GastoListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch]   = useState('');
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -56,7 +73,7 @@ export function GastosPage() {
     finally { setLoading(false); }
   }, [activoId]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { if (tab === 'gastos') load(); }, [load, tab]);
 
   function openNew() {
     apiProv.listar().then(setProvList);
@@ -125,71 +142,355 @@ export function GastosPage() {
     <>
       <PageHeader
         title="Gastos"
-        subtitle={loading ? '' : `${items.length} gasto${items.length !== 1 ? 's' : ''}${totalRegistrado > 0 ? ` · ${eur(totalRegistrado)} total` : ''}`}
-        actions={<Button size="sm" variant="primary" onClick={openNew} disabled={activoId === null} title={activoId === null ? 'Selecciona un titular para registrar gastos' : undefined}><Plus size={13} /> Registrar gasto</Button>}
+        subtitle={tab === 'gastos'
+          ? (loading ? '' : `${items.length} gasto${items.length !== 1 ? 's' : ''}${totalRegistrado > 0 ? ` · ${eur(totalRegistrado)} total` : ''}`)
+          : 'Gastos recurrentes con revisión y confirmación manual'}
+        actions={tab === 'gastos'
+          ? <Button size="sm" variant="primary" onClick={openNew} disabled={activoId === null} title={activoId === null ? 'Selecciona un titular para registrar gastos' : undefined}><Plus size={13} /> Registrar gasto</Button>
+          : undefined}
       />
 
-      <div className="border-b border-[#30363d] px-6 py-2">
-        <div className="relative w-64">
-          <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#484f58] pointer-events-none" />
-          <input type="text" placeholder="Buscar por descripción, número…" value={search} onChange={e => setSearch(e.target.value)}
-            className="h-8 w-full rounded-md border border-[#30363d] bg-[#0d1117] pl-7 pr-3 text-[13px] text-[#e6edf3] placeholder:text-[#484f58] outline-none focus:border-[#58a6ff]" />
-        </div>
+      <div className="flex items-center gap-1 border-b border-[#30363d] px-8 py-2 text-[13px]">
+        <button onClick={() => setTab('gastos')}
+          className={`px-2.5 py-1 rounded transition-colors ${tab === 'gastos' ? 'bg-[#1f6feb]/20 text-[#58a6ff]' : 'text-[#8b949e] hover:text-[#e6edf3]'}`}>
+          Gastos reales
+        </button>
+        <button onClick={() => setTab('previsiones')}
+          className={`px-2.5 py-1 rounded transition-colors ${tab === 'previsiones' ? 'bg-[#1f6feb]/20 text-[#58a6ff]' : 'text-[#8b949e] hover:text-[#e6edf3]'}`}>
+          Previsiones recurrentes
+        </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto">
-        {loading ? (
-          <div className="flex items-center justify-center py-20 text-[#484f58] text-[14px]">Cargando…</div>
-        ) : filtered.length === 0 ? (
-          <EmptyState hasItems={items.length > 0} onNew={openNew} />
+      {tab === 'gastos' ? (
+        <>
+          <div className="border-b border-[#30363d] px-8 py-2">
+            <div className="flex items-center h-8 w-72 rounded-md border border-[#30363d] bg-[#0d1117] focus-within:border-[#58a6ff]" style={{ paddingLeft: '10px', paddingRight: '10px' }}>
+              <Search size={13} className="text-[#484f58] shrink-0" style={{ marginRight: '8px' }} />
+              <input type="text" placeholder="Buscar por descripción, número…" value={search} onChange={e => setSearch(e.target.value)} autoComplete="off"
+                className="flex-1 min-w-0 bg-transparent text-[13px] text-[#e6edf3] placeholder:text-[#484f58] outline-none" />
+            </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto">
+            {loading ? (
+              <div className="flex items-center justify-center py-20 text-[#484f58] text-[14px]">Cargando…</div>
+            ) : filtered.length === 0 ? (
+              <EmptyState hasItems={items.length > 0} onNew={openNew} />
+            ) : (
+              <table className="w-full text-[14px]">
+                <thead>
+                  <tr className="border-b border-[#30363d] text-left">
+                    {['Código','Tipo','Fecha','Descripción','Base','IVA','Total','Pendiente','Estado'].map(h => (
+                      <th key={h} className="px-8 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {filtered.map(g => (
+                    <tr key={g.id} className="border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
+                      <td className="px-8 py-3"><span className="font-mono text-[13px] text-[#8b949e]">{g.codigo}</span></td>
+                      <td className="px-8 py-3"><Badge variant="muted">{TIPO_LABEL[g.tipo_documento] ?? g.tipo_documento}</Badge></td>
+                      <td className="px-8 py-3 text-[#8b949e]">{g.fecha_documento ?? '—'}</td>
+                      <td className="px-8 py-3 max-w-[200px]">
+                        {g.numero_documento && <p className="font-mono text-[12px] text-[#484f58]">{g.numero_documento}</p>}
+                        <p className="text-[#e6edf3] truncate">{g.descripcion ?? '—'}</p>
+                      </td>
+                      <td className="px-8 py-3 tabular-nums text-[#8b949e]">{eur(g.base)}</td>
+                      <td className="px-8 py-3 tabular-nums text-[#8b949e]">{eur(g.cuota_iva)}</td>
+                      <td className="px-8 py-3 tabular-nums font-medium text-[#e6edf3]">{eur(g.total)}</td>
+                      <td className="px-8 py-3 tabular-nums">
+                        {g.pendiente > 0
+                          ? <span className="text-[#d29922] font-medium">{eur(g.pendiente)}</span>
+                          : <span className="text-[#3fb950]">—</span>
+                        }
+                      </td>
+                      <td className="px-8 py-3">
+                        <Badge variant={ESTADO_VARIANT[g.estado] ?? 'muted'}>{g.estado}</Badge>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+
+          <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+            <DialogContent title="Registrar gasto" description="Factura o recibo de un proveedor" className="max-w-xl">
+              <div className="flex flex-col gap-4">
+                <div className="grid grid-cols-2 gap-4">
+                  <Select label="Tipo de documento" value={form.tipo_documento} onChange={e => setForm(f => ({ ...f, tipo_documento: e.target.value }))}>
+                    <SelectOption value="factura">Factura</SelectOption>
+                    <SelectOption value="factura_simplificada">Factura simplificada</SelectOption>
+                    <SelectOption value="recibo">Recibo</SelectOption>
+                    <SelectOption value="tributo">Tributo / tasa</SelectOption>
+                    <SelectOption value="otro">Otro</SelectOption>
+                  </Select>
+                  <Input label="Número de documento" value={form.numero_documento}
+                    onChange={e => setForm(f => ({ ...f, numero_documento: e.target.value }))}
+                    placeholder="A/2024-001" className="font-mono" />
+                </div>
+
+                <Select label="Proveedor (opcional)" value={form.proveedor_id}
+                  onChange={e => setForm(f => ({ ...f, proveedor_id: e.target.value }))}>
+                  <option value="">— Sin proveedor —</option>
+                  {provList.map(p => (
+                    <SelectOption key={p.id} value={String(p.id)}>{p.nombre}</SelectOption>
+                  ))}
+                </Select>
+
+                <Input label="Descripción" value={form.descripcion}
+                  onChange={e => setForm(f => ({ ...f, descripcion: e.target.value }))}
+                  placeholder="Fontanería — revisión tuberías…" />
+
+                <div className="grid grid-cols-2 gap-4">
+                  <Input label="Fecha del documento" type="date" value={form.fecha_documento}
+                    onChange={e => setForm(f => ({ ...f, fecha_documento: e.target.value }))} />
+                  <Input label="Fecha de vencimiento" type="date" value={form.fecha_vencimiento}
+                    onChange={e => setForm(f => ({ ...f, fecha_vencimiento: e.target.value }))} />
+                </div>
+
+                <div className="grid grid-cols-3 gap-4">
+                  <Input label="Base imponible (€)" required type="number" min="0" step="0.01"
+                    value={form.base_euros}
+                    onChange={e => setForm(f => ({ ...f, base_euros: e.target.value }))}
+                    error={errors.base_euros} placeholder="0,00" />
+                  <Input label="IVA (%)" type="number" min="0" max="21" step="1"
+                    value={form.iva_pct}
+                    onChange={e => setForm(f => ({ ...f, iva_pct: e.target.value }))} />
+                  <Input label="Retención (%)" type="number" min="0" max="100" step="1"
+                    value={form.retencion_pct}
+                    onChange={e => setForm(f => ({ ...f, retencion_pct: e.target.value }))} />
+                </div>
+
+                {basePreview > 0 && (
+                  <div className="flex items-center justify-between rounded-md bg-[#161b22] border border-[#30363d] px-3 py-2 text-[13px]">
+                    <span className="text-[#484f58]">
+                      {eur(Math.round(basePreview * 100))} base
+                      {cuotaPreview > 0 && ` + ${eur(Math.round(cuotaPreview * 100))} IVA`}
+                      {retenPreview > 0 && ` − ${eur(Math.round(retenPreview * 100))} ret.`}
+                    </span>
+                    <span className="font-medium text-[#e6edf3]">= {eur(Math.round(totalPreview * 100))}</span>
+                  </div>
+                )}
+
+                <Textarea label="Notas" value={form.notas} onChange={e => setForm(f => ({ ...f, notas: e.target.value }))} rows={2} />
+              </div>
+              <DialogFooter>
+                <DialogClose asChild><Button size="sm" variant="secondary">Cancelar</Button></DialogClose>
+                <Button size="sm" variant="primary" onClick={handleSave} disabled={saving}>
+                  {saving ? 'Guardando…' : 'Registrar gasto'}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        </>
+      ) : (
+        <PrevisionesPanel />
+      )}
+    </>
+  );
+}
+
+// ── Panel de previsiones recurrentes ──────────────────────────
+
+function PrevisionesPanel() {
+  const { activoId } = useTitular();
+  const [previsiones, setPrevisiones] = useState<PrevisionListItem[]>([]);
+  const [ocurrencias, setOcurrencias] = useState<OcurrenciaPendiente[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [provList, setProvList] = useState<Proveedor[]>([]);
+
+  const [form, setForm] = useState({
+    descripcion:      '',
+    proveedor_id:     '',
+    importe_euros:    '',
+    fijo_o_variable:  'fijo',
+    periodicidad:     'mensual',
+    fecha_inicio:     new Date().toISOString().slice(0, 10),
+    fecha_fin:        '',
+    notas:            '',
+  });
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [p, o] = await Promise.all([apiPrev.listar(), apiPrev.ocurrencias_pendientes()]);
+      setPrevisiones(p);
+      setOcurrencias(o);
+    } catch (e) { console.error(e); }
+    finally { setLoading(false); }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  function openNew() {
+    apiProv.listar().then(setProvList);
+    setForm({
+      descripcion: '', proveedor_id: '', importe_euros: '', fijo_o_variable: 'fijo',
+      periodicidad: 'mensual', fecha_inicio: new Date().toISOString().slice(0, 10), fecha_fin: '', notas: '',
+    });
+    setDialogOpen(true);
+  }
+
+  async function handleSave() {
+    if (!form.descripcion.trim() || !form.importe_euros || Number(form.importe_euros) <= 0) return;
+    setSaving(true);
+    try {
+      const input: PrevisionInput = {
+        descripcion:      form.descripcion.trim(),
+        proveedor_id:     form.proveedor_id ? Number(form.proveedor_id) : null,
+        importe_estimado: Math.round(parseFloat(form.importe_euros) * 100),
+        fijo_o_variable:  form.fijo_o_variable,
+        periodicidad:     form.periodicidad,
+        fecha_inicio:     form.fecha_inicio,
+        fecha_fin:        form.fecha_fin || null,
+        notas:            form.notas || null,
+      };
+      await apiPrev.crear(input);
+      setDialogOpen(false);
+      await load();
+    } catch (err: any) {
+      await message(err?.mensaje ?? String(err), { title: 'No se pudo crear', kind: 'error' });
+    } finally { setSaving(false); }
+  }
+
+  async function handleConfirmar(o: OcurrenciaPendiente) {
+    if (!activoId) {
+      await message('Selecciona un titular activo para confirmar esta previsión.', { title: 'Falta titular', kind: 'warning' });
+      return;
+    }
+    const ok = await confirm(`¿Confirmar "${o.descripcion}" por ${eur(o.importe_estimado)}? Se creará un gasto real.`, { title: 'Confirmar previsión', kind: 'info' });
+    if (!ok) return;
+    try { await apiPrev.confirmar_ocurrencia(o.id, activoId); await load(); }
+    catch (e: any) { await message(e?.mensaje ?? String(e), { title: 'No se pudo confirmar', kind: 'error' }); }
+  }
+
+  async function handleDescartar(o: OcurrenciaPendiente) {
+    const ok = await confirm(`¿Descartar esta ocurrencia de "${o.descripcion}"? No se creará ningún gasto.`, { title: 'Descartar', kind: 'warning' });
+    if (!ok) return;
+    try { await apiPrev.descartar_ocurrencia(o.id); await load(); }
+    catch (e: any) { await message(e?.mensaje ?? String(e), { title: 'No se pudo descartar', kind: 'error' }); }
+  }
+
+  async function handlePosponer(o: OcurrenciaPendiente) {
+    const sugerida = new Date(o.fecha_prevista);
+    sugerida.setDate(sugerida.getDate() + 30);
+    const fechaNueva = sugerida.toISOString().slice(0, 10);
+    const ok = await confirm(`¿Posponer "${o.descripcion}" al ${fechaNueva}?`, { title: 'Posponer', kind: 'info' });
+    if (!ok) return;
+    try { await apiPrev.posponer_ocurrencia(o.id, fechaNueva); await load(); }
+    catch (e: any) { await message(e?.mensaje ?? String(e), { title: 'No se pudo posponer', kind: 'error' }); }
+  }
+
+  async function handleEstado(p: PrevisionListItem, estado: string) {
+    try { await apiPrev.actualizar(p.id, { estado }); await load(); }
+    catch (e: any) { await message(e?.mensaje ?? String(e), { title: 'No se pudo actualizar', kind: 'error' }); }
+  }
+
+  if (loading) {
+    return <div className="flex items-center justify-center py-20 text-[#484f58] text-[14px]">Cargando…</div>;
+  }
+
+  return (
+    <div className="flex-1 overflow-y-auto">
+      {ocurrencias.length > 0 && (
+        <section>
+          <h3 className="px-8 py-2 text-[11px] font-semibold uppercase tracking-widest text-[#d29922] border-b border-[#21262d] flex items-center gap-1.5">
+            <Clock size={12} /> Avisos pendientes de revisión ({ocurrencias.length})
+          </h3>
+          <div className="flex flex-col divide-y divide-[#21262d]">
+            {ocurrencias.map(o => (
+              <div key={o.id} className="flex items-center justify-between px-8 py-3">
+                <div>
+                  <p className="text-[#e6edf3] font-medium">{o.descripcion}</p>
+                  <p className="text-[12px] text-[#8b949e]">
+                    Previsto {o.fecha_prevista}
+                    {o.inmueble_codigo && ` · ${o.inmueble_codigo}`}
+                    {o.proveedor_nombre && ` · ${o.proveedor_nombre}`}
+                    {' · '}{eur(o.importe_estimado)}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1">
+                  <button onClick={() => handleConfirmar(o)} title="Confirmar y crear gasto" className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#3fb950]/10 hover:text-[#3fb950]">
+                    <CheckCircle2 size={15} />
+                  </button>
+                  <button onClick={() => handlePosponer(o)} title="Posponer 30 días" className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#d29922]/10 hover:text-[#d29922]">
+                    <CalendarClock size={15} />
+                  </button>
+                  <button onClick={() => handleDescartar(o)} title="Descartar" className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
+                    <XCircle size={15} />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section>
+        <div className="flex items-center justify-between px-8 py-2 border-b border-[#21262d]">
+          <h3 className="text-[11px] font-semibold uppercase tracking-widest text-[#484f58]">Previsiones ({previsiones.length})</h3>
+          <Button size="sm" variant="primary" onClick={openNew} disabled={activoId === null}><Plus size={13} /> Nueva previsión</Button>
+        </div>
+        {previsiones.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-20 gap-3">
+            <CalendarClock size={32} className="text-[#484f58]" strokeWidth={1.5} />
+            <p className="text-[15px] font-medium text-[#8b949e]">Sin previsiones todavía</p>
+            <p className="text-[13px] text-[#484f58]">Crea gastos recurrentes como seguros, IBI o comunidad</p>
+          </div>
         ) : (
           <table className="w-full text-[14px]">
             <thead>
-              <tr className="border-b border-[#30363d] text-left">
-                {['Código','Tipo','Fecha','Descripción','Base','IVA','Total','Estado'].map(h => (
-                  <th key={h} className="px-6 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">{h}</th>
+              <tr className="text-left">
+                {['Código','Descripción','Importe estimado','Periodicidad','Próximo aviso','Estado',''].map(h => (
+                  <th key={h} className="px-8 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {filtered.map(g => (
-                <tr key={g.id} className="border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
-                  <td className="px-6 py-3"><span className="font-mono text-[13px] text-[#8b949e]">{g.codigo}</span></td>
-                  <td className="px-6 py-3"><Badge variant="muted">{TIPO_LABEL[g.tipo_documento] ?? g.tipo_documento}</Badge></td>
-                  <td className="px-6 py-3 text-[#8b949e]">{g.fecha_documento ?? '—'}</td>
-                  <td className="px-6 py-3 max-w-[200px]">
-                    {g.numero_documento && <p className="font-mono text-[12px] text-[#484f58]">{g.numero_documento}</p>}
-                    <p className="text-[#e6edf3] truncate">{g.descripcion ?? '—'}</p>
+              {previsiones.map(p => (
+                <tr key={p.id} className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
+                  <td className="px-8 py-3"><span className="font-mono text-[13px] text-[#8b949e]">{p.codigo}</span></td>
+                  <td className="px-8 py-3">
+                    <p className="text-[#e6edf3]">{p.descripcion}</p>
+                    {(p.proveedor_nombre || p.inmueble_codigo) && (
+                      <p className="text-[12px] text-[#484f58]">{[p.inmueble_codigo, p.proveedor_nombre].filter(Boolean).join(' · ')}</p>
+                    )}
                   </td>
-                  <td className="px-6 py-3 tabular-nums text-[#8b949e]">{eur(g.base)}</td>
-                  <td className="px-6 py-3 tabular-nums text-[#8b949e]">{eur(g.cuota_iva)}</td>
-                  <td className="px-6 py-3 tabular-nums font-medium text-[#e6edf3]">{eur(g.total)}</td>
-                  <td className="px-6 py-3">
-                    <Badge variant={ESTADO_VARIANT[g.estado] ?? 'muted'}>{g.estado}</Badge>
+                  <td className="px-8 py-3 tabular-nums text-[#e6edf3]">{eur(p.importe_estimado)}</td>
+                  <td className="px-8 py-3"><Badge variant="muted">{PERIODICIDAD_LABEL[p.periodicidad] ?? p.periodicidad}</Badge></td>
+                  <td className="px-8 py-3 text-[#8b949e]">{p.proxima_ocurrencia ?? '—'}</td>
+                  <td className="px-8 py-3">
+                    <Badge variant={p.estado === 'activa' ? 'ok' : p.estado === 'pausada' ? 'warn' : 'muted'}>{p.estado}</Badge>
+                  </td>
+                  <td className="px-8 py-3">
+                    <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                      {p.estado === 'activa' && (
+                        <button onClick={() => handleEstado(p, 'pausada')} title="Pausar" className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]"><Pause size={13} /></button>
+                      )}
+                      {p.estado === 'pausada' && (
+                        <button onClick={() => handleEstado(p, 'activa')} title="Reanudar" className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#3fb950]/10 hover:text-[#3fb950]"><Play size={13} /></button>
+                      )}
+                      {p.estado !== 'finalizada' && (
+                        <button onClick={() => handleEstado(p, 'finalizada')} title="Finalizar" className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]"><Flag size={13} /></button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         )}
-      </div>
+      </section>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent title="Registrar gasto" description="Factura o recibo de un proveedor" className="max-w-xl">
+        <DialogContent title="Nueva previsión" description="Gasto recurrente que generará avisos para revisar y confirmar" className="max-w-xl">
           <div className="flex flex-col gap-4">
-            <div className="grid grid-cols-2 gap-4">
-              <Select label="Tipo de documento" value={form.tipo_documento} onChange={e => setForm(f => ({ ...f, tipo_documento: e.target.value }))}>
-                <SelectOption value="factura">Factura</SelectOption>
-                <SelectOption value="factura_simplificada">Factura simplificada</SelectOption>
-                <SelectOption value="recibo">Recibo</SelectOption>
-                <SelectOption value="tributo">Tributo / tasa</SelectOption>
-                <SelectOption value="otro">Otro</SelectOption>
-              </Select>
-              <Input label="Número de documento" value={form.numero_documento}
-                onChange={e => setForm(f => ({ ...f, numero_documento: e.target.value }))}
-                placeholder="A/2024-001" className="font-mono" />
-            </div>
-
+            <Input label="Descripción" required value={form.descripcion}
+              onChange={e => setForm(f => ({ ...f, descripcion: e.target.value }))}
+              placeholder="Seguro de hogar, IBI, comunidad…" />
             <Select label="Proveedor (opcional)" value={form.proveedor_id}
               onChange={e => setForm(f => ({ ...f, proveedor_id: e.target.value }))}>
               <option value="">— Sin proveedor —</option>
@@ -197,53 +498,38 @@ export function GastosPage() {
                 <SelectOption key={p.id} value={String(p.id)}>{p.nombre}</SelectOption>
               ))}
             </Select>
-
-            <Input label="Descripción" value={form.descripcion}
-              onChange={e => setForm(f => ({ ...f, descripcion: e.target.value }))}
-              placeholder="Fontanería — revisión tuberías…" />
-
-            <div className="grid grid-cols-2 gap-4">
-              <Input label="Fecha del documento" type="date" value={form.fecha_documento}
-                onChange={e => setForm(f => ({ ...f, fecha_documento: e.target.value }))} />
-              <Input label="Fecha de vencimiento" type="date" value={form.fecha_vencimiento}
-                onChange={e => setForm(f => ({ ...f, fecha_vencimiento: e.target.value }))} />
-            </div>
-
             <div className="grid grid-cols-3 gap-4">
-              <Input label="Base imponible (€)" required type="number" min="0" step="0.01"
-                value={form.base_euros}
-                onChange={e => setForm(f => ({ ...f, base_euros: e.target.value }))}
-                error={errors.base_euros} placeholder="0,00" />
-              <Input label="IVA (%)" type="number" min="0" max="21" step="1"
-                value={form.iva_pct}
-                onChange={e => setForm(f => ({ ...f, iva_pct: e.target.value }))} />
-              <Input label="Retención (%)" type="number" min="0" max="100" step="1"
-                value={form.retencion_pct}
-                onChange={e => setForm(f => ({ ...f, retencion_pct: e.target.value }))} />
+              <Input label="Importe estimado (€)" required type="number" min="0" step="0.01" value={form.importe_euros}
+                onChange={e => setForm(f => ({ ...f, importe_euros: e.target.value }))} placeholder="0,00" />
+              <Select label="Periodicidad" value={form.periodicidad} onChange={e => setForm(f => ({ ...f, periodicidad: e.target.value }))}>
+                <SelectOption value="mensual">Mensual</SelectOption>
+                <SelectOption value="trimestral">Trimestral</SelectOption>
+                <SelectOption value="semestral">Semestral</SelectOption>
+                <SelectOption value="anual">Anual</SelectOption>
+                <SelectOption value="puntual">Puntual (una vez)</SelectOption>
+              </Select>
+              <Select label="Tipo" value={form.fijo_o_variable} onChange={e => setForm(f => ({ ...f, fijo_o_variable: e.target.value }))}>
+                <SelectOption value="fijo">Importe fijo</SelectOption>
+                <SelectOption value="variable">Variable</SelectOption>
+              </Select>
             </div>
-
-            {basePreview > 0 && (
-              <div className="flex items-center justify-between rounded-md bg-[#161b22] border border-[#30363d] px-3 py-2 text-[13px]">
-                <span className="text-[#484f58]">
-                  {eur(Math.round(basePreview * 100))} base
-                  {cuotaPreview > 0 && ` + ${eur(Math.round(cuotaPreview * 100))} IVA`}
-                  {retenPreview > 0 && ` − ${eur(Math.round(retenPreview * 100))} ret.`}
-                </span>
-                <span className="font-medium text-[#e6edf3]">= {eur(Math.round(totalPreview * 100))}</span>
-              </div>
-            )}
-
+            <div className="grid grid-cols-2 gap-4">
+              <Input label="Primera fecha prevista" required type="date" value={form.fecha_inicio}
+                onChange={e => setForm(f => ({ ...f, fecha_inicio: e.target.value }))} />
+              <Input label="Fecha fin (opcional)" type="date" value={form.fecha_fin}
+                onChange={e => setForm(f => ({ ...f, fecha_fin: e.target.value }))} />
+            </div>
             <Textarea label="Notas" value={form.notas} onChange={e => setForm(f => ({ ...f, notas: e.target.value }))} rows={2} />
           </div>
           <DialogFooter>
             <DialogClose asChild><Button size="sm" variant="secondary">Cancelar</Button></DialogClose>
             <Button size="sm" variant="primary" onClick={handleSave} disabled={saving}>
-              {saving ? 'Guardando…' : 'Registrar gasto'}
+              {saving ? 'Guardando…' : 'Crear previsión'}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </>
+    </div>
   );
 }
 

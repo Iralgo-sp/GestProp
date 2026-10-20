@@ -6,6 +6,7 @@ import {
   Receipt,
   ArrowDownToLine,
   ArrowUpFromLine,
+  Wallet,
   Truck,
   UserCog,
   BarChart3,
@@ -30,6 +31,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: 'Facturación',     path: '/facturacion',    icon: Receipt,         group: 'economico' },
   { label: 'Cobros',          path: '/cobros',         icon: ArrowDownToLine, group: 'economico' },
   { label: 'Gastos',          path: '/gastos',         icon: ArrowUpFromLine, group: 'economico' },
+  { label: 'Pagos',           path: '/pagos',          icon: Wallet,          group: 'economico' },
   { label: 'Proveedores',     path: '/proveedores',    icon: Truck,           group: 'economico' },
   // Sistema
   { label: 'Titulares',       path: '/titulares',      icon: UserCog,         group: 'sistema' },

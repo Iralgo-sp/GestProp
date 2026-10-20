@@ -46,6 +46,14 @@ pub struct ContratoDetalle {
     pub notas:                     Option<String>,
     pub creado_en:                 String,
     pub modificado_en:             String,
+    // joins / calculado — solo los rellena obtener_contrato, no crear_contrato_basico
+    pub inmueble_id:               Option<i64>,
+    pub arrendatario_id:           Option<i64>,
+    pub renta_importe:             Option<i64>,
+    /// false si el contrato ya tiene facturas emitidas (no borrador): en ese caso
+    /// tipo/inmueble/arrendatario/fecha_inicio/renta/iva quedan bloqueados para no
+    /// afectar retroactivamente a documentos ya creados.
+    pub editable_completo:         bool,
 }
 
 /// Input para crear un contrato básico (un inmueble + un arrendatario + renta)
@@ -83,7 +91,7 @@ pub fn listar_contratos(titular_id: Option<i64>, state: State<DbState>) -> Resul
     let sql = format!("
         SELECT c.id, c.codigo, c.tipo, c.estado, c.fecha_inicio, c.fecha_fin_prevista, c.fecha_fin_real,
                i.codigo, i.nombre, i.direccion,
-               a.nombre,
+               pa.nombre,
                (SELECT cc.importe FROM contrato_condicion cc
                 WHERE cc.contrato_id = c.id AND cc.concepto = 'renta'
                 ORDER BY cc.fecha_efecto DESC LIMIT 1) AS renta
@@ -122,11 +130,18 @@ pub fn listar_contratos(titular_id: Option<i64>, state: State<DbState>) -> Resul
 pub fn obtener_contrato(id: i64, state: State<DbState>) -> Result<ContratoDetalle, AppError> {
     let conn = state.0.lock().unwrap();
     conn.query_row(
-        "SELECT id, codigo, tipo, estado, fecha_firma, fecha_inicio, fecha_fin_prevista,
-                fecha_posesion, fecha_fin_real, motivo_fin, modalidad_factura,
-                dia_vencimiento, plazo_pago_dias, forma_pago, prorratear_primer_mes,
-                iva_defecto, retencion_defecto, notas, creado_en, modificado_en
-         FROM contrato WHERE id = ?1",
+        "SELECT c.id, c.codigo, c.tipo, c.estado, c.fecha_firma, c.fecha_inicio, c.fecha_fin_prevista,
+                c.fecha_posesion, c.fecha_fin_real, c.motivo_fin, c.modalidad_factura,
+                c.dia_vencimiento, c.plazo_pago_dias, c.forma_pago, c.prorratear_primer_mes,
+                c.iva_defecto, c.retencion_defecto, c.notas, c.creado_en, c.modificado_en,
+                (SELECT ci.inmueble_id FROM contrato_inmueble ci
+                 WHERE ci.contrato_id = c.id AND ci.es_principal = 1 LIMIT 1),
+                (SELECT cp.arrendatario_id FROM contrato_participante cp
+                 WHERE cp.contrato_id = c.id AND cp.fecha_hasta IS NULL LIMIT 1),
+                (SELECT cc.importe FROM contrato_condicion cc
+                 WHERE cc.contrato_id = c.id AND cc.concepto = 'renta' ORDER BY cc.fecha_efecto DESC LIMIT 1),
+                NOT EXISTS (SELECT 1 FROM factura f WHERE f.contrato_id = c.id AND f.estado != 'borrador')
+         FROM contrato c WHERE c.id = ?1",
         params![id],
         |row| Ok(ContratoDetalle {
             id:                    row.get(0)?,
@@ -149,6 +164,10 @@ pub fn obtener_contrato(id: i64, state: State<DbState>) -> Result<ContratoDetall
             notas:                 row.get(17)?,
             creado_en:             row.get(18)?,
             modificado_en:         row.get(19)?,
+            inmueble_id:           row.get(20)?,
+            arrendatario_id:       row.get(21)?,
+            renta_importe:         row.get(22)?,
+            editable_completo:     row.get(23)?,
         }),
     ).map_err(AppError::from)
 }
@@ -226,8 +245,119 @@ pub fn crear_contrato_basico(data: ContratoBasicoInput, state: State<DbState>) -
             notas:                 row.get(17)?,
             creado_en:             row.get(18)?,
             modificado_en:         row.get(19)?,
+            inmueble_id:           Some(data.inmueble_id),
+            arrendatario_id:       Some(data.arrendatario_id),
+            renta_importe:         Some(data.renta_importe),
+            editable_completo:     true,
         }),
     ).map_err(AppError::from)
+}
+
+/// Input para editar un contrato básico. Mientras no haya facturas emitidas
+/// (todas en borrador o ninguna), se puede corregir todo, incluido inmueble,
+/// arrendatario, tipo, fecha de inicio y renta — igual que si se estuviera
+/// dando de alta. En cuanto existe al menos una factura no-borrador, el
+/// backend ignora los campos que afectarían retroactivamente a lo ya
+/// facturado y solo aplica los operativos (ver `actualizar_contrato_basico`).
+#[derive(Debug, Deserialize)]
+pub struct ContratoBasicoUpdate {
+    pub tipo:               String,
+    pub fecha_inicio:       String,
+    pub fecha_fin_prevista: Option<String>,
+    pub inmueble_id:        i64,
+    pub arrendatario_id:    i64,
+    pub renta_importe:      i64,   // céntimos
+    pub dia_vencimiento:    i64,
+    pub plazo_pago_dias:    i64,
+    pub forma_pago:         String,
+    pub iva_defecto:        i64,   // centésimas
+    pub notas:              Option<String>,
+}
+
+#[tauri::command]
+pub fn actualizar_contrato_basico(id: i64, data: ContratoBasicoUpdate, state: State<DbState>) -> Result<(), AppError> {
+    let mut conn = state.0.lock().unwrap();
+
+    let bloqueado: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM factura WHERE contrato_id = ?1 AND estado != 'borrador')",
+        params![id], |r| r.get(0),
+    )?;
+
+    if bloqueado {
+        // Ya hay facturas emitidas: solo se tocan campos operativos que no
+        // afectan a lo ya facturado. Tipo, inmueble, arrendatario, fecha de
+        // inicio, renta e IVA quedan congelados.
+        conn.execute(
+            "UPDATE contrato SET
+                 fecha_fin_prevista = ?2,
+                 dia_vencimiento    = ?3,
+                 plazo_pago_dias    = ?4,
+                 forma_pago         = ?5,
+                 notas              = ?6,
+                 modificado_en      = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+             WHERE id = ?1",
+            params![id, data.fecha_fin_prevista, data.dia_vencimiento, data.plazo_pago_dias, data.forma_pago, data.notas],
+        )?;
+        return Ok(());
+    }
+
+    // Sin facturas emitidas todavía: edición completa, equivalente a corregir el alta.
+    let tx = conn.transaction()?;
+
+    tx.execute(
+        "UPDATE contrato SET
+             tipo               = ?2,
+             fecha_inicio       = ?3,
+             fecha_fin_prevista = ?4,
+             dia_vencimiento    = ?5,
+             plazo_pago_dias    = ?6,
+             forma_pago         = ?7,
+             iva_defecto        = ?8,
+             notas              = ?9,
+             modificado_en      = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id = ?1",
+        params![
+            id, data.tipo, data.fecha_inicio, data.fecha_fin_prevista,
+            data.dia_vencimiento, data.plazo_pago_dias, data.forma_pago, data.iva_defecto, data.notas,
+        ],
+    )?;
+
+    // Los borradores de factura son descartables: si quedó alguno pendiente
+    // de esta corrección, se descarta junto con sus líneas para poder
+    // reconstruir limpiamente la condición de renta sin violar la FK.
+    let borrador_ids: Vec<i64> = {
+        let mut stmt = tx.prepare("SELECT id FROM factura WHERE contrato_id = ?1 AND estado = 'borrador'")?;
+        let rows = stmt.query_map(params![id], |r| r.get(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        rows
+    };
+    for fid in borrador_ids {
+        tx.execute("DELETE FROM factura_destinatario WHERE factura_id = ?1", params![fid])?;
+        tx.execute("DELETE FROM factura_linea WHERE factura_id = ?1", params![fid])?;
+        tx.execute("DELETE FROM factura WHERE id = ?1", params![fid])?;
+    }
+
+    tx.execute("DELETE FROM contrato_inmueble WHERE contrato_id = ?1", params![id])?;
+    tx.execute(
+        "INSERT INTO contrato_inmueble (contrato_id, inmueble_id, es_principal, fecha_inicio) VALUES (?1,?2,1,?3)",
+        params![id, data.inmueble_id, data.fecha_inicio],
+    )?;
+
+    tx.execute("DELETE FROM contrato_participante WHERE contrato_id = ?1", params![id])?;
+    tx.execute(
+        "INSERT INTO contrato_participante (contrato_id, arrendatario_id, fecha_desde, porcentaje, recibe_factura, obligado_pago)
+         VALUES (?1,?2,?3,10000,1,1)",
+        params![id, data.arrendatario_id, data.fecha_inicio],
+    )?;
+
+    tx.execute("DELETE FROM contrato_condicion WHERE contrato_id = ?1 AND concepto = 'renta'", params![id])?;
+    tx.execute(
+        "INSERT INTO contrato_condicion (contrato_id, concepto, descripcion, importe, periodicidad, fecha_efecto, criterio_reparto)
+         VALUES (?1,'renta','Renta mensual',?2,'mensual',?3,'participacion')",
+        params![id, data.renta_importe, data.fecha_inicio],
+    )?;
+
+    tx.commit()?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -241,6 +371,28 @@ pub fn finalizar_contrato(id: i64, motivo: Option<String>, state: State<DbState>
         params![id, motivo],
     )?;
     Ok(())
+}
+
+#[tauri::command]
+pub fn eliminar_contrato(id: i64, state: State<DbState>) -> Result<(), AppError> {
+    let mut conn = state.0.lock().unwrap();
+    let tx = conn.transaction()?;
+
+    // Estructura propia del contrato: se elimina junto con él.
+    tx.execute("DELETE FROM revision_renta WHERE contrato_id = ?1", params![id])?;
+    tx.execute("DELETE FROM contrato_condicion WHERE contrato_id = ?1", params![id])?;
+    tx.execute("DELETE FROM contrato_participante WHERE contrato_id = ?1", params![id])?;
+    tx.execute("DELETE FROM contrato_inmueble WHERE contrato_id = ?1", params![id])?;
+
+    // El propio contrato: falla si hay facturas, gastos repercutidos o fianzas vinculadas.
+    match tx.execute("DELETE FROM contrato WHERE id = ?1", params![id]) {
+        Ok(_) => { tx.commit()?; Ok(()) }
+        Err(e) if crate::db::es_violacion_fk(&e) => Err(AppError {
+            codigo:  "EN_USO".into(),
+            mensaje: "No se puede eliminar: el contrato tiene facturas, gastos repercutidos o fianzas vinculadas. Finalízalo en su lugar.".into(),
+        }),
+        Err(e) => Err(e.into()),
+    }
 }
 
 #[tauri::command]

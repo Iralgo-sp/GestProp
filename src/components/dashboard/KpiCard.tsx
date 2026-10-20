@@ -22,18 +22,17 @@ const variantStyles: Record<Variant, { icon: string; ring: string }> = {
 export function KpiCard({ label, value, sub, icon: Icon, variant = 'default', className }: KpiCardProps) {
   const s = variantStyles[variant];
   return (
-    <div className={cn(
-      'flex items-center gap-4 rounded-lg px-5 py-5 border border-[#30363d]',
-      s.ring,
-      className,
-    )} style={{ background: 'var(--color-surface)' }}>
+    <div
+      className={cn('flex items-center gap-4 rounded-lg border border-[#30363d]', s.ring, className)}
+      style={{ background: 'var(--color-surface)', padding: '17px 20px' }}
+    >
       <div className={cn('flex items-center justify-center w-11 h-11 rounded-lg shrink-0', s.icon)}>
         <Icon size={22} strokeWidth={2} />
       </div>
       <div className="min-w-0">
-        <p className="text-[13px] text-[#8b949e] leading-none mb-2">{label}</p>
+        <p className="text-[13px] text-[#8b949e]" style={{ marginBottom: '10px' }}>{label}</p>
         <p className="text-[24px] font-semibold leading-none text-[#e6edf3]">{value}</p>
-        {sub && <p className="text-[13px] text-[#8b949e] mt-2 leading-none">{sub}</p>}
+        {sub && <p className="text-[13px] text-[#8b949e]" style={{ marginTop: '10px' }}>{sub}</p>}
       </div>
     </div>
   );

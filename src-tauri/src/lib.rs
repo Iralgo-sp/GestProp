@@ -1,6 +1,7 @@
 mod commands;
 mod db;
 mod error;
+mod pdf;
 
 use db::DbState;
 use std::sync::Mutex;
@@ -42,6 +43,7 @@ pub fn run() {
             commands::titulares::actualizar_titular,
             commands::titulares::archivar_titular,
             commands::titulares::desarchivar_titular,
+            commands::titulares::eliminar_titular,
             // Inmuebles
             commands::inmuebles::listar_inmuebles,
             commands::inmuebles::obtener_inmueble,
@@ -49,6 +51,7 @@ pub fn run() {
             commands::inmuebles::actualizar_inmueble,
             commands::inmuebles::archivar_inmueble,
             commands::inmuebles::desarchivar_inmueble,
+            commands::inmuebles::eliminar_inmueble,
             commands::inmuebles::listar_titularidades,
             commands::inmuebles::asignar_titular_inmueble,
             // Arrendatarios
@@ -57,6 +60,7 @@ pub fn run() {
             commands::arrendatarios::crear_arrendatario,
             commands::arrendatarios::actualizar_arrendatario,
             commands::arrendatarios::archivar_arrendatario,
+            commands::arrendatarios::eliminar_arrendatario,
             // Proveedores
             commands::proveedores::listar_proveedores,
             commands::proveedores::obtener_proveedor,
@@ -67,8 +71,10 @@ pub fn run() {
             commands::contratos::listar_contratos,
             commands::contratos::obtener_contrato,
             commands::contratos::crear_contrato_basico,
+            commands::contratos::actualizar_contrato_basico,
             commands::contratos::finalizar_contrato,
             commands::contratos::activar_contrato,
+            commands::contratos::eliminar_contrato,
             // Config
             commands::config::listar_configuracion,
             commands::config::obtener_config,
@@ -76,12 +82,52 @@ pub fn run() {
             commands::config::listar_categorias,
             // Económico
             commands::economico::listar_facturas,
+            commands::economico::crear_borrador_factura,
+            commands::economico::obtener_factura,
+            commands::economico::listar_lineas_factura,
+            commands::economico::agregar_linea_factura,
+            commands::economico::eliminar_linea_factura,
+            commands::economico::actualizar_cabecera_factura,
+            commands::economico::descartar_factura_borrador,
+            commands::economico::eliminar_factura,
+            commands::economico::emitir_factura,
+            commands::economico::crear_rectificativa,
+            commands::economico::abrir_pdf_factura,
             commands::economico::listar_cobros,
             commands::economico::registrar_cobro,
+            commands::economico::obtener_cobro,
+            commands::economico::anular_cobro,
+            commands::economico::listar_asignaciones_cobro,
+            commands::economico::asignar_cobro,
+            commands::economico::anular_asignacion_cobro,
             commands::economico::listar_gastos,
             commands::economico::registrar_gasto,
+            commands::economico::listar_pagos,
+            commands::economico::registrar_pago,
+            commands::economico::obtener_pago,
+            commands::economico::anular_pago,
+            commands::economico::listar_asignaciones_pago,
+            commands::economico::asignar_pago,
+            commands::economico::anular_asignacion_pago,
             // Dashboard
             commands::dashboard::resumen_dashboard,
+            // Previsiones
+            commands::previsiones::listar_previsiones,
+            commands::previsiones::crear_prevision,
+            commands::previsiones::actualizar_prevision,
+            commands::previsiones::listar_ocurrencias_pendientes,
+            commands::previsiones::confirmar_ocurrencia,
+            commands::previsiones::posponer_ocurrencia,
+            commands::previsiones::descartar_ocurrencia,
+            // Fianzas
+            commands::fianzas::listar_fianzas_contrato,
+            commands::fianzas::crear_fianza,
+            commands::fianzas::listar_movimientos_fianza,
+            commands::fianzas::registrar_movimiento_fianza,
+            // Incidencias
+            commands::incidencias::listar_incidencias,
+            commands::incidencias::crear_incidencia,
+            commands::incidencias::actualizar_incidencia,
             // Utilidades
             sair_app,
         ])

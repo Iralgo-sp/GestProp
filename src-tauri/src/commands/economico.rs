@@ -1,10 +1,77 @@
 /// Comandos básicos de facturación, cobros y gastos (lista + registro rápido)
-use rusqlite::params;
+use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
-use tauri::State;
+use tauri::{Manager, State};
+use tauri_plugin_shell::ShellExt;
 
 use crate::db::DbState;
 use crate::error::AppError;
+
+// ── Recálculo de estados derivados de asignaciones ────────────
+// El estado de cobro/pago/factura se calcula a partir de sus asignaciones
+// vigentes (salvo 'anulado'/'anulada', que son estados manuales). Ver
+// modelo de datos: "Lo pendiente de una factura no se guarda: se calcula
+// como total menos asignaciones vigentes."
+
+fn recalcular_estado_cobro(conn: &Connection, cobro_id: i64) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE cobro SET estado = CASE
+             WHEN estado = 'anulado' THEN estado
+             WHEN (SELECT COALESCE(SUM(importe),0) FROM cobro_asignacion WHERE cobro_id=?1 AND anulada=0) <= 0 THEN 'sin_asignar'
+             WHEN (SELECT COALESCE(SUM(importe),0) FROM cobro_asignacion WHERE cobro_id=?1 AND anulada=0) < importe THEN 'parcial'
+             ELSE 'asignado'
+         END,
+         modificado_en = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id = ?1",
+        params![cobro_id],
+    )?;
+    Ok(())
+}
+
+fn recalcular_estado_factura(conn: &Connection, factura_id: i64) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE factura SET estado = CASE
+             WHEN estado IN ('borrador','rectificada','anulada') THEN estado
+             WHEN (SELECT COALESCE(SUM(importe),0) FROM cobro_asignacion WHERE factura_id=?1 AND anulada=0) <= 0 THEN 'emitida'
+             WHEN (SELECT COALESCE(SUM(importe),0) FROM cobro_asignacion WHERE factura_id=?1 AND anulada=0) < total THEN 'cobro_parcial'
+             ELSE 'cobrada'
+         END,
+         modificado_en = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id = ?1",
+        params![factura_id],
+    )?;
+    Ok(())
+}
+
+fn recalcular_totales_factura(conn: &Connection, factura_id: i64) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE factura SET
+             base_total      = (SELECT COALESCE(SUM(base),0) FROM factura_linea WHERE factura_id = ?1),
+             cuota_iva_total  = (SELECT COALESCE(SUM(cuota_iva),0) FROM factura_linea WHERE factura_id = ?1),
+             retencion_total  = (SELECT COALESCE(SUM(cuota_retencion),0) FROM factura_linea WHERE factura_id = ?1),
+             total            = (SELECT COALESCE(SUM(base),0) + COALESCE(SUM(cuota_iva),0) - COALESCE(SUM(cuota_retencion),0)
+                                  FROM factura_linea WHERE factura_id = ?1),
+             modificado_en    = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id = ?1",
+        params![factura_id],
+    )?;
+    Ok(())
+}
+
+fn recalcular_estado_pago(conn: &Connection, pago_id: i64) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE pago SET estado = CASE
+             WHEN estado = 'anulado' THEN estado
+             WHEN (SELECT COALESCE(SUM(importe),0) FROM pago_asignacion WHERE pago_id=?1 AND anulada=0) <= 0 THEN 'sin_asignar'
+             WHEN (SELECT COALESCE(SUM(importe),0) FROM pago_asignacion WHERE pago_id=?1 AND anulada=0) < importe THEN 'parcial'
+             ELSE 'asignado'
+         END,
+         modificado_en = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id = ?1",
+        params![pago_id],
+    )?;
+    Ok(())
+}
 
 // ── Facturación ──────────────────────────────────────────────
 
@@ -18,6 +85,7 @@ pub struct FacturaListItem {
     pub fecha_vencimiento: Option<String>,
     pub total:           i64,
     pub pendiente:       i64,
+    pub arrendatario_id:     Option<i64>,
     pub arrendatario_nombre: Option<String>,
     pub inmueble_direccion:  Option<String>,
 }
@@ -38,6 +106,7 @@ pub fn listar_facturas(titular_id: Option<i64>, state: State<DbState>) -> Result
                  SELECT SUM(ca.importe) FROM cobro_asignacion ca
                  WHERE ca.factura_id = f.id AND ca.anulada = 0
                ), 0) AS pendiente,
+               a.id,
                a.nombre,
                i.direccion
         FROM factura f
@@ -58,10 +127,628 @@ pub fn listar_facturas(titular_id: Option<i64>, state: State<DbState>) -> Result
         fecha_vencimiento:   row.get(5)?,
         total:               row.get(6)?,
         pendiente:           row.get(7)?,
-        arrendatario_nombre: row.get(8)?,
-        inmueble_direccion:  row.get(9)?,
+        arrendatario_id:     row.get(8)?,
+        arrendatario_nombre: row.get(9)?,
+        inmueble_direccion:  row.get(10)?,
     }))?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+// ── Facturación: generar factura desde un contrato ────────────
+
+#[derive(Debug, Serialize)]
+pub struct FacturaBorrador {
+    pub id:             i64,
+    pub codigo:         String,
+    pub estado:         String,
+    pub periodo_desde:  Option<String>,
+    pub periodo_hasta:  Option<String>,
+    pub total:          i64,
+}
+
+#[tauri::command]
+pub fn crear_borrador_factura(
+    contrato_id: i64,
+    periodo_desde: String,
+    periodo_hasta: String,
+    state: State<DbState>,
+) -> Result<FacturaBorrador, AppError> {
+    let conn = state.0.lock().unwrap();
+
+    let (inmueble_id, plazo_pago_dias, iva_defecto, retencion_defecto): (i64, i64, i64, i64) = conn.query_row(
+        "SELECT ci.inmueble_id, c.plazo_pago_dias, c.iva_defecto, c.retencion_defecto
+         FROM contrato c
+         JOIN contrato_inmueble ci ON ci.contrato_id = c.id AND ci.es_principal = 1
+         WHERE c.id = ?1",
+        params![contrato_id],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+    ).map_err(|_| AppError {
+        codigo:  "SIN_INMUEBLE".into(),
+        mensaje: "El contrato no tiene un inmueble principal asignado.".into(),
+    })?;
+
+    let titular_id: i64 = conn.query_row(
+        "SELECT titular_id FROM titularidad WHERE inmueble_id = ?1 AND fecha_fin IS NULL",
+        params![inmueble_id],
+        |row| row.get(0),
+    ).map_err(|_| AppError {
+        codigo:  "SIN_TITULAR".into(),
+        mensaje: "El inmueble del contrato no tiene un titular vigente.".into(),
+    })?;
+
+    let (condicion_id, importe): (i64, i64) = conn.query_row(
+        "SELECT id, importe FROM contrato_condicion
+         WHERE contrato_id = ?1 AND concepto = 'renta' AND fecha_efecto <= ?2
+         ORDER BY fecha_efecto DESC LIMIT 1",
+        params![contrato_id, periodo_desde],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    ).map_err(|_| AppError {
+        codigo:  "SIN_RENTA".into(),
+        mensaje: "El contrato no tiene una renta configurada para ese período.".into(),
+    })?;
+
+    let ya_existe: bool = conn.query_row(
+        "SELECT COUNT(*) > 0 FROM factura
+         WHERE contrato_id = ?1 AND periodo_desde = ?2 AND periodo_hasta = ?3 AND estado != 'anulada'",
+        params![contrato_id, periodo_desde, periodo_hasta],
+        |row| row.get(0),
+    )?;
+    if ya_existe {
+        return Err(AppError {
+            codigo:  "YA_FACTURADO".into(),
+            mensaje: "Ya existe una factura para ese período en este contrato.".into(),
+        });
+    }
+
+    let base      = importe;
+    let cuota_iva = base * iva_defecto / 10_000;
+    let cuota_ret = base * retencion_defecto / 10_000;
+    let total     = base + cuota_iva - cuota_ret;
+
+    let codigo = crate::db::siguiente_codigo(&conn, "FAC", "factura")?;
+
+    conn.execute(
+        "INSERT INTO factura (codigo, titular_id, contrato_id, inmueble_id,
+             periodo_desde, periodo_hasta, fecha_vencimiento, estado,
+             base_total, cuota_iva_total, retencion_total, total)
+         VALUES (?1,?2,?3,?4,?5,?6, date(?6, '+' || ?7 || ' days'), 'borrador', ?8,?9,?10,?11)",
+        params![
+            codigo, titular_id, contrato_id, inmueble_id,
+            periodo_desde, periodo_hasta, plazo_pago_dias,
+            base, cuota_iva, cuota_ret, total,
+        ],
+    )?;
+    let factura_id = conn.last_insert_rowid();
+
+    conn.execute(
+        "INSERT INTO factura_linea (factura_id, orden, concepto, descripcion,
+             periodo_desde, periodo_hasta, cantidad, precio_unitario, base,
+             tipo_iva, cuota_iva, tipo_retencion, cuota_retencion, condicion_id)
+         VALUES (?1,1,'renta','Renta mensual',?2,?3,100,?4,?4,?5,?6,?7,?8,?9)",
+        params![
+            factura_id, periodo_desde, periodo_hasta, base,
+            iva_defecto, cuota_iva, retencion_defecto, cuota_ret, condicion_id,
+        ],
+    )?;
+
+    let mut stmt = conn.prepare(
+        "SELECT arrendatario_id, porcentaje FROM contrato_participante
+         WHERE contrato_id = ?1 AND fecha_hasta IS NULL AND recibe_factura = 1",
+    )?;
+    let destinatarios: Vec<(i64, i64)> = stmt
+        .query_map(params![contrato_id], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    drop(stmt);
+    for (arrendatario_id, porcentaje) in destinatarios {
+        let nombre: String = conn.query_row(
+            "SELECT nombre FROM arrendatario WHERE id = ?1", params![arrendatario_id], |row| row.get(0),
+        )?;
+        conn.execute(
+            "INSERT INTO factura_destinatario (factura_id, arrendatario_id, porcentaje, snapshot_datos)
+             VALUES (?1,?2,?3,?4)",
+            params![factura_id, arrendatario_id, porcentaje, format!("{{\"nombre\":{:?}}}", nombre)],
+        )?;
+    }
+
+    Ok(FacturaBorrador {
+        id:            factura_id,
+        codigo,
+        estado:        "borrador".into(),
+        periodo_desde: Some(periodo_desde),
+        periodo_hasta: Some(periodo_hasta),
+        total,
+    })
+}
+
+/// Emite una factura en borrador: le asigna serie, número correlativo (sin
+/// huecos, por titular y ejercicio) y numero_completo, tal como describe el
+/// modelo de datos (tabla serie_factura · numeración solo al emitir).
+#[tauri::command]
+pub fn emitir_factura(id: i64, fecha_emision: Option<String>, app: tauri::AppHandle, state: State<DbState>) -> Result<(), AppError> {
+    let conn = state.0.lock().unwrap();
+
+    let (estado, titular_id, es_rectificativa, factura_rectificada_id): (String, i64, bool, Option<i64>) = conn.query_row(
+        "SELECT estado, titular_id, es_rectificativa, factura_rectificada_id FROM factura WHERE id = ?1",
+        params![id],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+    )?;
+    if estado != "borrador" {
+        return Err(AppError {
+            codigo:  "ESTADO_INVALIDO".into(),
+            mensaje: "Solo se pueden emitir facturas en borrador.".into(),
+        });
+    }
+
+    let tiene_lineas: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM factura_linea WHERE factura_id = ?1)", params![id], |r| r.get(0),
+    )?;
+    if !tiene_lineas {
+        return Err(AppError { codigo: "SIN_LINEAS".into(), mensaje: "La factura no tiene ninguna línea.".into() });
+    }
+
+    // Los totales reflejan siempre las líneas vigentes en el momento de emitir.
+    recalcular_totales_factura(&conn, id)?;
+
+    let fecha = match fecha_emision {
+        Some(f) if !f.is_empty() => f,
+        _ => conn.query_row("SELECT date('now')", [], |r| r.get(0))?,
+    };
+
+    let ejercicio: i64 = conn.query_row(
+        "SELECT CAST(strftime('%Y', ?1) AS INTEGER)", params![fecha], |row| row.get(0),
+    )?;
+
+    // Categoría fiscal del inmueble de la factura: vivienda (exenta de IVA) y
+    // local/negocio (sujeto a IVA) llevan series separadas, igual que exige
+    // declarar correctamente cada tipo de arrendamiento ante Hacienda.
+    let uso_fiscal: String = conn.query_row(
+        "SELECT COALESCE((SELECT i.uso_fiscal FROM factura f JOIN inmueble i ON i.id = f.inmueble_id WHERE f.id = ?1), 'vivienda')",
+        params![id], |row| row.get(0),
+    )?;
+    let es_local = uso_fiscal == "no_vivienda";
+
+    // Serie del titular para el ejercicio de la fecha de emisión elegida — ordinaria o
+    // rectificativa, y vivienda o local; se crea si es la primera de ese tipo en el año.
+    let tipo_serie = if es_rectificativa { "rectificativa" } else { "ordinaria" };
+    let (codigo_serie, prefijo_nueva) = match (es_rectificativa, es_local) {
+        (false, false) => (format!("ORD-VIV-{}", ejercicio),  format!("{}-", ejercicio)),
+        (false, true)  => (format!("ORD-LOC-{}", ejercicio),  format!("L{}-", ejercicio)),
+        (true,  false) => (format!("REC-VIV-{}", ejercicio),  format!("R{}-", ejercicio)),
+        (true,  true)  => (format!("REC-LOC-{}", ejercicio),  format!("RL{}-", ejercicio)),
+    };
+    let serie_id: i64 = match conn.query_row(
+        "SELECT id FROM serie_factura WHERE titular_id = ?1 AND codigo = ?2 AND ejercicio = ?3",
+        params![titular_id, codigo_serie, ejercicio],
+        |row| row.get(0),
+    ) {
+        Ok(sid) => sid,
+        Err(rusqlite::Error::QueryReturnedNoRows) => {
+            conn.execute(
+                "INSERT INTO serie_factura (titular_id, codigo, prefijo, tipo, ejercicio, ultimo_numero, activa)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 0, 1)",
+                params![titular_id, codigo_serie, prefijo_nueva, tipo_serie, ejercicio],
+            )?;
+            conn.last_insert_rowid()
+        }
+        Err(e) => return Err(e.into()),
+    };
+
+    conn.execute("UPDATE serie_factura SET ultimo_numero = ultimo_numero + 1 WHERE id = ?1", params![serie_id])?;
+    let (prefijo, nuevo_numero): (String, i64) = conn.query_row(
+        "SELECT prefijo, ultimo_numero FROM serie_factura WHERE id = ?1",
+        params![serie_id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    let numero_completo = format!("{}{:04}", prefijo, nuevo_numero);
+
+    conn.execute(
+        "UPDATE factura SET estado = 'emitida',
+             fecha_emision = ?2,
+             serie_id = ?3,
+             numero = ?4,
+             numero_completo = ?5,
+             modificado_en = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id = ?1",
+        params![id, fecha, serie_id, nuevo_numero, numero_completo],
+    )?;
+
+    // Al emitir la rectificativa, la factura original queda marcada como rectificada.
+    if let Some(original_id) = factura_rectificada_id {
+        conn.execute(
+            "UPDATE factura SET estado = 'rectificada', modificado_en = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?1",
+            params![original_id],
+        )?;
+    }
+
+    // Generar el PDF y guardar su ruta; si falla, la emisión ya hecha no se revierte
+    // (el PDF es una representación, los datos ya están guardados — ver modelo de datos).
+    if let Ok(data_dir) = app.path().app_data_dir() {
+        let carpeta_base = data_dir.join("facturas");
+        if let Ok(ruta) = crate::pdf::generar_pdf_factura(&conn, id, &carpeta_base) {
+            let _ = conn.execute(
+                "UPDATE factura SET pdf_ruta = ?2 WHERE id = ?1",
+                params![id, ruta.to_string_lossy().to_string()],
+            );
+        }
+    }
+
+    Ok(())
+}
+
+#[tauri::command]
+pub fn abrir_pdf_factura(id: i64, app: tauri::AppHandle, state: State<DbState>) -> Result<(), AppError> {
+    let conn = state.0.lock().unwrap();
+    let ruta: Option<String> = conn.query_row("SELECT pdf_ruta FROM factura WHERE id = ?1", params![id], |r| r.get(0))?;
+    let ruta = ruta.ok_or_else(|| AppError {
+        codigo:  "SIN_PDF".into(),
+        mensaje: "Esta factura todavía no tiene un PDF generado.".into(),
+    })?;
+    app.shell().open(ruta, None).map_err(|e| AppError { codigo: "ERROR_ABRIR".into(), mensaje: e.to_string() })?;
+    Ok(())
+}
+
+#[derive(Debug, Serialize)]
+pub struct FacturaDetalle {
+    pub id:                      i64,
+    pub codigo:                  String,
+    pub numero_completo:         Option<String>,
+    pub estado:                  String,
+    pub contrato_id:             Option<i64>,
+    pub fecha_emision:           Option<String>,
+    pub periodo_desde:           Option<String>,
+    pub periodo_hasta:           Option<String>,
+    pub fecha_vencimiento:       Option<String>,
+    pub base_total:              i64,
+    pub cuota_iva_total:         i64,
+    pub retencion_total:         i64,
+    pub total:                   i64,
+    pub pendiente:               i64,
+    pub notas:                   Option<String>,
+    pub arrendatario_nombre:     Option<String>,
+    pub inmueble_direccion:      Option<String>,
+    pub es_rectificativa:        bool,
+    pub factura_rectificada_id:  Option<i64>,
+    pub factura_rectificada_codigo: Option<String>,
+    pub motivo_rectificacion:    Option<String>,
+    /// id de la rectificativa de esta factura, si existe.
+    pub factura_rectificativa_id: Option<i64>,
+    pub pdf_ruta:                Option<String>,
+}
+
+#[tauri::command]
+pub fn obtener_factura(id: i64, state: State<DbState>) -> Result<FacturaDetalle, AppError> {
+    let conn = state.0.lock().unwrap();
+    conn.query_row(
+        "SELECT f.id, f.codigo, f.numero_completo, f.estado, f.contrato_id,
+                f.fecha_emision, f.periodo_desde, f.periodo_hasta, f.fecha_vencimiento,
+                f.base_total, f.cuota_iva_total, f.retencion_total, f.total,
+                f.total - COALESCE((SELECT SUM(ca.importe) FROM cobro_asignacion ca
+                                     WHERE ca.factura_id = f.id AND ca.anulada = 0), 0),
+                f.notas, a.nombre, i.direccion,
+                f.es_rectificativa, f.factura_rectificada_id,
+                (SELECT codigo FROM factura WHERE id = f.factura_rectificada_id),
+                f.motivo_rectificacion,
+                (SELECT id FROM factura WHERE factura_rectificada_id = f.id),
+                f.pdf_ruta
+         FROM factura f
+         LEFT JOIN factura_destinatario fd ON fd.factura_id = f.id
+         LEFT JOIN arrendatario a ON a.id = fd.arrendatario_id
+         LEFT JOIN inmueble i ON i.id = f.inmueble_id
+         WHERE f.id = ?1",
+        params![id],
+        |row| Ok(FacturaDetalle {
+            id:                        row.get(0)?,
+            codigo:                    row.get(1)?,
+            numero_completo:           row.get(2)?,
+            estado:                    row.get(3)?,
+            contrato_id:               row.get(4)?,
+            fecha_emision:             row.get(5)?,
+            periodo_desde:             row.get(6)?,
+            periodo_hasta:             row.get(7)?,
+            fecha_vencimiento:         row.get(8)?,
+            base_total:                row.get(9)?,
+            cuota_iva_total:           row.get(10)?,
+            retencion_total:           row.get(11)?,
+            total:                     row.get(12)?,
+            pendiente:                 row.get(13)?,
+            notas:                     row.get(14)?,
+            arrendatario_nombre:       row.get(15)?,
+            inmueble_direccion:        row.get(16)?,
+            es_rectificativa:          row.get(17)?,
+            factura_rectificada_id:    row.get(18)?,
+            factura_rectificada_codigo:row.get(19)?,
+            motivo_rectificacion:      row.get(20)?,
+            factura_rectificativa_id:  row.get(21)?,
+            pdf_ruta:                  row.get(22)?,
+        }),
+    ).map_err(AppError::from)
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RectificarFacturaInput {
+    pub motivo: String,
+}
+
+/// Crea una factura rectificativa en borrador: copia destinatarios y, en
+/// negativo, las líneas de la original (para anularla), lista para que el
+/// usuario corrija el importe antes de emitirla con su propia numeración
+/// ("R2026-0001", serie separada de la ordinaria).
+#[tauri::command]
+pub fn crear_rectificativa(id: i64, data: RectificarFacturaInput, state: State<DbState>) -> Result<FacturaBorrador, AppError> {
+    let conn = state.0.lock().unwrap();
+
+    let (estado, titular_id, contrato_id, inmueble_id, periodo_desde, periodo_hasta, fecha_vencimiento):
+        (String, i64, Option<i64>, Option<i64>, Option<String>, Option<String>, Option<String>) = conn.query_row(
+        "SELECT estado, titular_id, contrato_id, inmueble_id, periodo_desde, periodo_hasta, fecha_vencimiento FROM factura WHERE id = ?1",
+        params![id],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?)),
+    )?;
+    if !matches!(estado.as_str(), "emitida" | "cobro_parcial" | "cobrada") {
+        return Err(AppError {
+            codigo:  "ESTADO_INVALIDO".into(),
+            mensaje: "Solo se pueden rectificar facturas emitidas, parcialmente cobradas o cobradas.".into(),
+        });
+    }
+    let ya_existe: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM factura WHERE factura_rectificada_id = ?1)", params![id], |r| r.get(0),
+    )?;
+    if ya_existe {
+        return Err(AppError { codigo: "YA_RECTIFICADA".into(), mensaje: "Ya existe una rectificativa para esta factura.".into() });
+    }
+
+    let codigo = crate::db::siguiente_codigo(&conn, "FAC", "factura")?;
+    conn.execute(
+        "INSERT INTO factura (codigo, titular_id, contrato_id, inmueble_id, periodo_desde, periodo_hasta,
+             fecha_vencimiento, estado, es_rectificativa, factura_rectificada_id, motivo_rectificacion)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,'borrador',1,?8,?9)",
+        params![codigo, titular_id, contrato_id, inmueble_id, periodo_desde, periodo_hasta, fecha_vencimiento, id, data.motivo],
+    )?;
+    let nueva_id = conn.last_insert_rowid();
+
+    conn.execute(
+        "INSERT INTO factura_destinatario (factura_id, arrendatario_id, porcentaje, snapshot_datos)
+         SELECT ?2, arrendatario_id, porcentaje, snapshot_datos FROM factura_destinatario WHERE factura_id = ?1",
+        params![id, nueva_id],
+    )?;
+
+    let mut stmt = conn.prepare(
+        "SELECT orden, concepto, descripcion, periodo_desde, periodo_hasta, cantidad, precio_unitario,
+                base, tipo_iva, cuota_iva, calificacion_iva, tipo_retencion, cuota_retencion
+         FROM factura_linea WHERE factura_id = ?1 ORDER BY orden",
+    )?;
+    let lineas: Vec<(i64, String, Option<String>, Option<String>, Option<String>, i64, i64, i64, i64, i64, String, i64, i64)> =
+        stmt.query_map(params![id], |row| Ok((
+            row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?,
+            row.get(5)?, row.get(6)?, row.get(7)?, row.get(8)?, row.get(9)?,
+            row.get(10)?, row.get(11)?, row.get(12)?,
+        )))?.collect::<rusqlite::Result<Vec<_>>>()?;
+
+    for (orden, concepto, descripcion, pdesde, phasta, cantidad, precio_unitario, base, tipo_iva, cuota_iva, calif, tipo_ret, cuota_ret) in lineas {
+        let descripcion_neg = format!("Anulación: {}", descripcion.unwrap_or_else(|| concepto.clone()));
+        conn.execute(
+            "INSERT INTO factura_linea (factura_id, orden, concepto, descripcion, periodo_desde, periodo_hasta,
+                 cantidad, precio_unitario, base, tipo_iva, cuota_iva, calificacion_iva, tipo_retencion, cuota_retencion)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
+            params![
+                nueva_id, orden, concepto, descripcion_neg, pdesde, phasta,
+                cantidad, -precio_unitario, -base, tipo_iva, -cuota_iva, calif, tipo_ret, -cuota_ret,
+            ],
+        )?;
+    }
+
+    recalcular_totales_factura(&conn, nueva_id)?;
+    let total: i64 = conn.query_row("SELECT total FROM factura WHERE id = ?1", params![nueva_id], |r| r.get(0))?;
+
+    Ok(FacturaBorrador {
+        id: nueva_id, codigo, estado: "borrador".into(),
+        periodo_desde, periodo_hasta, total,
+    })
+}
+
+#[derive(Debug, Serialize)]
+pub struct FacturaLineaItem {
+    pub id:               i64,
+    pub orden:             i64,
+    pub concepto:          String,
+    pub descripcion:       Option<String>,
+    pub cantidad:          i64,
+    pub precio_unitario:   i64,
+    pub base:              i64,
+    pub tipo_iva:          i64,
+    pub cuota_iva:         i64,
+    pub calificacion_iva:  String,
+    pub tipo_retencion:    i64,
+    pub cuota_retencion:   i64,
+}
+
+#[tauri::command]
+pub fn listar_lineas_factura(factura_id: i64, state: State<DbState>) -> Result<Vec<FacturaLineaItem>, AppError> {
+    let conn = state.0.lock().unwrap();
+    let mut stmt = conn.prepare(
+        "SELECT id, orden, concepto, descripcion, cantidad, precio_unitario, base,
+                tipo_iva, cuota_iva, calificacion_iva, tipo_retencion, cuota_retencion
+         FROM factura_linea WHERE factura_id = ?1 ORDER BY orden",
+    )?;
+    let rows = stmt.query_map(params![factura_id], |row| Ok(FacturaLineaItem {
+        id:              row.get(0)?,
+        orden:           row.get(1)?,
+        concepto:        row.get(2)?,
+        descripcion:     row.get(3)?,
+        cantidad:        row.get(4)?,
+        precio_unitario: row.get(5)?,
+        base:            row.get(6)?,
+        tipo_iva:        row.get(7)?,
+        cuota_iva:       row.get(8)?,
+        calificacion_iva:row.get(9)?,
+        tipo_retencion:  row.get(10)?,
+        cuota_retencion: row.get(11)?,
+    }))?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+#[derive(Debug, Deserialize)]
+pub struct FacturaLineaInput {
+    pub factura_id:        i64,
+    pub concepto:          String,
+    pub descripcion:       Option<String>,
+    pub cantidad:          i64,   // centésimas (100 = 1 unidad)
+    pub precio_unitario:   i64,   // céntimos
+    pub tipo_iva:          i64,   // centésimas de %
+    pub calificacion_iva:  String,
+    pub tipo_retencion:    i64,   // centésimas de %
+}
+
+fn solo_borrador(conn: &Connection, factura_id: i64) -> Result<(), AppError> {
+    let estado: String = conn.query_row("SELECT estado FROM factura WHERE id = ?1", params![factura_id], |r| r.get(0))?;
+    if estado != "borrador" {
+        return Err(AppError {
+            codigo:  "ESTADO_INVALIDO".into(),
+            mensaje: "Solo se puede editar una factura mientras está en borrador.".into(),
+        });
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn agregar_linea_factura(data: FacturaLineaInput, state: State<DbState>) -> Result<(), AppError> {
+    let conn = state.0.lock().unwrap();
+    solo_borrador(&conn, data.factura_id)?;
+
+    let base      = data.precio_unitario * data.cantidad / 100;
+    let cuota_iva = base * data.tipo_iva / 10_000;
+    let cuota_ret = base * data.tipo_retencion / 10_000;
+    let orden: i64 = conn.query_row(
+        "SELECT COALESCE(MAX(orden),0) + 1 FROM factura_linea WHERE factura_id = ?1", params![data.factura_id], |r| r.get(0),
+    )?;
+
+    conn.execute(
+        "INSERT INTO factura_linea (factura_id, orden, concepto, descripcion, cantidad, precio_unitario,
+             base, tipo_iva, cuota_iva, calificacion_iva, tipo_retencion, cuota_retencion)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+        params![
+            data.factura_id, orden, data.concepto, data.descripcion, data.cantidad, data.precio_unitario,
+            base, data.tipo_iva, cuota_iva, data.calificacion_iva, data.tipo_retencion, cuota_ret,
+        ],
+    )?;
+    recalcular_totales_factura(&conn, data.factura_id)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn eliminar_linea_factura(id: i64, state: State<DbState>) -> Result<(), AppError> {
+    let conn = state.0.lock().unwrap();
+    let factura_id: i64 = conn.query_row("SELECT factura_id FROM factura_linea WHERE id = ?1", params![id], |r| r.get(0))?;
+    solo_borrador(&conn, factura_id)?;
+    conn.execute("DELETE FROM factura_linea WHERE id = ?1", params![id])?;
+    recalcular_totales_factura(&conn, factura_id)?;
+    Ok(())
+}
+
+#[derive(Debug, Deserialize)]
+pub struct FacturaCabeceraUpdate {
+    pub fecha_vencimiento: Option<String>,
+    pub notas:             Option<String>,
+}
+
+#[tauri::command]
+pub fn actualizar_cabecera_factura(id: i64, data: FacturaCabeceraUpdate, state: State<DbState>) -> Result<(), AppError> {
+    let conn = state.0.lock().unwrap();
+    solo_borrador(&conn, id)?;
+    conn.execute(
+        "UPDATE factura SET fecha_vencimiento = ?2, notas = ?3,
+             modificado_en = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id = ?1",
+        params![id, data.fecha_vencimiento, data.notas],
+    )?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn descartar_factura_borrador(id: i64, state: State<DbState>) -> Result<(), AppError> {
+    let conn = state.0.lock().unwrap();
+    solo_borrador(&conn, id)?;
+    conn.execute("DELETE FROM factura_destinatario WHERE factura_id = ?1", params![id])?;
+    conn.execute("DELETE FROM factura_linea WHERE factura_id = ?1", params![id])?;
+    conn.execute("DELETE FROM factura WHERE id = ?1", params![id])?;
+    Ok(())
+}
+
+/// Elimina por completo una factura ya emitida ("por equívoco"). Solo se
+/// permite si es la ÚLTIMA emitida de su serie, para no dejar huecos en la
+/// numeración (sin huecos ni reutilización, salvo que se libere el hueco
+/// borrando exactamente la última y retrocediendo el contador de la serie).
+#[tauri::command]
+pub fn eliminar_factura(id: i64, state: State<DbState>) -> Result<(), AppError> {
+    let mut conn = state.0.lock().unwrap();
+
+    let (estado, serie_id, numero, es_rectificativa, factura_rectificada_id): (String, Option<i64>, Option<i64>, bool, Option<i64>) = conn.query_row(
+        "SELECT estado, serie_id, numero, es_rectificativa, factura_rectificada_id FROM factura WHERE id = ?1",
+        params![id],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+    )?;
+
+    if !matches!(estado.as_str(), "emitida" | "cobro_parcial" | "cobrada") {
+        let mensaje = match estado.as_str() {
+            "borrador"    => "Los borradores se descartan (no se eliminan como facturas emitidas).".to_string(),
+            "rectificada" => "Esta factura ya tiene una rectificativa. Elimina primero la rectificativa.".to_string(),
+            _             => "Esta factura no se puede eliminar en su estado actual.".to_string(),
+        };
+        return Err(AppError { codigo: "ESTADO_INVALIDO".into(), mensaje });
+    }
+
+    let tiene_rectificativa: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM factura WHERE factura_rectificada_id = ?1)", params![id], |r| r.get(0),
+    )?;
+    if tiene_rectificativa {
+        return Err(AppError {
+            codigo:  "TIENE_RECTIFICATIVA".into(),
+            mensaje: "Esta factura tiene una rectificativa. Elimina primero la rectificativa.".into(),
+        });
+    }
+
+    if let (Some(sid), Some(num)) = (serie_id, numero) {
+        let ultimo: i64 = conn.query_row("SELECT ultimo_numero FROM serie_factura WHERE id = ?1", params![sid], |r| r.get(0))?;
+        if num != ultimo {
+            return Err(AppError {
+                codigo:  "NO_ES_LA_ULTIMA".into(),
+                mensaje: format!("Solo se puede eliminar la última factura emitida de su serie (nº {}), para no dejar huecos en la numeración.", ultimo),
+            });
+        }
+    }
+
+    let cobro_ids: Vec<i64> = {
+        let mut stmt = conn.prepare("SELECT DISTINCT cobro_id FROM cobro_asignacion WHERE factura_id = ?1")?;
+        let rows = stmt.query_map(params![id], |r| r.get(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        rows
+    };
+
+    let tx = conn.transaction()?;
+    tx.execute("DELETE FROM cobro_asignacion WHERE factura_id = ?1", params![id])?;
+    tx.execute("DELETE FROM factura_destinatario WHERE factura_id = ?1", params![id])?;
+    tx.execute("DELETE FROM factura_linea WHERE factura_id = ?1", params![id])?;
+    tx.execute("DELETE FROM factura WHERE id = ?1", params![id])?;
+    if let Some(sid) = serie_id {
+        tx.execute("UPDATE serie_factura SET ultimo_numero = ultimo_numero - 1 WHERE id = ?1", params![sid])?;
+    }
+    for cobro_id in cobro_ids {
+        recalcular_estado_cobro(&tx, cobro_id)?;
+    }
+    if es_rectificativa {
+        if let Some(original_id) = factura_rectificada_id {
+            tx.execute(
+                "UPDATE factura SET estado = CASE
+                     WHEN (SELECT COALESCE(SUM(importe),0) FROM cobro_asignacion WHERE factura_id = ?1 AND anulada = 0) <= 0 THEN 'emitida'
+                     WHEN (SELECT COALESCE(SUM(importe),0) FROM cobro_asignacion WHERE factura_id = ?1 AND anulada = 0) < total THEN 'cobro_parcial'
+                     ELSE 'cobrada'
+                 END,
+                 modificado_en = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                 WHERE id = ?1",
+                params![original_id],
+            )?;
+        }
+    }
+    tx.commit()?;
+    Ok(())
 }
 
 // ── Cobros ───────────────────────────────────────────────────
@@ -154,19 +841,168 @@ pub fn registrar_cobro(data: CobroInput, state: State<DbState>) -> Result<CobroL
     })
 }
 
+#[tauri::command]
+pub fn obtener_cobro(id: i64, state: State<DbState>) -> Result<CobroListItem, AppError> {
+    let conn = state.0.lock().unwrap();
+    conn.query_row(
+        "SELECT c.id, c.codigo, c.fecha, c.importe, c.medio, c.referencia, c.estado,
+                COALESCE((SELECT SUM(ca.importe) FROM cobro_asignacion ca WHERE ca.cobro_id=c.id AND ca.anulada=0),0),
+                c.importe - COALESCE((SELECT SUM(ca.importe) FROM cobro_asignacion ca WHERE ca.cobro_id=c.id AND ca.anulada=0),0),
+                a.nombre
+         FROM cobro c LEFT JOIN arrendatario a ON a.id = c.arrendatario_id
+         WHERE c.id = ?1",
+        params![id],
+        |row| Ok(CobroListItem {
+            id: row.get(0)?, codigo: row.get(1)?, fecha: row.get(2)?, importe: row.get(3)?,
+            medio: row.get(4)?, referencia: row.get(5)?, estado: row.get(6)?,
+            asignado: row.get(7)?, pendiente: row.get(8)?, arrendatario_nombre: row.get(9)?,
+        }),
+    ).map_err(AppError::from)
+}
+
+#[tauri::command]
+pub fn anular_cobro(id: i64, motivo: Option<String>, state: State<DbState>) -> Result<(), AppError> {
+    let conn = state.0.lock().unwrap();
+    let activas: bool = conn.query_row(
+        "SELECT COUNT(*) > 0 FROM cobro_asignacion WHERE cobro_id = ?1 AND anulada = 0",
+        params![id], |row| row.get(0),
+    )?;
+    if activas {
+        return Err(AppError {
+            codigo:  "EN_USO".into(),
+            mensaje: "Este cobro tiene asignaciones activas. Anúlalas primero.".into(),
+        });
+    }
+    conn.execute(
+        "UPDATE cobro SET estado = 'anulado', motivo_anulacion = ?2,
+             modificado_en = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id = ?1",
+        params![id, motivo],
+    )?;
+    Ok(())
+}
+
+#[derive(Debug, Serialize)]
+pub struct CobroAsignacionItem {
+    pub id:             i64,
+    pub factura_id:     i64,
+    pub importe:        i64,
+    pub fecha:          String,
+    pub anulada:        bool,
+    pub motivo:         Option<String>,
+    pub factura_numero: Option<String>,
+}
+
+#[tauri::command]
+pub fn listar_asignaciones_cobro(cobro_id: i64, state: State<DbState>) -> Result<Vec<CobroAsignacionItem>, AppError> {
+    let conn = state.0.lock().unwrap();
+    let mut stmt = conn.prepare(
+        "SELECT ca.id, ca.factura_id, ca.importe, ca.fecha, ca.anulada, ca.motivo,
+                COALESCE(f.numero_completo, f.codigo)
+         FROM cobro_asignacion ca
+         JOIN factura f ON f.id = ca.factura_id
+         WHERE ca.cobro_id = ?1
+         ORDER BY ca.id DESC",
+    )?;
+    let rows = stmt.query_map(params![cobro_id], |row| Ok(CobroAsignacionItem {
+        id: row.get(0)?, factura_id: row.get(1)?, importe: row.get(2)?, fecha: row.get(3)?,
+        anulada: row.get(4)?, motivo: row.get(5)?, factura_numero: row.get(6)?,
+    }))?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AsignarCobroInput {
+    pub cobro_id:   i64,
+    pub factura_id: i64,
+    pub importe:    i64,    // céntimos
+    pub fecha:      String,
+}
+
+#[tauri::command]
+pub fn asignar_cobro(data: AsignarCobroInput, state: State<DbState>) -> Result<(), AppError> {
+    if data.importe <= 0 {
+        return Err(AppError { codigo: "IMPORTE_INVALIDO".into(), mensaje: "El importe a asignar debe ser mayor que 0.".into() });
+    }
+    let conn = state.0.lock().unwrap();
+
+    let (cobro_importe, cobro_estado): (i64, String) = conn.query_row(
+        "SELECT importe, estado FROM cobro WHERE id = ?1", params![data.cobro_id], |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    if cobro_estado == "anulado" {
+        return Err(AppError { codigo: "COBRO_ANULADO".into(), mensaje: "Este cobro está anulado.".into() });
+    }
+    let asignado_cobro: i64 = conn.query_row(
+        "SELECT COALESCE(SUM(importe),0) FROM cobro_asignacion WHERE cobro_id=?1 AND anulada=0",
+        params![data.cobro_id], |row| row.get(0),
+    )?;
+    let disponible_cobro = cobro_importe - asignado_cobro;
+    if data.importe > disponible_cobro {
+        return Err(AppError {
+            codigo:  "EXCEDE_COBRO".into(),
+            mensaje: format!("El importe supera lo disponible del cobro ({:.2} €).", disponible_cobro as f64 / 100.0),
+        });
+    }
+
+    let (factura_total, factura_estado): (i64, String) = conn.query_row(
+        "SELECT total, estado FROM factura WHERE id = ?1", params![data.factura_id], |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    if !matches!(factura_estado.as_str(), "emitida" | "cobro_parcial") {
+        return Err(AppError {
+            codigo:  "FACTURA_NO_COBRABLE".into(),
+            mensaje: "Solo se pueden asignar cobros a facturas emitidas o parcialmente cobradas.".into(),
+        });
+    }
+    let asignado_factura: i64 = conn.query_row(
+        "SELECT COALESCE(SUM(importe),0) FROM cobro_asignacion WHERE factura_id=?1 AND anulada=0",
+        params![data.factura_id], |row| row.get(0),
+    )?;
+    let pendiente_factura = factura_total - asignado_factura;
+    if data.importe > pendiente_factura {
+        return Err(AppError {
+            codigo:  "EXCEDE_FACTURA".into(),
+            mensaje: format!("El importe supera el saldo pendiente de la factura ({:.2} €).", pendiente_factura as f64 / 100.0),
+        });
+    }
+
+    conn.execute(
+        "INSERT INTO cobro_asignacion (cobro_id, factura_id, importe, fecha) VALUES (?1,?2,?3,?4)",
+        params![data.cobro_id, data.factura_id, data.importe, data.fecha],
+    )?;
+    recalcular_estado_cobro(&conn, data.cobro_id)?;
+    recalcular_estado_factura(&conn, data.factura_id)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn anular_asignacion_cobro(id: i64, motivo: Option<String>, state: State<DbState>) -> Result<(), AppError> {
+    let conn = state.0.lock().unwrap();
+    let (cobro_id, factura_id): (i64, i64) = conn.query_row(
+        "SELECT cobro_id, factura_id FROM cobro_asignacion WHERE id = ?1", params![id], |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    conn.execute("UPDATE cobro_asignacion SET anulada = 1, motivo = ?2 WHERE id = ?1", params![id, motivo])?;
+    recalcular_estado_cobro(&conn, cobro_id)?;
+    recalcular_estado_factura(&conn, factura_id)?;
+    Ok(())
+}
+
 // ── Gastos ───────────────────────────────────────────────────
 
 #[derive(Debug, Serialize)]
 pub struct GastoListItem {
-    pub id:              i64,
-    pub codigo:          String,
-    pub fecha_documento: Option<String>,
+    pub id:               i64,
+    pub codigo:           String,
+    pub tipo_documento:   String,
+    pub numero_documento: Option<String>,
+    pub fecha_documento:  Option<String>,
     pub fecha_vencimiento: Option<String>,
-    pub descripcion:     Option<String>,
-    pub total:           i64,
-    pub estado:          String,
-    pub pagado:          i64,
-    pub pendiente:       i64,
+    pub descripcion:      Option<String>,
+    pub base:             i64,
+    pub cuota_iva:        i64,
+    pub total:            i64,
+    pub estado:           String,
+    pub pagado:           i64,
+    pub pendiente:        i64,
     pub proveedor_nombre: Option<String>,
 }
 
@@ -192,8 +1028,9 @@ pub fn listar_gastos(titular_id: Option<i64>, state: State<DbState>) -> Result<V
         format!("AND g.titular_id = {}", tid)
     } else { String::new() };
     let sql = format!("
-        SELECT g.id, g.codigo, g.fecha_documento, g.fecha_vencimiento, g.descripcion,
-               g.total, g.estado,
+        SELECT g.id, g.codigo, g.tipo_documento, g.numero_documento,
+               g.fecha_documento, g.fecha_vencimiento, g.descripcion,
+               g.base, g.cuota_iva, g.total, g.estado,
                COALESCE((SELECT SUM(pa.importe) FROM pago_asignacion pa
                          WHERE pa.gasto_id = g.id AND pa.anulada = 0), 0) AS pagado,
                g.total - COALESCE((SELECT SUM(pa.importe) FROM pago_asignacion pa
@@ -209,14 +1046,18 @@ pub fn listar_gastos(titular_id: Option<i64>, state: State<DbState>) -> Result<V
     let rows = stmt.query_map([], |row| Ok(GastoListItem {
         id:               row.get(0)?,
         codigo:           row.get(1)?,
-        fecha_documento:  row.get(2)?,
-        fecha_vencimiento: row.get(3)?,
-        descripcion:      row.get(4)?,
-        total:            row.get(5)?,
-        estado:           row.get(6)?,
-        pagado:           row.get(7)?,
-        pendiente:        row.get(8)?,
-        proveedor_nombre: row.get(9)?,
+        tipo_documento:   row.get(2)?,
+        numero_documento: row.get(3)?,
+        fecha_documento:  row.get(4)?,
+        fecha_vencimiento: row.get(5)?,
+        descripcion:      row.get(6)?,
+        base:             row.get(7)?,
+        cuota_iva:        row.get(8)?,
+        total:            row.get(9)?,
+        estado:           row.get(10)?,
+        pagado:           row.get(11)?,
+        pendiente:        row.get(12)?,
+        proveedor_nombre: row.get(13)?,
     }))?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
@@ -244,13 +1085,246 @@ pub fn registrar_gasto(data: GastoInput, state: State<DbState>) -> Result<GastoL
     Ok(GastoListItem {
         id,
         codigo,
+        tipo_documento: data.tipo_documento,
+        numero_documento: data.numero_documento,
         fecha_documento: data.fecha_documento,
         fecha_vencimiento: data.fecha_vencimiento,
         descripcion: data.descripcion,
+        base: data.base,
+        cuota_iva: iva,
         total,
         estado: "registrado".into(),
         pagado: 0,
         pendiente: total,
         proveedor_nombre: None,
     })
+}
+
+// ── Pagos a proveedores ────────────────────────────────────────
+
+#[derive(Debug, Serialize)]
+pub struct PagoListItem {
+    pub id:               i64,
+    pub codigo:           String,
+    pub fecha:            String,
+    pub importe:          i64,
+    pub medio:            String,
+    pub referencia:       Option<String>,
+    pub estado:           String,
+    pub asignado:         i64,
+    pub pendiente:        i64,
+    pub proveedor_nombre: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PagoInput {
+    pub fecha:        String,
+    pub importe:      i64,    // céntimos
+    pub medio:        String,
+    pub referencia:   Option<String>,
+    pub proveedor_id: Option<i64>,
+    pub titular_id:   i64,
+    pub notas:        Option<String>,
+}
+
+#[tauri::command]
+pub fn listar_pagos(titular_id: Option<i64>, state: State<DbState>) -> Result<Vec<PagoListItem>, AppError> {
+    let conn = state.0.lock().unwrap();
+    let filter = if let Some(tid) = titular_id {
+        format!("AND p.titular_id = {}", tid)
+    } else { String::new() };
+    let sql = format!("
+        SELECT p.id, p.codigo, p.fecha, p.importe, p.medio, p.referencia, p.estado,
+               COALESCE((SELECT SUM(pa.importe) FROM pago_asignacion pa
+                         WHERE pa.pago_id = p.id AND pa.anulada = 0), 0) AS asignado,
+               p.importe - COALESCE((SELECT SUM(pa.importe) FROM pago_asignacion pa
+                                     WHERE pa.pago_id = p.id AND pa.anulada = 0), 0) AS pendiente,
+               pr.nombre
+        FROM pago p
+        LEFT JOIN proveedor pr ON pr.id = p.proveedor_id
+        WHERE p.estado != 'anulado' {}
+        ORDER BY p.fecha DESC, p.id DESC
+        LIMIT 200
+    ", filter);
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map([], |row| Ok(PagoListItem {
+        id:               row.get(0)?,
+        codigo:           row.get(1)?,
+        fecha:            row.get(2)?,
+        importe:          row.get(3)?,
+        medio:            row.get(4)?,
+        referencia:       row.get(5)?,
+        estado:           row.get(6)?,
+        asignado:         row.get(7)?,
+        pendiente:        row.get(8)?,
+        proveedor_nombre: row.get(9)?,
+    }))?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+#[tauri::command]
+pub fn registrar_pago(data: PagoInput, state: State<DbState>) -> Result<PagoListItem, AppError> {
+    let conn = state.0.lock().unwrap();
+    let codigo = crate::db::siguiente_codigo(&conn, "PAG", "pago")?;
+    conn.execute(
+        "INSERT INTO pago (codigo, fecha, importe, medio, referencia, proveedor_id, titular_id, estado, notas)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,'sin_asignar',?8)",
+        params![
+            codigo, data.fecha, data.importe, data.medio,
+            data.referencia, data.proveedor_id, data.titular_id, data.notas,
+        ],
+    )?;
+    let id = conn.last_insert_rowid();
+    Ok(PagoListItem {
+        id,
+        codigo,
+        fecha: data.fecha,
+        importe: data.importe,
+        medio: data.medio,
+        referencia: data.referencia,
+        estado: "sin_asignar".into(),
+        asignado: 0,
+        pendiente: data.importe,
+        proveedor_nombre: None,
+    })
+}
+
+#[tauri::command]
+pub fn obtener_pago(id: i64, state: State<DbState>) -> Result<PagoListItem, AppError> {
+    let conn = state.0.lock().unwrap();
+    conn.query_row(
+        "SELECT p.id, p.codigo, p.fecha, p.importe, p.medio, p.referencia, p.estado,
+                COALESCE((SELECT SUM(pa.importe) FROM pago_asignacion pa WHERE pa.pago_id=p.id AND pa.anulada=0),0),
+                p.importe - COALESCE((SELECT SUM(pa.importe) FROM pago_asignacion pa WHERE pa.pago_id=p.id AND pa.anulada=0),0),
+                pr.nombre
+         FROM pago p LEFT JOIN proveedor pr ON pr.id = p.proveedor_id
+         WHERE p.id = ?1",
+        params![id],
+        |row| Ok(PagoListItem {
+            id: row.get(0)?, codigo: row.get(1)?, fecha: row.get(2)?, importe: row.get(3)?,
+            medio: row.get(4)?, referencia: row.get(5)?, estado: row.get(6)?,
+            asignado: row.get(7)?, pendiente: row.get(8)?, proveedor_nombre: row.get(9)?,
+        }),
+    ).map_err(AppError::from)
+}
+
+#[tauri::command]
+pub fn anular_pago(id: i64, motivo: Option<String>, state: State<DbState>) -> Result<(), AppError> {
+    let conn = state.0.lock().unwrap();
+    let activas: bool = conn.query_row(
+        "SELECT COUNT(*) > 0 FROM pago_asignacion WHERE pago_id = ?1 AND anulada = 0",
+        params![id], |row| row.get(0),
+    )?;
+    if activas {
+        return Err(AppError {
+            codigo:  "EN_USO".into(),
+            mensaje: "Este pago tiene asignaciones activas. Anúlalas primero.".into(),
+        });
+    }
+    conn.execute(
+        "UPDATE pago SET estado = 'anulado', motivo_anulacion = ?2,
+             modificado_en = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id = ?1",
+        params![id, motivo],
+    )?;
+    Ok(())
+}
+
+#[derive(Debug, Serialize)]
+pub struct PagoAsignacionItem {
+    pub id:                 i64,
+    pub gasto_id:           i64,
+    pub importe:            i64,
+    pub fecha:              String,
+    pub anulada:            bool,
+    pub motivo:             Option<String>,
+    pub gasto_descripcion:  Option<String>,
+}
+
+#[tauri::command]
+pub fn listar_asignaciones_pago(pago_id: i64, state: State<DbState>) -> Result<Vec<PagoAsignacionItem>, AppError> {
+    let conn = state.0.lock().unwrap();
+    let mut stmt = conn.prepare(
+        "SELECT pa.id, pa.gasto_id, pa.importe, pa.fecha, pa.anulada, pa.motivo,
+                COALESCE(g.descripcion, g.codigo)
+         FROM pago_asignacion pa
+         JOIN gasto g ON g.id = pa.gasto_id
+         WHERE pa.pago_id = ?1
+         ORDER BY pa.id DESC",
+    )?;
+    let rows = stmt.query_map(params![pago_id], |row| Ok(PagoAsignacionItem {
+        id: row.get(0)?, gasto_id: row.get(1)?, importe: row.get(2)?, fecha: row.get(3)?,
+        anulada: row.get(4)?, motivo: row.get(5)?, gasto_descripcion: row.get(6)?,
+    }))?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AsignarPagoInput {
+    pub pago_id:  i64,
+    pub gasto_id: i64,
+    pub importe:  i64,    // céntimos
+    pub fecha:    String,
+}
+
+#[tauri::command]
+pub fn asignar_pago(data: AsignarPagoInput, state: State<DbState>) -> Result<(), AppError> {
+    if data.importe <= 0 {
+        return Err(AppError { codigo: "IMPORTE_INVALIDO".into(), mensaje: "El importe a asignar debe ser mayor que 0.".into() });
+    }
+    let conn = state.0.lock().unwrap();
+
+    let (pago_importe, pago_estado): (i64, String) = conn.query_row(
+        "SELECT importe, estado FROM pago WHERE id = ?1", params![data.pago_id], |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    if pago_estado == "anulado" {
+        return Err(AppError { codigo: "PAGO_ANULADO".into(), mensaje: "Este pago está anulado.".into() });
+    }
+    let asignado_pago: i64 = conn.query_row(
+        "SELECT COALESCE(SUM(importe),0) FROM pago_asignacion WHERE pago_id=?1 AND anulada=0",
+        params![data.pago_id], |row| row.get(0),
+    )?;
+    let disponible_pago = pago_importe - asignado_pago;
+    if data.importe > disponible_pago {
+        return Err(AppError {
+            codigo:  "EXCEDE_PAGO".into(),
+            mensaje: format!("El importe supera lo disponible del pago ({:.2} €).", disponible_pago as f64 / 100.0),
+        });
+    }
+
+    let (gasto_total, gasto_estado): (i64, String) = conn.query_row(
+        "SELECT total, estado FROM gasto WHERE id = ?1", params![data.gasto_id], |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    if gasto_estado == "anulado" {
+        return Err(AppError { codigo: "GASTO_ANULADO".into(), mensaje: "Este gasto está anulado.".into() });
+    }
+    let asignado_gasto: i64 = conn.query_row(
+        "SELECT COALESCE(SUM(importe),0) FROM pago_asignacion WHERE gasto_id=?1 AND anulada=0",
+        params![data.gasto_id], |row| row.get(0),
+    )?;
+    let pendiente_gasto = gasto_total - asignado_gasto;
+    if data.importe > pendiente_gasto {
+        return Err(AppError {
+            codigo:  "EXCEDE_GASTO".into(),
+            mensaje: format!("El importe supera el saldo pendiente del gasto ({:.2} €).", pendiente_gasto as f64 / 100.0),
+        });
+    }
+
+    conn.execute(
+        "INSERT INTO pago_asignacion (pago_id, gasto_id, importe, fecha) VALUES (?1,?2,?3,?4)",
+        params![data.pago_id, data.gasto_id, data.importe, data.fecha],
+    )?;
+    recalcular_estado_pago(&conn, data.pago_id)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn anular_asignacion_pago(id: i64, motivo: Option<String>, state: State<DbState>) -> Result<(), AppError> {
+    let conn = state.0.lock().unwrap();
+    let pago_id: i64 = conn.query_row(
+        "SELECT pago_id FROM pago_asignacion WHERE id = ?1", params![id], |row| row.get(0),
+    )?;
+    conn.execute("UPDATE pago_asignacion SET anulada = 1, motivo = ?2 WHERE id = ?1", params![id, motivo])?;
+    recalcular_estado_pago(&conn, pago_id)?;
+    Ok(())
 }
