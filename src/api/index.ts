@@ -12,7 +12,7 @@ import type {
   Pago, PagoAsignacion,
   PrevisionGasto, PrevisionOcurrencia,
   Fianza, FianzaMovimiento,
-  Documento, DocumentoVinculo, Incidencia,
+  Incidencia,
   Categoria, Configuracion,
   Pagina,
 } from '../types';
@@ -483,17 +483,65 @@ export const fianzas = {
   registrar_movimiento: (data: MovimientoFianzaInput) => invoke<void>('registrar_movimiento_fianza', { data }),
 };
 
-// ── Documentos ────────────────────────────────────────────────
-// Pendiente de implementar en backend: requiere decidir el manejo de
-// archivos (copia a carpeta local + hash) antes de construir la UI.
+// ── Documentos adjuntos ───────────────────────────────────────
+
+export interface DocItem {
+  documento_id:        number;
+  vinculo_id:          number;
+  codigo:              string;
+  tipo:                string;
+  nombre:              string;
+  fecha_documento:     string | null;
+  ruta:                string | null;
+  notas:               string | null;
+  fecha_incorporacion: string;
+}
 
 export const documentos = {
-  listar_entidad: (entidad_tipo: string, entidad_id: number) =>
-    invoke<Documento[]>('listar_documentos_entidad', { entidadTipo: entidad_tipo, entidadId: entidad_id }),
-  obtener:  (id: number)              => invoke<Documento>('obtener_documento', { id }),
-  registrar:(data: Omit<Documento,'id'|'creado_en'>) => invoke<Documento>('registrar_documento', { data }),
-  vincular: (data: Omit<DocumentoVinculo,'id'>) => invoke<DocumentoVinculo>('vincular_documento', { data }),
-  abrir:    (id: number)              => invoke<void>('abrir_documento', { id }),
+  listar_entidad: (entidadTipo: string, entidadId: number) =>
+    invoke<DocItem[]>('listar_docs_entidad', { entidadTipo, entidadId }),
+  adjuntar: (
+    entidadTipo: string,
+    entidadId: number,
+    rutaOrigen: string,
+    tipo: string,
+    nombre: string,
+    fechaDocumento: string | null,
+    notas: string | null,
+  ) => invoke<DocItem>('adjuntar_doc', { entidadTipo, entidadId, rutaOrigen, tipo, nombre, fechaDocumento, notas }),
+  eliminar: (documentoId: number) => invoke<void>('eliminar_doc', { documentoId }),
+  abrir:    (documentoId: number) => invoke<void>('abrir_doc',    { documentoId }),
+};
+
+// ── Backup / Restore ──────────────────────────────────────────
+
+export interface TitularBackupInfo {
+  id:     number;
+  codigo: string;
+  nombre: string;
+}
+
+export interface BackupManifest {
+  version:             number;
+  app:                 string;
+  fecha_exportacion:   string;
+  titulares_incluidos: TitularBackupInfo[];
+}
+
+export interface ImportResult {
+  titulares_importados: number;
+  advertencias:         string[];
+}
+
+export const backup = {
+  listar_titulares: () =>
+    invoke<TitularBackupInfo[]>('listar_titulares_backup'),
+  exportar: (titularIds: number[], rutaDestino: string) =>
+    invoke<void>('exportar_backup', { titularIds, rutaDestino }),
+  leer_manifest: (rutaZip: string) =>
+    invoke<BackupManifest>('leer_manifest_backup', { rutaZip }),
+  importar: (rutaZip: string, titularIdsBackup: number[]) =>
+    invoke<ImportResult>('importar_backup', { rutaZip, titularIdsBackup }),
 };
 
 // ── Incidencias ───────────────────────────────────────────────

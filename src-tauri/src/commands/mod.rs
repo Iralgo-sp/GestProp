@@ -1,4 +1,6 @@
 pub mod titulares;
+pub mod documentos;
+pub mod backup;
 pub mod inmuebles;
 pub mod arrendatarios;
 pub mod proveedores;

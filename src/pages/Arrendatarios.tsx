@@ -9,6 +9,7 @@ import { Select, SelectOption } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/ui/dialog';
 import { confirm, message } from '@/components/ui/confirm-dialog';
 import { arrendatarios as api } from '@/api';
+import { DocumentosBtn } from '@/components/ui/documentos-panel';
 import type { Arrendatario } from '@/types';
 
 const BLANK: Partial<Omit<Arrendatario,'id'|'codigo'|'creado_en'|'modificado_en'>> = {
@@ -209,6 +210,7 @@ export function ArrendatariosPage() {
                   </td>
                   <td className="px-8 py-3">
                     <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <DocumentosBtn entidadTipo="arrendatario" entidadId={a.id} />
                       {a.estado !== 'archivado' && (
                         <>
                           <button onClick={() => openEdit(a)} className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]" title="Editar"><PencilLine size={13} /></button>

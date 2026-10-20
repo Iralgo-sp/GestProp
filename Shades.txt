@@ -1,0 +1,62 @@
+> /* Fiery ocean */
+  --molten-lava: #780000ff;
+  --brick-red: #c1121fff;
+  --papaya-whip: #fdf0d5ff;
+  --deep-space-blue: #003049ff;
+  --steel-blue: #669bbcff;
+
+/* Olive garden feast */
+--olive-leaf: #606c38ff;
+--black-forest: #283618ff;
+--cornsilk: #fefae0ff;
+--sunlit-clay: #dda15eff;
+--copperwood: #bc6c25ff;
+
+/* Earthy green */
+--ash-grey: #cad2c5ff;
+--muted-teal: #84a98cff;
+--deep-teal: #52796fff;
+--dark-slate-grey: #354f52ff;
+--charcoal-blue: #2f3e46ff;
+
+/* Autum harvest */
+--dark-wine: #6f1d1bff;
+--camel: #bb9457ff;
+--dark-coffee: #432818ff;
+--chocolate-brown: #99582aff;
+--light-apricot: #ffe6a7ff;
+
+/* Leafy green garden */
+--evergreen: #132a13ff;
+--hunter-green: #31572cff;
+--fern: #4f772dff;
+--palm-leaf: #90a955ff;
+--lime-cream: #ecf39eff;
+
+/* Soft lavender */
+--space-indigo: #22223bff;
+--dusty-grape: #4a4e69ff;
+--lilac-ash: #9a8c98ff;
+--almond-silk: #c9ada7ff;
+--parchment: #f2e9e4ff;
+
+/* Antique rose */
+--dusty-rose: #cc8b86ff;
+--linen: #f9eae1ff;
+--smoky-rose: #7d4f50ff;
+--pale-oak: #d1be9cff;
+--taupe: #aa998fff;
+
+/* Ocean breeze */
+--deep-twilight: #03045eff;
+--bright-teal-blue: #0077b6ff;
+--turquoise-surf: #00b4d8ff;
+--frosted-blue: #90e0efff;
+--light-cyan: #caf0f8ff;
+
+/* Deep sea */
+--ink-black: #0d1321ff;
+--deep-space-blue: #1d2d44ff;
+--blue-slate: #3e5c76ff;
+--dusty-denim: #748cabff;
+--eggshell: #f0ebd8ff;

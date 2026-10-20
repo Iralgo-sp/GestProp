@@ -136,6 +136,16 @@ pub fn run() {
             commands::cuentas::crear_cuenta_bancaria,
             commands::cuentas::actualizar_cuenta_bancaria,
             commands::cuentas::eliminar_cuenta_bancaria,
+            // Documentos adjuntos
+            commands::documentos::listar_docs_entidad,
+            commands::documentos::adjuntar_doc,
+            commands::documentos::eliminar_doc,
+            commands::documentos::abrir_doc,
+            // Backup / Restore
+            commands::backup::listar_titulares_backup,
+            commands::backup::exportar_backup,
+            commands::backup::leer_manifest_backup,
+            commands::backup::importar_backup,
             // Utilidades
             sair_app,
         ])

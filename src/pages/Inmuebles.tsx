@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/dialog';
 import { confirm, message } from '@/components/ui/confirm-dialog';
 import { inmuebles as api, incidencias as apiInc, proveedores as apiProv, type IncidenciaItem } from '@/api';
+import { DocumentosBtn } from '@/components/ui/documentos-panel';
 import type { Inmueble, InmuebleInput, EstadoOcupacion, TipoInmueble, Proveedor } from '@/types';
 import { useTitular } from '@/context/TitularContext';
 
@@ -442,6 +443,7 @@ function InmuebleRow({
       {/* Acciones */}
       <td className="px-4 py-3">
         <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+          <DocumentosBtn entidadTipo="inmueble" entidadId={item.id} />
           <IncidenciasBtn inmuebleId={item.id} codigo={item.codigo} />
           {archivado ? (
             <>

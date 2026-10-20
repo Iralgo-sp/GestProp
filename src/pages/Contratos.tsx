@@ -18,6 +18,7 @@ import {
 import type { Inmueble, Arrendatario } from '@/types';
 import { useTitular } from '@/context/TitularContext';
 import { eur, finDeMes } from '@/lib/utils';
+import { DocumentosBtn } from '@/components/ui/documentos-panel';
 
 // ── Tipos locales (del backend económico simplificado) ────────
 
@@ -379,6 +380,7 @@ function ContratoTable({
               </td>
               <td className="px-8 py-3">
                 <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <DocumentosBtn entidadTipo="contrato" entidadId={c.id} />
                   <EditarContratoBtn item={c} onDone={onLoad} />
                   <FianzaBtn contratoId={c.id} />
                   {c.estado === 'pendiente_inicio' && (

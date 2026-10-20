@@ -1,28 +1,20 @@
 ﻿import { useCallback, useEffect, useState } from 'react';
-import { Save, Check, Moon, Contrast, Sun, Plus, Star, Trash2 } from 'lucide-react';
+import { Save, Check, Plus, Star, Trash2, Download, Upload, RefreshCw } from 'lucide-react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Button }     from '@/components/ui/button';
 import { Input }      from '@/components/ui/input';
 import { confirm, message } from '@/components/ui/confirm-dialog';
+import { save as saveDialog, open as openDialog } from '@tauri-apps/plugin-dialog';
 import {
   config as api, series as apiSeries, type SerieConfigItem,
   cuentas as apiCuentas, type CuentaBancaria,
+  backup as apiBackup, type TitularBackupInfo, type BackupManifest,
 } from '@/api';
-import { useTema, TEMA_LABEL, type Tema } from '@/context/ThemeContext';
+import {
+  useTema, PALETA_LABEL, PALETA_MUESTRAS, rotarMuestras, type PaletaId,
+} from '@/context/ThemeContext';
 import { useTitular } from '@/context/TitularContext';
 import { validarIban } from '@/lib/validaciones';
-
-const TEMA_ICON: Record<Tema, React.ReactNode> = {
-  oscuro:     <Moon size={18} strokeWidth={1.8} />,
-  intermedio: <Contrast size={18} strokeWidth={1.8} />,
-  claro:      <Sun size={18} strokeWidth={1.8} />,
-};
-
-const TEMA_NEXT: Record<Tema, Tema> = {
-  oscuro: 'intermedio',
-  intermedio: 'claro',
-  claro: 'oscuro',
-};
 
 const CAMPOS = [
   { key: 'factura_pie',       label: 'Texto en pie de factura',              tipo: 'text',  grupo: 'Facturación' },
@@ -34,7 +26,8 @@ const CAMPOS = [
 const GRUPOS = ['Facturación', 'Alertas'] as const;
 
 export function ConfiguracionPage() {
-  const { tema, siguiente, setTema } = useTema();
+  const { tema } = useTema();
+  const [tab, setTab]       = useState<'general' | 'apariencia'>('general');
   const [vals, setVals]     = useState<Record<string, string>>({});
   const [loading, setLoading]  = useState(true);
   const [saving, setSaving]    = useState<string | null>(null);
@@ -74,98 +67,176 @@ export function ConfiguracionPage() {
       <PageHeader
         title="Configuración"
         subtitle="Facturación, series, cuentas bancarias y preferencias generales"
-        actions={
+        actions={tab === 'general' ? (
           <Button size="sm" variant="primary" onClick={saveAll} disabled={saving !== null}>
             <Save size={13} /> {saving === 'all' ? 'Guardando…' : 'Guardar todo'}
           </Button>
-        }
+        ) : undefined}
       />
 
-      <div className="flex-1 overflow-y-auto py-5 space-y-8" style={{ paddingLeft: '48px', paddingRight: '32px' }}>
-        {loading ? (
-          <div className="flex items-center justify-center py-16 text-[#484f58] text-[14px]">Cargando…</div>
-        ) : (
-          <>
-            {GRUPOS.map(grupo => (
-              <section key={grupo}>
-                <h2 className="text-[11px] font-semibold uppercase tracking-widest text-[#484f58] mb-4">
-                  {grupo}
-                </h2>
-                <div className="grid grid-cols-2 gap-4 max-w-2xl">
-                  {CAMPOS.filter(c => c.grupo === grupo).map(campo => (
-                    <div key={campo.key} className="flex flex-col gap-1">
-                      <label className="text-[12px] font-medium text-[#8b949e]">{campo.label}</label>
-                      <div className="flex gap-2">
-                        <input
-                          type={campo.tipo}
-                          value={vals[campo.key] ?? ''}
-                          onChange={e => setVals(v => ({ ...v, [campo.key]: e.target.value }))}
-                          onBlur={() => saveField(campo.key)}
-                          className="h-8 flex-1 rounded-md border border-[#30363d] bg-[#0d1117] px-3 text-[14px] text-[#e6edf3] placeholder:text-[#484f58] outline-none focus:border-[#58a6ff] focus:ring-1 focus:ring-[#58a6ff]/30"
-                        />
-                        {saved.has(campo.key) && (
-                          <div className="flex h-8 w-8 items-center justify-center rounded-md bg-[#3fb950]/15 text-[#3fb950]">
-                            <Check size={13} />
+      <div className="flex-1 overflow-y-auto" style={{ paddingLeft: '48px', paddingRight: '32px' }}>
+        {/* ── Barra de pestañas ─────────────────────────── */}
+        <div className="flex gap-8 pt-5 pb-0 mb-8 border-b border-[#30363d]">
+          {([['general', 'General'], ['apariencia', 'Apariencia']] as const).map(([id, label]) => (
+            <button
+              key={id}
+              onClick={() => setTab(id)}
+              className="px-1 pb-3 text-[14px] font-medium transition-colors"
+              style={{
+                color:        tab === id ? '#e6edf3' : '#8b949e',
+                borderBottom: tab === id ? '2px solid #58a6ff' : '2px solid transparent',
+                background:   'transparent',
+                letterSpacing: '0.01em',
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {/* ── Pestaña General ──────────────────────────── */}
+        {tab === 'general' && (
+          <div className="space-y-8 pb-8">
+            {loading ? (
+              <div className="flex items-center justify-center py-16 text-[#484f58] text-[14px]">Cargando…</div>
+            ) : (
+              <>
+                {GRUPOS.map(grupo => (
+                  <section key={grupo}>
+                    <h2 className="text-[11px] font-semibold uppercase tracking-widest text-[#484f58] mb-4">
+                      {grupo}
+                    </h2>
+                    <div className="grid grid-cols-2 gap-4 max-w-2xl">
+                      {CAMPOS.filter(c => c.grupo === grupo).map(campo => (
+                        <div key={campo.key} className="flex flex-col gap-1">
+                          <label className="text-[12px] font-medium text-[#8b949e]">{campo.label}</label>
+                          <div className="flex gap-2">
+                            <input
+                              type={campo.tipo}
+                              value={vals[campo.key] ?? ''}
+                              onChange={e => setVals(v => ({ ...v, [campo.key]: e.target.value }))}
+                              onBlur={() => saveField(campo.key)}
+                              className="h-8 flex-1 rounded-md border border-[#30363d] bg-[#0d1117] px-3 text-[14px] text-[#e6edf3] placeholder:text-[#484f58] outline-none focus:border-[#58a6ff] focus:ring-1 focus:ring-[#58a6ff]/30"
+                            />
+                            {saved.has(campo.key) && (
+                              <div className="flex h-8 w-8 items-center justify-center rounded-md bg-[#3fb950]/15 text-[#3fb950]">
+                                <Check size={13} />
+                              </div>
+                            )}
                           </div>
-                        )}
-                      </div>
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
-                <div className="mt-4 h-px bg-[#30363d] max-w-2xl" />
-              </section>
-            ))}
+                    <div className="mt-4 h-px bg-[#30363d] max-w-2xl" />
+                  </section>
+                ))}
 
-            <CuentasSection />
+                <CuentasSection />
 
-            <div style={{ marginTop: '24px' }}>
-              <SeriesSection />
-            </div>
-
-            {/* Apariencia */}
-            <section>
-              <h2 className="text-[11px] font-semibold uppercase tracking-widest text-[#484f58] mb-4">
-                Apariencia
-              </h2>
-              <div className="flex items-center gap-5 max-w-2xl">
-                <button
-                  onClick={siguiente}
-                  className="flex items-center justify-center w-12 h-12 rounded-xl border border-[#484f58] bg-[#0d1117] text-[#8b949e] hover:text-[#58a6ff] hover:border-[#58a6ff] transition-colors"
-                  title={`Siguiente tema: ${TEMA_LABEL[TEMA_NEXT[tema]]}`}
-                >
-                  {TEMA_ICON[tema]}
-                </button>
-                <div>
-                  <p className="text-[14px] font-medium text-[#e6edf3]">
-                    Tema: <span className="text-[#58a6ff]">{TEMA_LABEL[tema]}</span>
-                  </p>
-                  <p className="text-[12px] text-[#8b949e] mt-0.5">
-                    Siguiente: {TEMA_LABEL[TEMA_NEXT[tema]]} — pulsa el icono para cambiar
-                  </p>
+                <div style={{ marginTop: '24px' }}>
+                  <SeriesSection />
                 </div>
 
-                {/* Muestra de los tres temas */}
-                <div className="flex gap-2 ml-4">
-                  {(['oscuro', 'intermedio', 'claro'] as Tema[]).map(t => (
-                    <button
-                      key={t}
-                      onClick={() => setTema(t)}
-                      title={TEMA_LABEL[t]}
-                      className={`w-8 h-8 rounded-lg border-2 transition-all ${
-                        t === tema ? 'border-[#58a6ff] scale-110' : 'border-[#30363d] opacity-60 hover:opacity-100'
-                      }`}
+                <div style={{ marginTop: '24px' }}>
+                  <BackupSection />
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {/* ── Pestaña Apariencia ───────────────────────── */}
+        {tab === 'apariencia' && (
+          <div className="pb-8">
+            <AparienciaSection temaCurrent={tema} />
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+// ── Apariencia — selector de paleta ──────────────────────────────
+
+const TODAS_PALETAS: PaletaId[] = [
+  'oscuro', 'intermedio', 'claro',
+  'fiery-ocean', 'olive-garden', 'earthy-green',
+  'autum-harvest', 'leafy-green', 'soft-lavender',
+  'antique-rose', 'ocean-breeze', 'deep-sea',
+];
+
+function AparienciaSection({ temaCurrent }: { temaCurrent: PaletaId }) {
+  const { setTema, rotaciones, rotar } = useTema();
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h2 className="text-[11px] font-semibold uppercase tracking-widest text-[#484f58] mb-1">
+          Paleta de color
+        </h2>
+        <p className="text-[12px] text-[#8b949e] mb-4">
+          Paleta activa: <span className="text-[#e6edf3] font-medium">{PALETA_LABEL[temaCurrent]}</span>
+          {(rotaciones[temaCurrent] ?? 0) > 0 && (
+            <span className="ml-2 text-[#58a6ff]">· variante {(rotaciones[temaCurrent] ?? 0) + 1}/5</span>
+          )}
+        </p>
+        <p className="text-[11px] text-[#484f58] mb-5">
+          Clic para activar · doble clic para rotar los colores de la paleta
+        </p>
+
+        <div className="grid gap-5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))', maxWidth: '920px' }}>
+          {TODAS_PALETAS.map(id => {
+            const offset       = rotaciones[id] ?? 0;
+            const muestrasVis  = rotarMuestras(PALETA_MUESTRAS[id], offset);
+            const activa       = id === temaCurrent;
+            return (
+              <button
+                key={id}
+                onClick={() => setTema(id)}
+                onDoubleClick={e => { e.preventDefault(); rotar(id); }}
+                className="rounded-xl p-4 text-left transition-all"
+                style={{
+                  background:  activa ? 'rgba(88,166,255,0.08)' : '#161b22',
+                  border:      activa ? '2px solid #58a6ff' : '2px solid #30363d',
+                  cursor:      'pointer',
+                }}
+              >
+                {/* Bloques de color uniformes con borde */}
+                <div className="flex gap-2 mb-3">
+                  {muestrasVis.map((color, i) => (
+                    <div
+                      key={i}
+                      className="rounded-md"
                       style={{
-                        background: t === 'oscuro' ? '#0f1117' : t === 'intermedio' ? '#1f2937' : '#e8eaed',
+                        flex: '1 1 0',
+                        height: '38px',
+                        background: color,
+                        border: '1px solid rgba(255,255,255,0.12)',
+                        minWidth: 0,
                       }}
                     />
                   ))}
                 </div>
-              </div>
-            </section>
-          </>
-        )}
+                {/* Nombre + indicador de variante */}
+                <div className="flex items-baseline justify-between gap-1">
+                  <p className="text-[13px] font-semibold truncate" style={{ color: activa ? '#58a6ff' : '#e6edf3' }}>
+                    {PALETA_LABEL[id]}
+                  </p>
+                  {offset > 0 && (
+                    <span className="text-[10px] shrink-0" style={{ color: activa ? '#58a6ff' : '#8b949e' }}>
+                      ↻{offset + 1}
+                    </span>
+                  )}
+                </div>
+                {activa && (
+                  <p className="text-[11px] mt-1" style={{ color: '#58a6ff' }}>✓ Activa</p>
+                )}
+              </button>
+            );
+          })}
+        </div>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -409,6 +480,242 @@ function SeriesSection() {
             de ese tipo este ejercicio, el cambio se aplicará a partir del año siguiente.
           </p>
         </>
+      )}
+    </section>
+  );
+}
+
+// ── Backup / Restore ────────────────────────────────────────────
+
+function BackupSection() {
+  // ── Exportar ──
+  const [titulares, setTitulares]       = useState<TitularBackupInfo[]>([]);
+  const [selExp, setSelExp]             = useState<Set<number>>(new Set());
+  const [exportando, setExportando]     = useState(false);
+
+  // ── Importar ──
+  const [manifest, setManifest]         = useState<BackupManifest | null>(null);
+  const [rutaZip, setRutaZip]           = useState('');
+  const [selImp, setSelImp]             = useState<Set<number>>(new Set());
+  const [importando, setImportando]     = useState(false);
+  const [importResult, setImportResult] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg]         = useState<string | null>(null);
+
+  useEffect(() => {
+    apiBackup.listar_titulares().then(setTitulares).catch(() => {});
+  }, []);
+
+  function toggleExp(id: number) {
+    setSelExp(prev => { const s = new Set(prev); s.has(id) ? s.delete(id) : s.add(id); return s; });
+  }
+  function toggleTodosExp() {
+    setSelExp(selExp.size === titulares.length ? new Set() : new Set(titulares.map(t => t.id)));
+  }
+
+  async function exportar() {
+    if (selExp.size === 0) return;
+    setErrorMsg(null);
+    const ruta = await saveDialog({
+      title: 'Guardar backup',
+      filters: [{ name: 'Backup GestProp', extensions: ['zip'] }],
+      defaultPath: `gestprop_backup_${new Date().toISOString().slice(0,10)}.zip`,
+    });
+    if (!ruta) return;
+    setExportando(true);
+    try {
+      await apiBackup.exportar(Array.from(selExp), ruta);
+      await message(`Backup guardado correctamente en:\n${ruta}`, { title: 'Exportación completada', kind: 'info' });
+    } catch (e: any) {
+      setErrorMsg(e?.mensaje ?? String(e));
+    } finally {
+      setExportando(false);
+    }
+  }
+
+  async function elegirZip() {
+    setErrorMsg(null);
+    setManifest(null);
+    setImportResult(null);
+    const selected = await openDialog({
+      title: 'Abrir backup',
+      filters: [{ name: 'Backup GestProp', extensions: ['zip'] }],
+      multiple: false,
+    });
+    if (!selected) return;
+    const ruta = typeof selected === 'string' ? selected : String(selected);
+    setRutaZip(ruta);
+    try {
+      const m = await apiBackup.leer_manifest(ruta);
+      setManifest(m);
+      setSelImp(new Set(m.titulares_incluidos.map(t => t.id)));
+    } catch (e: any) {
+      setErrorMsg(e?.mensaje ?? String(e));
+    }
+  }
+
+  function toggleImp(id: number) {
+    setSelImp(prev => { const s = new Set(prev); s.has(id) ? s.delete(id) : s.add(id); return s; });
+  }
+  function toggleTodosImp() {
+    if (!manifest) return;
+    setSelImp(selImp.size === manifest.titulares_incluidos.length
+      ? new Set()
+      : new Set(manifest.titulares_incluidos.map(t => t.id)));
+  }
+
+  async function importar() {
+    if (!rutaZip || selImp.size === 0) return;
+    const ok = await confirm(
+      `Se importarán ${selImp.size} titular${selImp.size > 1 ? 'es' : ''}.\n` +
+      'Los datos existentes de esos titulares serán reemplazados. ¿Continuar?',
+      { title: 'Confirmar importación', kind: 'warning' },
+    );
+    if (!ok) return;
+    setImportando(true);
+    setErrorMsg(null);
+    setImportResult(null);
+    try {
+      const res = await apiBackup.importar(rutaZip, Array.from(selImp));
+      const msg = `Importados ${res.titulares_importados} titular${res.titulares_importados !== 1 ? 'es' : ''}.${
+        res.advertencias.length > 0 ? `\n\nAdvertencias:\n${res.advertencias.join('\n')}` : ''
+      }`;
+      setImportResult(msg);
+      // Recargar lista de titulares
+      apiBackup.listar_titulares().then(setTitulares).catch(() => {});
+    } catch (e: any) {
+      setErrorMsg(e?.mensaje ?? String(e));
+    } finally {
+      setImportando(false);
+    }
+  }
+
+  return (
+    <section>
+      <h2 className="text-[11px] font-semibold uppercase tracking-widest text-[#484f58] mb-4">
+        Backup y restauración
+      </h2>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-5xl">
+        {/* Exportar */}
+        <div className="rounded-lg p-4" style={{ background: '#0d1117', border: '1px solid #30363d' }}>
+          <div className="flex items-center gap-2 mb-3">
+            <Download size={15} style={{ color: '#58a6ff' }} />
+            <h3 className="text-[13px] font-semibold" style={{ color: '#e6edf3' }}>Exportar backup</h3>
+          </div>
+          <p className="text-[11px] mb-3" style={{ color: '#8b949e' }}>
+            Selecciona los titulares cuya información quieres exportar. Se creará un archivo ZIP con los datos y documentos.
+          </p>
+
+          {/* Lista de titulares */}
+          <div className="space-y-1 mb-3">
+            <label className="flex items-center gap-2 cursor-pointer text-[12px]" style={{ color: '#8b949e' }}>
+              <input
+                type="checkbox"
+                checked={selExp.size === titulares.length && titulares.length > 0}
+                onChange={toggleTodosExp}
+                className="accent-[#58a6ff]"
+              />
+              Todos
+            </label>
+            {titulares.map(t => (
+              <label key={t.id} className="flex items-center gap-2 cursor-pointer text-[12px]" style={{ color: '#e6edf3' }}>
+                <input
+                  type="checkbox"
+                  checked={selExp.has(t.id)}
+                  onChange={() => toggleExp(t.id)}
+                  className="accent-[#58a6ff]"
+                />
+                <span className="font-medium">{t.nombre}</span>
+                <span style={{ color: '#484f58' }}>{t.codigo}</span>
+              </label>
+            ))}
+          </div>
+
+          <button
+            onClick={exportar}
+            disabled={selExp.size === 0 || exportando}
+            className="flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded"
+            style={{
+              background: selExp.size === 0 || exportando ? '#21262d' : '#1f6feb',
+              border: '1px solid transparent',
+              color: selExp.size === 0 || exportando ? '#8b949e' : '#fff',
+            }}
+          >
+            {exportando ? <RefreshCw size={12} className="animate-spin" /> : <Download size={12} />}
+            {exportando ? 'Exportando…' : `Exportar${selExp.size > 0 ? ` (${selExp.size})` : ''}`}
+          </button>
+        </div>
+
+        {/* Importar */}
+        <div className="rounded-lg p-4" style={{ background: '#0d1117', border: '1px solid #30363d' }}>
+          <div className="flex items-center gap-2 mb-3">
+            <Upload size={15} style={{ color: '#3fb950' }} />
+            <h3 className="text-[13px] font-semibold" style={{ color: '#e6edf3' }}>Importar backup</h3>
+          </div>
+          <p className="text-[11px] mb-3" style={{ color: '#8b949e' }}>
+            Selecciona un archivo de backup para ver los titulares que contiene e importar los que elijas.
+          </p>
+
+          <button
+            onClick={elegirZip}
+            className="flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded mb-3"
+            style={{ background: '#21262d', border: '1px solid #30363d', color: '#e6edf3' }}
+          >
+            <Upload size={12} /> Abrir archivo de backup…
+          </button>
+
+          {manifest && (
+            <>
+              <p className="text-[11px] mb-2" style={{ color: '#8b949e' }}>
+                Backup del {manifest.fecha_exportacion.slice(0, 10)} · {manifest.titulares_incluidos.length} titular{manifest.titulares_incluidos.length !== 1 ? 'es' : ''}
+              </p>
+              <div className="space-y-1 mb-3">
+                <label className="flex items-center gap-2 cursor-pointer text-[12px]" style={{ color: '#8b949e' }}>
+                  <input
+                    type="checkbox"
+                    checked={selImp.size === manifest.titulares_incluidos.length}
+                    onChange={toggleTodosImp}
+                    className="accent-[#58a6ff]"
+                  />
+                  Todos
+                </label>
+                {manifest.titulares_incluidos.map(t => (
+                  <label key={t.id} className="flex items-center gap-2 cursor-pointer text-[12px]" style={{ color: '#e6edf3' }}>
+                    <input
+                      type="checkbox"
+                      checked={selImp.has(t.id)}
+                      onChange={() => toggleImp(t.id)}
+                      className="accent-[#58a6ff]"
+                    />
+                    <span className="font-medium">{t.nombre}</span>
+                    <span style={{ color: '#484f58' }}>{t.codigo}</span>
+                  </label>
+                ))}
+              </div>
+              <button
+                onClick={importar}
+                disabled={selImp.size === 0 || importando}
+                className="flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded"
+                style={{
+                  background: selImp.size === 0 || importando ? '#21262d' : '#238636',
+                  border: '1px solid transparent',
+                  color: selImp.size === 0 || importando ? '#8b949e' : '#fff',
+                }}
+              >
+                {importando ? <RefreshCw size={12} className="animate-spin" /> : <Upload size={12} />}
+                {importando ? 'Importando…' : `Importar${selImp.size > 0 ? ` (${selImp.size})` : ''}`}
+              </button>
+            </>
+          )}
+
+          {importResult && (
+            <p className="mt-2 text-[11px] whitespace-pre-wrap" style={{ color: '#3fb950' }}>{importResult}</p>
+          )}
+        </div>
+      </div>
+
+      {errorMsg && (
+        <p className="mt-3 text-[12px]" style={{ color: '#f85149' }}>{errorMsg}</p>
       )}
     </section>
   );

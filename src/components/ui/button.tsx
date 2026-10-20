@@ -1,6 +1,6 @@
 import { cn } from '@/lib/utils';
 import { Slot } from '@radix-ui/react-slot';
-import type { ButtonHTMLAttributes } from 'react';
+import type { ButtonHTMLAttributes, CSSProperties } from 'react';
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger';
 type Size    = 'sm' | 'md' | 'lg';
@@ -18,10 +18,10 @@ const variantClass: Record<Variant, string> = {
   danger:    'bg-[#f85149]/10 hover:bg-[#f85149]/20 text-[#f85149] border-[#f85149]/30',
 };
 
-const sizeClass: Record<Size, string> = {
-  sm: 'h-8 px-[20px] text-[13px]',
-  md: 'h-9 px-[22px] text-[14px]',
-  lg: 'h-10 px-[24px] text-[14px]',
+const sizeStyle: Record<Size, CSSProperties> = {
+  sm: { padding: '10px 28px', fontSize: '14px' },
+  md: { padding: '12px 32px', fontSize: '15px' },
+  lg: { padding: '14px 40px', fontSize: '16px' },
 };
 
 export function Button({
@@ -29,6 +29,7 @@ export function Button({
   size     = 'md',
   asChild  = false,
   className,
+  style,
   children,
   ...props
 }: ButtonProps) {
@@ -39,9 +40,9 @@ export function Button({
         'inline-flex items-center justify-center gap-1.5 rounded border font-medium',
         'disabled:opacity-50 disabled:pointer-events-none cursor-pointer',
         variantClass[variant],
-        sizeClass[size],
         className,
       )}
+      style={{ ...sizeStyle[size], ...style }}
       {...props}
     >
       {children}
