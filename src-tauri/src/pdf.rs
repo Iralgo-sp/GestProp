@@ -119,6 +119,19 @@ pub fn generar_pdf_factura(conn: &Connection, factura_id: i64, carpeta_base: &Pa
         }),
     )?;
 
+    // IBAN de cobro: el del contrato si lo tiene fijado, si no la cuenta
+    // predeterminada del titular (así distintos inquilinos pueden pagar en
+    // cuentas distintas del mismo propietario).
+    let iban: Option<String> = conn.query_row(
+        "SELECT COALESCE(
+             (SELECT cb.iban FROM factura f JOIN contrato c ON c.id = f.contrato_id
+              JOIN cuenta_bancaria cb ON cb.id = c.cuenta_bancaria_id WHERE f.id = ?1),
+             (SELECT cb2.iban FROM factura f2
+              JOIN cuenta_bancaria cb2 ON cb2.titular_id = f2.titular_id AND cb2.es_predeterminada = 1 WHERE f2.id = ?1)
+         )",
+        params![factura_id], |row| row.get(0),
+    )?;
+
     let arrendatario: Option<(String, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>)> = conn.query_row(
         "SELECT a.nombre, a.direccion, a.cp, a.municipio, a.provincia, a.nif
          FROM factura_destinatario fd JOIN arrendatario a ON a.id = fd.arrendatario_id
@@ -248,6 +261,11 @@ pub fn generar_pdf_factura(conn: &Connection, factura_id: i64, carpeta_base: &Pa
     }
     y -= 2.0;
     layer.use_text(format!("TOTAL: {}", eur(total)), 13.0, Mm(left + 110.0), Mm(y), &font_bold);
+
+    if let Some(iban) = &iban {
+        y -= 10.0;
+        layer.use_text(format!("Forma de pago — IBAN: {}", iban), 10.0, Mm(left), Mm(y), &font);
+    }
 
     layer.use_text("Generado por GestProp", 8.0, Mm(left), Mm(12.0), &font);
 

@@ -148,7 +148,7 @@ export function CobrosPage() {
                 <table className="w-full text-[14px]">
                   <thead>
                     <tr className="border-b border-[#30363d] text-left">
-                      {['Código','Fecha','Importe','Medio','Referencia','Pendiente','Estado',''].map(h => (
+                      {['Código','Fecha','Importe','Medio','Referencia','Factura','Pendiente','Estado',''].map(h => (
                         <th key={h} className="px-8 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">{h}</th>
                       ))}
                     </tr>
@@ -161,6 +161,12 @@ export function CobrosPage() {
                         <td className="px-8 py-3 tabular-nums font-medium text-[#e6edf3]">{eur(c.importe)}</td>
                         <td className="px-8 py-3"><Badge variant="muted">{MEDIO_LABEL[c.medio] ?? c.medio}</Badge></td>
                         <td className="px-8 py-3 font-mono text-[13px] text-[#8b949e]">{c.referencia ?? '—'}</td>
+                        <td className="px-8 py-3 font-mono text-[13px] text-[#8b949e]">
+                          {c.factura_numero
+                            ? <>{c.factura_numero}{c.num_facturas > 1 && ` +${c.num_facturas - 1}`}</>
+                            : '—'
+                          }
+                        </td>
                         <td className="px-8 py-3 tabular-nums">
                           {c.pendiente != null && c.pendiente > 0
                             ? <span className="text-[#d29922] font-medium">{eur(c.pendiente)}</span>

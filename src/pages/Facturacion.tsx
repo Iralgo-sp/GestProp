@@ -86,6 +86,14 @@ export function FacturacionPage() {
 
   useEffect(() => { load(); }, [load]);
 
+  async function handleEliminarRow(e: React.MouseEvent, f: FacturaItem) {
+    e.stopPropagation();
+    const ok = await confirm(`¿Eliminar definitivamente la factura "${f.numero_completo ?? f.codigo}"? Solo es posible si es la última emitida de su serie, y no se puede deshacer.`, { title: 'Eliminar factura', kind: 'warning' });
+    if (!ok) return;
+    try { await api.eliminar(f.id); await load(); }
+    catch (err: any) { await message(err?.mensaje ?? String(err), { title: 'No se pudo eliminar', kind: 'error' }); }
+  }
+
   const filtered = items.filter(i => {
     const q = search.toLowerCase();
     const matchText = !q ||
@@ -142,7 +150,7 @@ export function FacturacionPage() {
           <table className="w-full text-[14px]">
             <thead>
               <tr className="border-b border-[#30363d] text-left">
-                {['Número','Fecha emisión','Período','Inmueble / Arrendatario','Importe','Pendiente','Estado'].map(h => (
+                {['Número','Fecha emisión','Período','Inmueble / Arrendatario','Importe','Pendiente','Estado',''].map(h => (
                   <th key={h} className="px-8 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">{h}</th>
                 ))}
               </tr>
@@ -180,6 +188,15 @@ export function FacturacionPage() {
                       <Badge variant={ESTADO_VARIANT[f.estado] ?? 'muted'}>
                         {ESTADO_LABEL[f.estado] ?? f.estado}
                       </Badge>
+                    </td>
+                    <td className="px-8 py-3">
+                      {['emitida', 'cobro_parcial', 'cobrada'].includes(f.estado) && (
+                        <div className="flex items-center opacity-0 group-hover:opacity-100 transition-opacity">
+                          <button onClick={e => handleEliminarRow(e, f)} title="Eliminar factura" className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      )}
                     </td>
                   </tr>
                 );
@@ -286,13 +303,6 @@ function FacturaDetailDialog({ facturaId, onClose, onNavigate, onChanged }: {
     if (!ok) return;
     try { await api.descartar_borrador(facturaId); onChanged(); onClose(); }
     catch (e: any) { await message(e?.mensaje ?? String(e), { title: 'No se pudo descartar', kind: 'error' }); }
-  }
-
-  async function handleEliminar() {
-    const ok = await confirm(`¿Eliminar definitivamente la factura "${detalle?.numero_completo ?? detalle?.codigo}"? Solo es posible si es la última emitida de su serie, y no se puede deshacer.`, { title: 'Eliminar factura', kind: 'warning' });
-    if (!ok) return;
-    try { await api.eliminar(facturaId); onChanged(); onClose(); }
-    catch (e: any) { await message(e?.mensaje ?? String(e), { title: 'No se pudo eliminar', kind: 'error' }); }
   }
 
   async function handleEmitir() {
@@ -498,10 +508,7 @@ function FacturaDetailDialog({ facturaId, onClose, onNavigate, onChanged }: {
             <Button size="sm" variant="danger" onClick={handleDescartar}>Descartar borrador</Button>
           )}
           {puedeRectificar && !rectificarOpen && (
-            <>
-              <Button size="sm" variant="danger" onClick={() => setRectificarOpen(true)}>Rectificar factura</Button>
-              <Button size="sm" variant="danger" onClick={handleEliminar}>Eliminar factura</Button>
-            </>
+            <Button size="sm" variant="danger" onClick={() => setRectificarOpen(true)}>Rectificar factura</Button>
           )}
           <DialogClose asChild><Button size="sm" variant="secondary">Cerrar</Button></DialogClose>
           {esBorrador && !emitirOpen && (

@@ -12,8 +12,8 @@ import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/u
 import { confirm, message } from '@/components/ui/confirm-dialog';
 import {
   contratos as api, facturas as apiFac, fianzas as apiFianzas,
-  inmuebles as apiInm, arrendatarios as apiArr,
-  type ContratoBasicoInput, type FianzaListItem, type FianzaMovimientoItem,
+  inmuebles as apiInm, arrendatarios as apiArr, cuentas as apiCuentas,
+  type ContratoBasicoInput, type FianzaListItem, type FianzaMovimientoItem, type CuentaBancaria,
 } from '@/api';
 import type { Inmueble, Arrendatario } from '@/types';
 import { useTitular } from '@/context/TitularContext';
@@ -408,12 +408,14 @@ function FinalizarBtn({ id, onDone }: { id: number; onDone: () => void }) {
 }
 
 function EditarContratoBtn({ item, onDone }: { item: ContratoItem; onDone: () => void }) {
+  const { activoId } = useTitular();
   const [open, setOpen] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [editableCompleto, setEditableCompleto] = useState(true);
   const [inmueblesList, setInmueblesList] = useState<Inmueble[]>([]);
   const [arrList, setArrList] = useState<Arrendatario[]>([]);
+  const [cuentasList, setCuentasList] = useState<CuentaBancaria[]>([]);
   const [form, setForm] = useState({
     tipo:               'vivienda_habitual',
     fecha_inicio:       '',
@@ -425,6 +427,7 @@ function EditarContratoBtn({ item, onDone }: { item: ContratoItem; onDone: () =>
     plazo_pago_dias:    '7',
     forma_pago:         'transferencia',
     iva_pct:            '0',
+    cuenta_bancaria_id: '',
     notas:              '',
   });
 
@@ -432,13 +435,15 @@ function EditarContratoBtn({ item, onDone }: { item: ContratoItem; onDone: () =>
     setOpen(true);
     setLoaded(false);
     try {
-      const [detalle, inm, arr] = await Promise.all([
+      const [detalle, inm, arr, cuentasRes] = await Promise.all([
         api.obtener(item.id) as Promise<any>,
         apiInm.listar(null),
         apiArr.listar(),
+        activoId ? apiCuentas.listar(activoId) : Promise.resolve([]),
       ]);
       setInmueblesList(inm);
       setArrList(arr.filter(a => a.estado === 'activo'));
+      setCuentasList(cuentasRes);
       setEditableCompleto(!!detalle.editable_completo);
       setForm({
         tipo:               detalle.tipo ?? 'vivienda_habitual',
@@ -451,6 +456,7 @@ function EditarContratoBtn({ item, onDone }: { item: ContratoItem; onDone: () =>
         plazo_pago_dias:    String(detalle.plazo_pago_dias ?? 7),
         forma_pago:         detalle.forma_pago ?? 'transferencia',
         iva_pct:            String((detalle.iva_defecto ?? 0) / 100),
+        cuenta_bancaria_id: detalle.cuenta_bancaria_id != null ? String(detalle.cuenta_bancaria_id) : '',
         notas:              detalle.notas ?? '',
       });
       setLoaded(true);
@@ -474,6 +480,7 @@ function EditarContratoBtn({ item, onDone }: { item: ContratoItem; onDone: () =>
         plazo_pago_dias:    Number(form.plazo_pago_dias),
         forma_pago:         form.forma_pago,
         iva_defecto:        Math.round(parseFloat(form.iva_pct || '0') * 100),
+        cuenta_bancaria_id: form.cuenta_bancaria_id ? Number(form.cuenta_bancaria_id) : null,
         notas:              form.notas || null,
       });
       setOpen(false);
@@ -552,6 +559,13 @@ function EditarContratoBtn({ item, onDone }: { item: ContratoItem; onDone: () =>
                 <Input label="Plazo de pago (días)" type="number" min="0" value={form.plazo_pago_dias}
                   onChange={e => setForm(f => ({ ...f, plazo_pago_dias: e.target.value }))} />
               </div>
+              <Select label="Cuenta de cobro" value={form.cuenta_bancaria_id}
+                onChange={e => setForm(f => ({ ...f, cuenta_bancaria_id: e.target.value }))}>
+                <option value="">— Cuenta predeterminada del titular —</option>
+                {cuentasList.map(c => (
+                  <SelectOption key={c.id} value={String(c.id)}>{c.alias} — {c.iban}</SelectOption>
+                ))}
+              </Select>
               <Textarea label="Notas" value={form.notas} onChange={e => setForm(f => ({ ...f, notas: e.target.value }))} rows={2} />
             </div>
           )}

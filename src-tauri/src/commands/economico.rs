@@ -2,7 +2,7 @@
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, State};
-use tauri_plugin_shell::ShellExt;
+use tauri_plugin_opener::OpenerExt;
 
 use crate::db::DbState;
 use crate::error::AppError;
@@ -298,24 +298,26 @@ pub fn emitir_factura(id: i64, fecha_emision: Option<String>, app: tauri::AppHan
         "SELECT CAST(strftime('%Y', ?1) AS INTEGER)", params![fecha], |row| row.get(0),
     )?;
 
-    // Categoría fiscal del inmueble de la factura: vivienda (exenta de IVA) y
-    // local/negocio (sujeto a IVA) llevan series separadas, igual que exige
-    // declarar correctamente cada tipo de arrendamiento ante Hacienda.
+    // Categoría fiscal del inmueble de la factura: vivienda (exenta de IVA, se
+    // documenta como "recibo") y local/negocio (sujeto a IVA, "factura") llevan
+    // series separadas, cada una ordinaria + rectificativa — 4 series por año,
+    // configurables desde Configuración (prefijo y numeración de inicio).
     let uso_fiscal: String = conn.query_row(
         "SELECT COALESCE((SELECT i.uso_fiscal FROM factura f JOIN inmueble i ON i.id = f.inmueble_id WHERE f.id = ?1), 'vivienda')",
         params![id], |row| row.get(0),
     )?;
-    let es_local = uso_fiscal == "no_vivienda";
-
-    // Serie del titular para el ejercicio de la fecha de emisión elegida — ordinaria o
-    // rectificativa, y vivienda o local; se crea si es la primera de ese tipo en el año.
+    let documento = if uso_fiscal == "no_vivienda" { "factura" } else { "recibo" };
     let tipo_serie = if es_rectificativa { "rectificativa" } else { "ordinaria" };
-    let (codigo_serie, prefijo_nueva) = match (es_rectificativa, es_local) {
-        (false, false) => (format!("ORD-VIV-{}", ejercicio),  format!("{}-", ejercicio)),
-        (false, true)  => (format!("ORD-LOC-{}", ejercicio),  format!("L{}-", ejercicio)),
-        (true,  false) => (format!("REC-VIV-{}", ejercicio),  format!("R{}-", ejercicio)),
-        (true,  true)  => (format!("REC-LOC-{}", ejercicio),  format!("RL{}-", ejercicio)),
-    };
+
+    let (prefijo_cfg, numero_inicial): (String, i64) = conn.query_row(
+        "SELECT prefijo, numero_inicial FROM serie_factura_config WHERE titular_id = ?1 AND documento = ?2 AND tipo = ?3",
+        params![titular_id, documento, tipo_serie],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    ).unwrap_or_else(|_| (crate::commands::series::prefijo_defecto(documento, tipo_serie).to_string(), 1));
+
+    let codigo_serie = format!("{}-{}-{}", documento.to_uppercase(), tipo_serie, ejercicio);
+    let prefijo_nueva = format!("{}{}-", prefijo_cfg, ejercicio);
+
     let serie_id: i64 = match conn.query_row(
         "SELECT id FROM serie_factura WHERE titular_id = ?1 AND codigo = ?2 AND ejercicio = ?3",
         params![titular_id, codigo_serie, ejercicio],
@@ -325,8 +327,8 @@ pub fn emitir_factura(id: i64, fecha_emision: Option<String>, app: tauri::AppHan
         Err(rusqlite::Error::QueryReturnedNoRows) => {
             conn.execute(
                 "INSERT INTO serie_factura (titular_id, codigo, prefijo, tipo, ejercicio, ultimo_numero, activa)
-                 VALUES (?1, ?2, ?3, ?4, ?5, 0, 1)",
-                params![titular_id, codigo_serie, prefijo_nueva, tipo_serie, ejercicio],
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1)",
+                params![titular_id, codigo_serie, prefijo_nueva, tipo_serie, ejercicio, numero_inicial - 1],
             )?;
             conn.last_insert_rowid()
         }
@@ -383,7 +385,7 @@ pub fn abrir_pdf_factura(id: i64, app: tauri::AppHandle, state: State<DbState>) 
         codigo:  "SIN_PDF".into(),
         mensaje: "Esta factura todavía no tiene un PDF generado.".into(),
     })?;
-    app.shell().open(ruta, None).map_err(|e| AppError { codigo: "ERROR_ABRIR".into(), mensaje: e.to_string() })?;
+    app.opener().open_path(ruta, None::<String>).map_err(|e| AppError { codigo: "ERROR_ABRIR".into(), mensaje: e.to_string() })?;
     Ok(())
 }
 
@@ -765,6 +767,10 @@ pub struct CobroListItem {
     pub asignado:         i64,
     pub pendiente:        i64,
     pub arrendatario_nombre: Option<String>,
+    /// Factura de la primera asignación vigente (si solo cubre una, lo habitual en un pago parcial).
+    pub factura_numero:   Option<String>,
+    /// Nº de facturas distintas a las que está asignado este cobro (vigentes).
+    pub num_facturas:     i64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -790,7 +796,11 @@ pub fn listar_cobros(titular_id: Option<i64>, state: State<DbState>) -> Result<V
                          WHERE ca.cobro_id = c.id AND ca.anulada = 0), 0) AS asignado,
                c.importe - COALESCE((SELECT SUM(ca.importe) FROM cobro_asignacion ca
                                      WHERE ca.cobro_id = c.id AND ca.anulada = 0), 0) AS pendiente,
-               a.nombre
+               a.nombre,
+               (SELECT COALESCE(f2.numero_completo, f2.codigo) FROM cobro_asignacion ca2
+                JOIN factura f2 ON f2.id = ca2.factura_id
+                WHERE ca2.cobro_id = c.id AND ca2.anulada = 0 ORDER BY ca2.id LIMIT 1) AS factura_numero,
+               (SELECT COUNT(*) FROM cobro_asignacion ca3 WHERE ca3.cobro_id = c.id AND ca3.anulada = 0) AS num_facturas
         FROM cobro c
         LEFT JOIN arrendatario a ON a.id = c.arrendatario_id
         WHERE c.estado != 'anulado' {}
@@ -809,6 +819,8 @@ pub fn listar_cobros(titular_id: Option<i64>, state: State<DbState>) -> Result<V
         asignado:            row.get(7)?,
         pendiente:           row.get(8)?,
         arrendatario_nombre: row.get(9)?,
+        factura_numero:      row.get(10)?,
+        num_facturas:        row.get(11)?,
     }))?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
@@ -838,6 +850,8 @@ pub fn registrar_cobro(data: CobroInput, state: State<DbState>) -> Result<CobroL
         asignado: 0,
         pendiente: data.importe,
         arrendatario_nombre: None,
+        factura_numero: None,
+        num_facturas: 0,
     })
 }
 
@@ -848,7 +862,11 @@ pub fn obtener_cobro(id: i64, state: State<DbState>) -> Result<CobroListItem, Ap
         "SELECT c.id, c.codigo, c.fecha, c.importe, c.medio, c.referencia, c.estado,
                 COALESCE((SELECT SUM(ca.importe) FROM cobro_asignacion ca WHERE ca.cobro_id=c.id AND ca.anulada=0),0),
                 c.importe - COALESCE((SELECT SUM(ca.importe) FROM cobro_asignacion ca WHERE ca.cobro_id=c.id AND ca.anulada=0),0),
-                a.nombre
+                a.nombre,
+                (SELECT COALESCE(f2.numero_completo, f2.codigo) FROM cobro_asignacion ca2
+                 JOIN factura f2 ON f2.id = ca2.factura_id
+                 WHERE ca2.cobro_id = c.id AND ca2.anulada = 0 ORDER BY ca2.id LIMIT 1),
+                (SELECT COUNT(*) FROM cobro_asignacion ca3 WHERE ca3.cobro_id = c.id AND ca3.anulada = 0)
          FROM cobro c LEFT JOIN arrendatario a ON a.id = c.arrendatario_id
          WHERE c.id = ?1",
         params![id],
@@ -856,6 +874,7 @@ pub fn obtener_cobro(id: i64, state: State<DbState>) -> Result<CobroListItem, Ap
             id: row.get(0)?, codigo: row.get(1)?, fecha: row.get(2)?, importe: row.get(3)?,
             medio: row.get(4)?, referencia: row.get(5)?, estado: row.get(6)?,
             asignado: row.get(7)?, pendiente: row.get(8)?, arrendatario_nombre: row.get(9)?,
+            factura_numero: row.get(10)?, num_facturas: row.get(11)?,
         }),
     ).map_err(AppError::from)
 }

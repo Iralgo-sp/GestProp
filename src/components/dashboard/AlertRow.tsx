@@ -11,12 +11,13 @@ interface AlertRowProps {
   onClick?:   () => void;
 }
 
-const sevStyles: Record<Severity, { dot: string; text: string; hover: string }> = {
-  info:   { dot: 'bg-[#58a6ff]', text: 'text-[#58a6ff]',  hover: 'hover:bg-[#1f6feb]/10' },
-  warn:   { dot: 'bg-[#d29922]', text: 'text-[#d29922]',  hover: 'hover:bg-[#d29922]/10' },
-  danger: { dot: 'bg-[#f85149]', text: 'text-[#f85149]',  hover: 'hover:bg-[#f85149]/10' },
+const sevStyles: Record<Severity, { badgeBg: string; text: string; hoverBorder: string }> = {
+  info:   { badgeBg: 'bg-[#58a6ff]/15', text: 'text-[#58a6ff]',  hoverBorder: 'hover:border-[#1f6feb]/50' },
+  warn:   { badgeBg: 'bg-[#d29922]/15', text: 'text-[#d29922]',  hoverBorder: 'hover:border-[#d29922]/50' },
+  danger: { badgeBg: 'bg-[#f85149]/15', text: 'text-[#f85149]',  hoverBorder: 'hover:border-[#f85149]/50' },
 };
 
+/** Tarjeta de alerta — pensada para ir en una cuadrícula de 2 columnas, no a ancho completo. */
 export function AlertRow({ icon: Icon, text, count, severity = 'info', onClick }: AlertRowProps) {
   if (count === 0) return null;
   const s = sevStyles[severity];
@@ -24,15 +25,17 @@ export function AlertRow({ icon: Icon, text, count, severity = 'info', onClick }
     <button
       onClick={onClick}
       className={cn(
-        'w-full flex items-center gap-3 px-4 py-3 rounded text-left',
+        'flex items-center gap-3 rounded-lg border border-[#30363d] text-left',
         'transition-colors cursor-pointer',
-        s.hover,
+        s.hoverBorder,
       )}
+      style={{ background: 'var(--color-surface)', padding: '14px 16px' }}
     >
-      <span className={cn('w-2 h-2 rounded-full shrink-0', s.dot)} />
-      <Icon size={15} className={cn('shrink-0', s.text)} strokeWidth={2} />
+      <span className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-full', s.badgeBg)}>
+        <Icon size={17} className={s.text} strokeWidth={2} />
+      </span>
       <span className="flex-1 text-[14px] text-[#c9d1d9]">{text}</span>
-      <span className={cn('text-[13px] font-semibold tabular-nums', s.text)}>{count}</span>
+      <span className={cn('text-[18px] font-semibold tabular-nums', s.text)}>{count}</span>
     </button>
   );
 }

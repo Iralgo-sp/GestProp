@@ -50,6 +50,10 @@ pub struct ContratoDetalle {
     pub inmueble_id:               Option<i64>,
     pub arrendatario_id:           Option<i64>,
     pub renta_importe:             Option<i64>,
+    /// Cuenta bancaria en la que debe cobrar este contrato; si es None, se
+    /// usa la predeterminada del titular (permite que distintos inquilinos
+    /// paguen en cuentas distintas del mismo propietario).
+    pub cuenta_bancaria_id:        Option<i64>,
     /// false si el contrato ya tiene facturas emitidas (no borrador): en ese caso
     /// tipo/inmueble/arrendatario/fecha_inicio/renta/iva quedan bloqueados para no
     /// afectar retroactivamente a documentos ya creados.
@@ -140,6 +144,7 @@ pub fn obtener_contrato(id: i64, state: State<DbState>) -> Result<ContratoDetall
                  WHERE cp.contrato_id = c.id AND cp.fecha_hasta IS NULL LIMIT 1),
                 (SELECT cc.importe FROM contrato_condicion cc
                  WHERE cc.contrato_id = c.id AND cc.concepto = 'renta' ORDER BY cc.fecha_efecto DESC LIMIT 1),
+                c.cuenta_bancaria_id,
                 NOT EXISTS (SELECT 1 FROM factura f WHERE f.contrato_id = c.id AND f.estado != 'borrador')
          FROM contrato c WHERE c.id = ?1",
         params![id],
@@ -167,7 +172,8 @@ pub fn obtener_contrato(id: i64, state: State<DbState>) -> Result<ContratoDetall
             inmueble_id:           row.get(20)?,
             arrendatario_id:       row.get(21)?,
             renta_importe:         row.get(22)?,
-            editable_completo:     row.get(23)?,
+            cuenta_bancaria_id:    row.get(23)?,
+            editable_completo:     row.get(24)?,
         }),
     ).map_err(AppError::from)
 }
@@ -248,6 +254,7 @@ pub fn crear_contrato_basico(data: ContratoBasicoInput, state: State<DbState>) -
             inmueble_id:           Some(data.inmueble_id),
             arrendatario_id:       Some(data.arrendatario_id),
             renta_importe:         Some(data.renta_importe),
+            cuenta_bancaria_id:    None,
             editable_completo:     true,
         }),
     ).map_err(AppError::from)
@@ -271,6 +278,7 @@ pub struct ContratoBasicoUpdate {
     pub plazo_pago_dias:    i64,
     pub forma_pago:         String,
     pub iva_defecto:        i64,   // centésimas
+    pub cuenta_bancaria_id: Option<i64>,
     pub notas:              Option<String>,
 }
 
@@ -286,17 +294,19 @@ pub fn actualizar_contrato_basico(id: i64, data: ContratoBasicoUpdate, state: St
     if bloqueado {
         // Ya hay facturas emitidas: solo se tocan campos operativos que no
         // afectan a lo ya facturado. Tipo, inmueble, arrendatario, fecha de
-        // inicio, renta e IVA quedan congelados.
+        // inicio, renta e IVA quedan congelados. La cuenta de cobro sí se
+        // puede cambiar (solo afecta a facturas futuras).
         conn.execute(
             "UPDATE contrato SET
                  fecha_fin_prevista = ?2,
                  dia_vencimiento    = ?3,
                  plazo_pago_dias    = ?4,
                  forma_pago         = ?5,
-                 notas              = ?6,
+                 cuenta_bancaria_id = ?6,
+                 notas              = ?7,
                  modificado_en      = strftime('%Y-%m-%dT%H:%M:%fZ','now')
              WHERE id = ?1",
-            params![id, data.fecha_fin_prevista, data.dia_vencimiento, data.plazo_pago_dias, data.forma_pago, data.notas],
+            params![id, data.fecha_fin_prevista, data.dia_vencimiento, data.plazo_pago_dias, data.forma_pago, data.cuenta_bancaria_id, data.notas],
         )?;
         return Ok(());
     }
@@ -313,12 +323,13 @@ pub fn actualizar_contrato_basico(id: i64, data: ContratoBasicoUpdate, state: St
              plazo_pago_dias    = ?6,
              forma_pago         = ?7,
              iva_defecto        = ?8,
-             notas              = ?9,
+             cuenta_bancaria_id = ?9,
+             notas              = ?10,
              modificado_en      = strftime('%Y-%m-%dT%H:%M:%fZ','now')
          WHERE id = ?1",
         params![
             id, data.tipo, data.fecha_inicio, data.fecha_fin_prevista,
-            data.dia_vencimiento, data.plazo_pago_dias, data.forma_pago, data.iva_defecto, data.notas,
+            data.dia_vencimiento, data.plazo_pago_dias, data.forma_pago, data.iva_defecto, data.cuenta_bancaria_id, data.notas,
         ],
     )?;
 

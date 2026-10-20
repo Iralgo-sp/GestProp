@@ -59,7 +59,10 @@ export function DashboardPage() {
         }
       />
 
-      <div className="flex-1 overflow-y-auto px-8 py-6 space-y-8">
+      {/* pr es 5px menos que pl porque el Shell ya añade 5px de margen hasta el borde
+          de la ventana: así la distancia hasta la línea del menú (izquierda) y hasta
+          el borde de la pantalla (derecha) quedan exactamente iguales. */}
+      <div className="flex-1 overflow-y-auto py-6 space-y-8" style={{ paddingLeft: '32px', paddingRight: '27px' }}>
 
         {/* ── KPIs de ocupación ─────────────────────────────── */}
         <section>
@@ -126,10 +129,7 @@ export function DashboardPage() {
         {totalAlertas > 0 && (
           <section>
             <SectionTitle>Alertas</SectionTitle>
-            <div
-              className="mt-3 rounded-lg border border-[#30363d] py-2"
-              style={{ background: 'var(--color-surface)' }}
-            >
+            <div className="mt-3 grid grid-cols-2 gap-3">
               <AlertRow
                 icon={Clock}
                 text="Facturas vencidas sin cobrar"

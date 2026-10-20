@@ -17,7 +17,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
-        .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let data_dir = app.path().app_data_dir()
                 .expect("no se pudo obtener el directorio de datos");
@@ -128,6 +128,14 @@ pub fn run() {
             commands::incidencias::listar_incidencias,
             commands::incidencias::crear_incidencia,
             commands::incidencias::actualizar_incidencia,
+            // Series de facturación
+            commands::series::listar_series_config,
+            commands::series::guardar_serie_config,
+            // Cuentas bancarias
+            commands::cuentas::listar_cuentas_bancarias,
+            commands::cuentas::crear_cuenta_bancaria,
+            commands::cuentas::actualizar_cuenta_bancaria,
+            commands::cuentas::eliminar_cuenta_bancaria,
             // Utilidades
             sair_app,
         ])

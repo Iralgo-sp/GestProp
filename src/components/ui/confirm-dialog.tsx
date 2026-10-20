@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, Info, XCircle } from 'lucide-react';
 import { Button } from './button';
+import { Dialog, DialogContent, DialogFooter } from './dialog';
 
 type Kind = 'warning' | 'info' | 'error';
 
@@ -63,7 +64,15 @@ const KIND_COLOR: Record<Kind, string> = {
   error:   '#f85149',
 };
 
-/** Montar una única vez cerca de la raíz de la app. */
+/**
+ * Montar una única vez cerca de la raíz de la app.
+ * Usa el mismo primitivo Radix (Dialog) que el resto de diálogos de la app
+ * en vez de un <div> fijo propio: así se registra correctamente en la pila
+ * de capas de Radix y sigue siendo pulsable aunque se abra por encima de
+ * otro Dialog ya abierto (p. ej. confirmar algo desde dentro del detalle de
+ * una factura) — con un <div> suelto, el Dialog de debajo bloquea sus
+ * propios clics "fuera" y los botones del aviso quedan inertes.
+ */
 export function ConfirmDialogHost() {
   const [queue, setQueue] = useState<Pending[]>([]);
 
@@ -86,15 +95,8 @@ export function ConfirmDialogHost() {
   }
 
   return (
-    <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-[2px]"
-      style={{ fontFamily: "'Aptos', 'Calibri', 'Segoe UI', sans-serif" }}
-      onMouseDown={e => { if (e.target === e.currentTarget && current.mode === 'confirm') settle(false); }}
-    >
-      <div
-        className="w-full max-w-sm rounded-xl border border-[#484f58] bg-[#161b22] shadow-2xl"
-        style={{ padding: '20px' }}
-      >
+    <Dialog open onOpenChange={v => { if (!v) settle(false); }}>
+      <DialogContent className="max-w-sm">
         <div className="flex items-start gap-3">
           <div
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
@@ -109,7 +111,7 @@ export function ConfirmDialogHost() {
             <p className="mt-1 text-[13px] leading-relaxed text-[#8b949e]">{current.text}</p>
           </div>
         </div>
-        <div className="mt-5 flex items-center justify-end gap-2">
+        <DialogFooter>
           {current.mode === 'confirm' && (
             <Button size="sm" variant="secondary" onClick={() => settle(false)}>
               {current.opts.cancelLabel ?? 'Cancelar'}
@@ -122,8 +124,8 @@ export function ConfirmDialogHost() {
           >
             {current.opts.okLabel ?? (current.mode === 'confirm' ? 'Aceptar' : 'Entendido')}
           </Button>
-        </div>
-      </div>
-    </div>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

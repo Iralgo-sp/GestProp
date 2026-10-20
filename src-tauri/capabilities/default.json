@@ -8,6 +8,6 @@
     "core:window:allow-set-title",
     "dialog:default",
     "fs:default",
-    "shell:allow-open"
+    "opener:default"
   ]
 }

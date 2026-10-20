@@ -86,6 +86,7 @@ export interface ContratoBasicoUpdate {
   plazo_pago_dias:    number;
   forma_pago:         string;
   iva_defecto:        number; // centésimas
+  cuenta_bancaria_id: number | null;
   notas:              string | null;
 }
 
@@ -232,6 +233,8 @@ export interface CobroListItem {
   asignado:            number; // céntimos
   pendiente:           number; // céntimos
   arrendatario_nombre: string | null;
+  factura_numero:      string | null;
+  num_facturas:        number;
 }
 
 export interface CobroAsignacionItem {
@@ -556,6 +559,54 @@ export interface ResumenDashboard {
   contratos_por_vencer:       number;
   previsiones_pendientes:     number;
 }
+
+// ── Series de facturación ──────────────────────────────────────
+
+export interface SerieConfigItem {
+  documento:      string; // 'factura' | 'recibo'
+  tipo:           string; // 'ordinaria' | 'rectificativa'
+  prefijo:        string;
+  numero_inicial: number;
+}
+
+export interface SerieConfigInput {
+  titular_id:     number;
+  documento:      string;
+  tipo:           string;
+  prefijo:        string;
+  numero_inicial: number;
+}
+
+export const series = {
+  listar:  (titularId: number)        => invoke<SerieConfigItem[]>('listar_series_config', { titularId }),
+  guardar: (data: SerieConfigInput)   => invoke<void>('guardar_serie_config', { data }),
+};
+
+// ── Cuentas bancarias ───────────────────────────────────────────
+
+export interface CuentaBancaria {
+  id:                number;
+  titular_id:         number;
+  alias:              string;
+  iban:                string;
+  es_predeterminada:  boolean;
+  notas:              string | null;
+}
+
+export interface CuentaBancariaInput {
+  titular_id:         number;
+  alias:              string;
+  iban:                string;
+  es_predeterminada:  boolean;
+  notas:              string | null;
+}
+
+export const cuentas = {
+  listar:     (titularId: number)                      => invoke<CuentaBancaria[]>('listar_cuentas_bancarias', { titularId }),
+  crear:      (data: CuentaBancariaInput)               => invoke<CuentaBancaria>('crear_cuenta_bancaria', { data }),
+  actualizar: (id: number, data: CuentaBancariaInput)   => invoke<void>('actualizar_cuenta_bancaria', { id, data }),
+  eliminar:   (id: number)                              => invoke<void>('eliminar_cuenta_bancaria', { id }),
+};
 
 export const dashboard = {
   resumen: () => invoke<ResumenDashboard>('resumen_dashboard'),
