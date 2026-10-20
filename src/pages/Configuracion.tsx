@@ -10,6 +10,7 @@ import {
 } from '@/api';
 import { useTema, TEMA_LABEL, type Tema } from '@/context/ThemeContext';
 import { useTitular } from '@/context/TitularContext';
+import { validarIban } from '@/lib/validaciones';
 
 const TEMA_ICON: Record<Tema, React.ReactNode> = {
   oscuro:     <Moon size={18} strokeWidth={1.8} />,
@@ -117,7 +118,9 @@ export function ConfiguracionPage() {
 
             <CuentasSection />
 
-            <SeriesSection />
+            <div style={{ marginTop: '24px' }}>
+              <SeriesSection />
+            </div>
 
             {/* Apariencia */}
             <section>
@@ -175,6 +178,7 @@ function CuentasSection() {
   const [nuevaOpen, setNuevaOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({ alias: '', iban: '', es_predeterminada: false, notas: '' });
+  const [ibanError, setIbanError] = useState<string | null>(null);
 
   const load = useCallback(() => {
     if (!activoId) { setItems([]); setLoading(false); return; }
@@ -186,15 +190,18 @@ function CuentasSection() {
 
   function openNew() {
     setForm({ alias: '', iban: '', es_predeterminada: items.length === 0, notas: '' });
+    setIbanError(null);
     setNuevaOpen(true);
   }
 
   async function handleCrear() {
     if (!activoId || !form.alias.trim() || !form.iban.trim()) return;
+    if (!validarIban(form.iban)) { setIbanError('Este IBAN no es válido — revisa que esté bien escrito.'); return; }
+    setIbanError(null);
     setSaving(true);
     try {
       await apiCuentas.crear({
-        titular_id: activoId, alias: form.alias.trim(), iban: form.iban.trim(),
+        titular_id: activoId, alias: form.alias.trim(), iban: form.iban.trim().toUpperCase().replace(/\s+/g, ''),
         es_predeterminada: form.es_predeterminada, notas: form.notas || null,
       });
       setNuevaOpen(false);
@@ -271,10 +278,13 @@ function CuentasSection() {
                   <label className="text-[12px] font-medium text-[#8b949e]">IBAN</label>
                   <input
                     value={form.iban}
-                    onChange={e => setForm(f => ({ ...f, iban: e.target.value }))}
+                    onChange={e => { setForm(f => ({ ...f, iban: e.target.value })); setIbanError(null); }}
                     placeholder="ES00 0000 0000 0000 0000 0000"
-                    className="h-8 rounded-md border border-[#30363d] bg-[#0d1117] px-3 text-[13px] font-mono text-[#e6edf3] outline-none focus:border-[#58a6ff] focus:ring-1 focus:ring-[#58a6ff]/30"
+                    className={`h-8 rounded-md border bg-[#0d1117] px-3 text-[13px] font-mono text-[#e6edf3] outline-none focus:ring-1 ${
+                      ibanError ? 'border-[#f85149] focus:border-[#f85149] focus:ring-[#f85149]/30' : 'border-[#30363d] focus:border-[#58a6ff] focus:ring-[#58a6ff]/30'
+                    }`}
                   />
+                  {ibanError && <p className="text-[12px] text-[#f85149]">{ibanError}</p>}
                 </div>
               </div>
               <label className="flex items-center gap-2 text-[12px] text-[#8b949e]">
@@ -299,6 +309,7 @@ function CuentasSection() {
       <p className="mt-3 text-[12px] text-[#484f58] max-w-5xl">
         Cada contrato puede fijar su propia cuenta de cobro (al editarlo, en Contratos); si no se indica ninguna, se usa la predeterminada del titular.
       </p>
+      <div className="mt-6 h-px bg-[#30363d] max-w-5xl" />
     </section>
   );
 }

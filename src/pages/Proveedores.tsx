@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/u
 import { confirm, message } from '@/components/ui/confirm-dialog';
 import { proveedores as api } from '@/api';
 import type { Proveedor, ProveedorInput } from '@/types';
+import { validarIban } from '@/lib/validaciones';
 
 const BLANK: Partial<ProveedorInput> = {
   tipo: 'empresa',
@@ -68,6 +69,7 @@ export function ProveedoresPage() {
   async function handleSave() {
     const e: Record<string, string> = {};
     if (!form.nombre?.trim()) e.nombre = 'El nombre es obligatorio';
+    if (form.iban?.trim() && !validarIban(form.iban)) e.iban = 'Este IBAN no es válido — revisa que esté bien escrito.';
     if (Object.keys(e).length > 0) { setErrors(e); return; }
     setSaving(true);
     try {
@@ -84,7 +86,7 @@ export function ProveedoresPage() {
         categorias:       null,
         plazo_pago_dias:  Number(form.plazo_pago_dias ?? 30),
         forma_pago:       form.forma_pago ?? 'transferencia',
-        iban:             form.iban?.trim() || null,
+        iban:             form.iban?.trim() ? form.iban.trim().toUpperCase().replace(/\s+/g, '') : null,
         estado:           'activo',
         notas:            form.notas?.trim() || null,
         archivado_en:     null,
@@ -184,7 +186,7 @@ export function ProveedoresPage() {
             </div>
             <Input label="Dirección" value={form.direccion ?? ''} onChange={e => setForm(f => ({ ...f, direccion: e.target.value }))} />
             <div className="grid grid-cols-2 gap-4">
-              <Input label="IBAN" value={form.iban ?? ''} onChange={e => setForm(f => ({ ...f, iban: e.target.value }))} placeholder="ES00 0000 …" className="font-mono" />
+              <Input label="IBAN" value={form.iban ?? ''} onChange={e => setForm(f => ({ ...f, iban: e.target.value }))} placeholder="ES00 0000 …" className="font-mono" error={errors.iban} />
               <Input label="Plazo de pago (días)" type="number" min="0" value={form.plazo_pago_dias ?? 30} onChange={e => setForm(f => ({ ...f, plazo_pago_dias: Number(e.target.value) }))} />
             </div>
             <Textarea label="Notas" value={form.notas ?? ''} onChange={e => setForm(f => ({ ...f, notas: e.target.value }))} rows={2} />

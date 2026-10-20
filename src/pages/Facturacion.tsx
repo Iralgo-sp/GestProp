@@ -1,5 +1,5 @@
 ﻿import { useEffect, useState, useCallback } from 'react';
-import { FileText, Search, Trash2 } from 'lucide-react';
+import { FileText, Search, Trash2, Copy, Check } from 'lucide-react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Badge }      from '@/components/ui/badge';
 import { Button }     from '@/components/ui/button';
@@ -242,6 +242,15 @@ function FacturaDetailDialog({ facturaId, onClose, onNavigate, onChanged }: {
   const [rectificarOpen, setRectificarOpen] = useState(false);
   const [motivoRectificacion, setMotivoRectificacion] = useState('');
   const [rectificando, setRectificando] = useState(false);
+  const [hashCopiado, setHashCopiado] = useState<'datos' | 'pdf' | null>(null);
+
+  async function handleCopiarHash(valor: string, cual: 'datos' | 'pdf') {
+    try {
+      await navigator.clipboard.writeText(valor);
+      setHashCopiado(cual);
+      setTimeout(() => setHashCopiado(null), 2000);
+    } catch (e) { console.error(e); }
+  }
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -470,6 +479,38 @@ function FacturaDetailDialog({ facturaId, onClose, onNavigate, onChanged }: {
                 ) : (
                   <span className="text-[#484f58]">Sin PDF generado</span>
                 )}
+              </div>
+            )}
+
+            {!esBorrador && detalle.hash_registro && (
+              <div className="flex items-center justify-between gap-3 text-[13px]">
+                <span className="text-[#8b949e] shrink-0" title="Hash de los datos de la factura (cabecera + líneas), impreso también en el PDF">
+                  Huella de los datos
+                </span>
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="font-mono text-[11px] text-[#484f58] truncate" title={detalle.hash_registro}>
+                    {detalle.hash_registro}
+                  </span>
+                  <button onClick={() => handleCopiarHash(detalle.hash_registro!, 'datos')} title="Copiar huella completa" className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]">
+                    {hashCopiado === 'datos' ? <Check size={12} className="text-[#3fb950]" /> : <Copy size={12} />}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {!esBorrador && detalle.pdf_hash && (
+              <div className="flex items-center justify-between gap-3 text-[13px]">
+                <span className="text-[#8b949e] shrink-0" title="Hash del propio archivo PDF generado; no aparece dentro del PDF porque cambiaría el archivo al imprimirlo">
+                  Huella del archivo PDF
+                </span>
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="font-mono text-[11px] text-[#484f58] truncate" title={detalle.pdf_hash}>
+                    {detalle.pdf_hash}
+                  </span>
+                  <button onClick={() => handleCopiarHash(detalle.pdf_hash!, 'pdf')} title="Copiar huella completa" className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]">
+                    {hashCopiado === 'pdf' ? <Check size={12} className="text-[#3fb950]" /> : <Copy size={12} />}
+                  </button>
+                </div>
               </div>
             )}
 

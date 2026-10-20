@@ -94,18 +94,18 @@ fn escribir_bloque(layer: &PdfLayerReference, left: f32, mut y: f32, entidad: &E
 
 pub fn generar_pdf_factura(conn: &Connection, factura_id: i64, carpeta_base: &Path) -> Result<PathBuf, AppError> {
     let (codigo, numero_completo, fecha_emision, periodo_desde, periodo_hasta,
-         base_total, cuota_iva_total, retencion_total, total, titular_codigo): (
+         base_total, cuota_iva_total, retencion_total, total, titular_codigo, hash_registro): (
         String, Option<String>, Option<String>, Option<String>, Option<String>,
-        i64, i64, i64, i64, String,
+        i64, i64, i64, i64, String, Option<String>,
     ) = conn.query_row(
         "SELECT f.codigo, f.numero_completo, f.fecha_emision, f.periodo_desde, f.periodo_hasta,
-                f.base_total, f.cuota_iva_total, f.retencion_total, f.total, t.codigo
+                f.base_total, f.cuota_iva_total, f.retencion_total, f.total, t.codigo, f.hash_registro
          FROM factura f JOIN titular t ON t.id = f.titular_id
          WHERE f.id = ?1",
         params![factura_id],
         |row| Ok((
             row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?,
-            row.get(5)?, row.get(6)?, row.get(7)?, row.get(8)?, row.get(9)?,
+            row.get(5)?, row.get(6)?, row.get(7)?, row.get(8)?, row.get(9)?, row.get(10)?,
         )),
     )?;
 
@@ -267,7 +267,10 @@ pub fn generar_pdf_factura(conn: &Connection, factura_id: i64, carpeta_base: &Pa
         layer.use_text(format!("Forma de pago — IBAN: {}", iban), 10.0, Mm(left), Mm(y), &font);
     }
 
-    layer.use_text("Generado por GestProp", 8.0, Mm(left), Mm(12.0), &font);
+    layer.use_text("Generado por GestProp", 8.0, Mm(left), Mm(16.0), &font);
+    if let Some(hash) = &hash_registro {
+        layer.use_text(format!("Huella SHA-256: {}", hash), 7.0, Mm(left), Mm(9.0), &font);
+    }
 
     let carpeta = carpeta_base.join(sanear(&titular_codigo));
     std::fs::create_dir_all(&carpeta)?;

@@ -85,7 +85,9 @@ export function ContratosPage() {
     dia_vencimiento:    '5',
     plazo_pago_dias:    '7',
     forma_pago:         'transferencia',
+    tipo_documento_fiscal: 'recibo',
     iva_pct:            '0',
+    retencion_pct:      '0',
     notas:              '',
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -109,7 +111,7 @@ export function ContratosPage() {
       tipo: 'vivienda_habitual', fecha_inicio: '', fecha_fin_prevista: '',
       inmueble_id: '', arrendatario_id: '', renta_euros: '',
       dia_vencimiento: '5', plazo_pago_dias: '7', forma_pago: 'transferencia',
-      iva_pct: '0', notas: '',
+      tipo_documento_fiscal: 'recibo', iva_pct: '0', retencion_pct: '0', notas: '',
     });
     setErrors({});
     setSaveError(null);
@@ -136,7 +138,9 @@ export function ContratosPage() {
         dia_vencimiento:    Number(form.dia_vencimiento),
         plazo_pago_dias:    Number(form.plazo_pago_dias),
         forma_pago:         form.forma_pago,
+        tipo_documento_fiscal: form.tipo_documento_fiscal,
         iva_defecto:        Math.round(parseFloat(form.iva_pct) * 100),
+        retencion_defecto:  Math.round(parseFloat(form.retencion_pct || '0') * 100),
         notas:              form.notas || null,
       };
       await api.crear_basico(input);
@@ -237,7 +241,15 @@ export function ContratosPage() {
             </div>
 
             <Select label="Inmueble" required value={form.inmueble_id}
-              onChange={e => setForm(f => ({ ...f, inmueble_id: e.target.value }))}
+              onChange={e => {
+                const val = e.target.value;
+                const inm = inmueblesList.find(i => String(i.id) === val);
+                setForm(f => ({
+                  ...f,
+                  inmueble_id: val,
+                  tipo_documento_fiscal: inm?.uso_fiscal === 'no_vivienda' ? 'factura' : 'recibo',
+                }));
+              }}
               error={errors.inmueble_id}
             >
               <option value="">— Selecciona inmueble —</option>
@@ -267,19 +279,34 @@ export function ContratosPage() {
                 onChange={e => setForm(f => ({ ...f, fecha_fin_prevista: e.target.value }))} />
             </div>
 
-            <div className="grid grid-cols-3 gap-4">
+            <div className="grid grid-cols-2 gap-4">
               <Input label="Renta mensual (€)" required type="number" min="0" step="0.01"
                 value={form.renta_euros}
                 onChange={e => setForm(f => ({ ...f, renta_euros: e.target.value }))}
                 error={errors.renta_euros} placeholder="800,00" />
-              <Input label="IVA (%)" type="number" min="0" max="21" step="0.1"
-                value={form.iva_pct}
-                onChange={e => setForm(f => ({ ...f, iva_pct: e.target.value }))}
-                hint="0 para vivienda habitual" />
-              <Input label="Día de vencimiento" type="number" min="1" max="28"
-                value={form.dia_vencimiento}
-                onChange={e => setForm(f => ({ ...f, dia_vencimiento: e.target.value }))} />
+              <Select label="Tipo de documento" value={form.tipo_documento_fiscal}
+                onChange={e => setForm(f => ({ ...f, tipo_documento_fiscal: e.target.value }))}>
+                <SelectOption value="recibo">Recibo (sin IVA)</SelectOption>
+                <SelectOption value="factura">Factura (con IVA)</SelectOption>
+              </Select>
             </div>
+
+            {form.tipo_documento_fiscal === 'factura' && (
+              <div className="grid grid-cols-2 gap-4">
+                <Input label="IVA (%)" type="number" min="0" max="21" step="0.1"
+                  value={form.iva_pct}
+                  onChange={e => setForm(f => ({ ...f, iva_pct: e.target.value }))}
+                  placeholder="21" />
+                <Input label="Retención (%)" type="number" min="0" max="100" step="0.1"
+                  value={form.retencion_pct}
+                  onChange={e => setForm(f => ({ ...f, retencion_pct: e.target.value }))}
+                  hint="19 % habitual si el inquilino es empresario" />
+              </div>
+            )}
+
+            <Input label="Día de vencimiento" type="number" min="1" max="28"
+              value={form.dia_vencimiento}
+              onChange={e => setForm(f => ({ ...f, dia_vencimiento: e.target.value }))} />
 
             <Textarea label="Notas" value={form.notas} onChange={e => setForm(f => ({ ...f, notas: e.target.value }))} rows={2} />
           </div>
@@ -426,7 +453,9 @@ function EditarContratoBtn({ item, onDone }: { item: ContratoItem; onDone: () =>
     dia_vencimiento:    '5',
     plazo_pago_dias:    '7',
     forma_pago:         'transferencia',
+    tipo_documento_fiscal: 'recibo',
     iva_pct:            '0',
+    retencion_pct:      '0',
     cuenta_bancaria_id: '',
     notas:              '',
   });
@@ -455,7 +484,9 @@ function EditarContratoBtn({ item, onDone }: { item: ContratoItem; onDone: () =>
         dia_vencimiento:    String(detalle.dia_vencimiento ?? 5),
         plazo_pago_dias:    String(detalle.plazo_pago_dias ?? 7),
         forma_pago:         detalle.forma_pago ?? 'transferencia',
+        tipo_documento_fiscal: detalle.tipo_documento_fiscal ?? 'recibo',
         iva_pct:            String((detalle.iva_defecto ?? 0) / 100),
+        retencion_pct:      String((detalle.retencion_defecto ?? 0) / 100),
         cuenta_bancaria_id: detalle.cuenta_bancaria_id != null ? String(detalle.cuenta_bancaria_id) : '',
         notas:              detalle.notas ?? '',
       });
@@ -479,7 +510,9 @@ function EditarContratoBtn({ item, onDone }: { item: ContratoItem; onDone: () =>
         dia_vencimiento:    Number(form.dia_vencimiento),
         plazo_pago_dias:    Number(form.plazo_pago_dias),
         forma_pago:         form.forma_pago,
+        tipo_documento_fiscal: form.tipo_documento_fiscal,
         iva_defecto:        Math.round(parseFloat(form.iva_pct || '0') * 100),
+        retencion_defecto:  Math.round(parseFloat(form.retencion_pct || '0') * 100),
         cuenta_bancaria_id: form.cuenta_bancaria_id ? Number(form.cuenta_bancaria_id) : null,
         notas:              form.notas || null,
       });
@@ -503,7 +536,7 @@ function EditarContratoBtn({ item, onDone }: { item: ContratoItem; onDone: () =>
             <div className="flex flex-col gap-4">
               {!editableCompleto && (
                 <div className="rounded-md border border-[#d29922]/40 bg-[#d29922]/10 px-3 py-2 text-[13px] text-[#d29922]">
-                  Este contrato ya tiene facturas emitidas. El tipo, el inmueble, el arrendatario, la fecha de inicio, la renta y el IVA quedan bloqueados para no afectar a los documentos ya creados.
+                  Este contrato ya tiene facturas emitidas. El tipo, el inmueble, el arrendatario, la fecha de inicio, la renta, el tipo de documento, el IVA y la retención quedan bloqueados para no afectar a los documentos ya creados.
                 </div>
               )}
 
@@ -550,9 +583,20 @@ function EditarContratoBtn({ item, onDone }: { item: ContratoItem; onDone: () =>
               <div className="grid grid-cols-2 gap-4">
                 <Input label="Renta mensual (€)" type="number" min="0" step="0.01" value={form.renta_euros} disabled={!editableCompleto}
                   onChange={e => setForm(f => ({ ...f, renta_euros: e.target.value }))} />
-                <Input label="IVA (%)" type="number" min="0" max="21" step="0.1" value={form.iva_pct} disabled={!editableCompleto}
-                  onChange={e => setForm(f => ({ ...f, iva_pct: e.target.value }))} />
+                <Select label="Tipo de documento" value={form.tipo_documento_fiscal} disabled={!editableCompleto}
+                  onChange={e => setForm(f => ({ ...f, tipo_documento_fiscal: e.target.value }))}>
+                  <SelectOption value="recibo">Recibo (sin IVA)</SelectOption>
+                  <SelectOption value="factura">Factura (con IVA)</SelectOption>
+                </Select>
               </div>
+              {form.tipo_documento_fiscal === 'factura' && (
+                <div className="grid grid-cols-2 gap-4">
+                  <Input label="IVA (%)" type="number" min="0" max="21" step="0.1" value={form.iva_pct} disabled={!editableCompleto}
+                    onChange={e => setForm(f => ({ ...f, iva_pct: e.target.value }))} />
+                  <Input label="Retención (%)" type="number" min="0" max="100" step="0.1" value={form.retencion_pct} disabled={!editableCompleto}
+                    onChange={e => setForm(f => ({ ...f, retencion_pct: e.target.value }))} />
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-4">
                 <Input label="Día de vencimiento" type="number" min="1" max="28" value={form.dia_vencimiento}
                   onChange={e => setForm(f => ({ ...f, dia_vencimiento: e.target.value }))} />

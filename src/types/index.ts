@@ -31,6 +31,7 @@ export interface Titular {
   logotipo_ruta:     string | null;
   idioma:            string;
   plazo_pago_dias:   number;
+  carpeta_documentos: string | null;
   estado:            EstadoArchivo;
   notas:             string | null;
   creado_en:         string;

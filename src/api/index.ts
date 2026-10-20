@@ -71,7 +71,9 @@ export interface ContratoBasicoInput {
   dia_vencimiento?:   number;
   plazo_pago_dias?:   number;
   forma_pago?:        string;
+  tipo_documento_fiscal: string; // 'recibo' | 'factura'
   iva_defecto?:       number; // centésimas
+  retencion_defecto?: number; // centésimas
   notas?:             string | null;
 }
 
@@ -85,7 +87,9 @@ export interface ContratoBasicoUpdate {
   dia_vencimiento:    number;
   plazo_pago_dias:    number;
   forma_pago:         string;
+  tipo_documento_fiscal: string; // 'recibo' | 'factura'
   iva_defecto:        number; // centésimas
+  retencion_defecto:  number; // centésimas
   cuenta_bancaria_id: number | null;
   notas:              string | null;
 }
@@ -159,6 +163,8 @@ export interface FacturaDetalle {
   motivo_rectificacion:        string | null;
   factura_rectificativa_id:    number | null;
   pdf_ruta:                    string | null;
+  pdf_hash:                    string | null;
+  hash_registro:               string | null;
 }
 
 /** Forma real devuelta por listar_lineas_factura. */
@@ -609,5 +615,5 @@ export const cuentas = {
 };
 
 export const dashboard = {
-  resumen: () => invoke<ResumenDashboard>('resumen_dashboard'),
+  resumen: (titularId?: number | null) => invoke<ResumenDashboard>('resumen_dashboard', { titularId: titularId ?? null }),
 };

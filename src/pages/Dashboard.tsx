@@ -12,6 +12,7 @@ import { AlertRow }    from '@/components/dashboard/AlertRow';
 import { Button }      from '@/components/ui/button';
 import { dashboard, type ResumenDashboard } from '@/api';
 import { eur }         from '@/lib/utils';
+import { useTitular }  from '@/context/TitularContext';
 
 const EMPTY: ResumenDashboard = {
   inmuebles_ocupados: 0, inmuebles_disponibles: 0, inmuebles_no_disponibles: 0,
@@ -26,13 +27,15 @@ export function DashboardPage() {
   const [data, setData]   = useState<ResumenDashboard>(EMPTY);
   const [loading, setLoading] = useState(true);
   const navigate = useNavigate();
+  const { activoId } = useTitular();
 
   useEffect(() => {
-    dashboard.resumen()
+    setLoading(true);
+    dashboard.resumen(activoId)
       .then(setData)
       .catch(console.error)
       .finally(() => setLoading(false));
-  }, []);
+  }, [activoId]);
 
   const totalInmuebles = data.inmuebles_ocupados + data.inmuebles_disponibles + data.inmuebles_no_disponibles;
   const totalAlertas   = data.facturas_vencidas + data.gastos_vencidos +

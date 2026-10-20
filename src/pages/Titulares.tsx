@@ -1,5 +1,6 @@
 ﻿import { useEffect, useState, useCallback } from 'react';
-import { Plus, PencilLine, Archive, ArchiveRestore, Trash2, Mail, Phone, User, Building } from 'lucide-react';
+import { Plus, PencilLine, Archive, ArchiveRestore, Trash2, Mail, Phone, User, Building, FolderOpen, X } from 'lucide-react';
+import { open as elegirCarpeta } from '@tauri-apps/plugin-dialog';
 
 import { PageHeader }  from '@/components/layout/PageHeader';
 import { Button }      from '@/components/ui/button';
@@ -21,6 +22,7 @@ const BLANK: Partial<Omit<Titular,'id'|'codigo'|'creado_en'|'modificado_en'>> = 
   deducibilidad_iva: 'total',
   idioma: 'es',
   plazo_pago_dias: 30,
+  carpeta_documentos: null,
 };
 
 export function TitularesPage() {
@@ -68,6 +70,7 @@ export function TitularesPage() {
       email_facturacion: t.email_facturacion ?? undefined,
       idioma: t.idioma,
       plazo_pago_dias: t.plazo_pago_dias,
+      carpeta_documentos: t.carpeta_documentos,
       notas: t.notas ?? undefined,
     });
     setErrors({});
@@ -121,6 +124,7 @@ export function TitularesPage() {
         logotipo_ruta: null,
         idioma: form.idioma ?? 'es',
         plazo_pago_dias: Number(form.plazo_pago_dias ?? 30),
+        carpeta_documentos: form.carpeta_documentos?.trim() || null,
         estado: 'activo' as const,
         notas: form.notas?.trim() || null,
         archivado_en: null,
@@ -375,6 +379,41 @@ function TitularForm({
           <SelectOption value="pendiente">Pendiente</SelectOption>
         </Select>
         <Input label="Plazo de pago (días)" type="number" min="0" max="365" value={form.plazo_pago_dias ?? 30} onChange={e => onChange('plazo_pago_dias', Number(e.target.value))} />
+      </div>
+
+      <div>
+        <label className="block text-[12px] font-medium text-[#8b949e] mb-1.5">Carpeta de documentos</label>
+        <div className="flex items-center gap-2">
+          <Input
+            value={form.carpeta_documentos ?? ''}
+            readOnly
+            placeholder="Por defecto: dentro de los datos de la aplicación"
+            className="flex-1 font-mono text-[12px] cursor-default"
+          />
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={async () => {
+              const ruta = await elegirCarpeta({ directory: true, title: 'Elegir carpeta para los documentos de este titular' });
+              if (typeof ruta === 'string') onChange('carpeta_documentos', ruta);
+            }}
+          >
+            <FolderOpen size={13} /> Elegir…
+          </Button>
+          {form.carpeta_documentos && (
+            <button
+              type="button"
+              onClick={() => onChange('carpeta_documentos', null)}
+              className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]"
+              title="Usar la carpeta por defecto"
+            >
+              <X size={13} />
+            </button>
+          )}
+        </div>
+        <p className="text-[11px] text-[#484f58] mt-1">
+          Los PDF de las facturas de este titular se guardarán aquí en vez de en la carpeta por defecto.
+        </p>
       </div>
 
       <Textarea label="Notas" value={form.notas ?? ''} onChange={e => onChange('notas', e.target.value)} rows={2} placeholder="Observaciones internas…" />

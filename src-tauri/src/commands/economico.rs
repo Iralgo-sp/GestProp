@@ -7,6 +7,59 @@ use tauri_plugin_opener::OpenerExt;
 use crate::db::DbState;
 use crate::error::AppError;
 
+/// Huella SHA-256 (hex) de los datos congelados de una factura: cabecera +
+/// líneas, en un formato canónico y determinista. Pensada para poder
+/// demostrar después que el registro no se ha modificado — si cambia
+/// cualquier dato, el hash recalculado deja de coincidir con el guardado
+/// al emitir. No depende de si la fila sigue existiendo en otras tablas:
+/// solo de los valores propios de `factura`/`factura_linea`.
+fn calcular_hash_factura(conn: &Connection, factura_id: i64) -> rusqlite::Result<String> {
+    use sha2::{Digest, Sha256};
+
+    let (numero_completo, fecha_emision, periodo_desde, periodo_hasta,
+         titular_id, contrato_id, base_total, cuota_iva_total, retencion_total, total): (
+        Option<String>, Option<String>, Option<String>, Option<String>,
+        i64, Option<i64>, i64, i64, i64, i64,
+    ) = conn.query_row(
+        "SELECT numero_completo, fecha_emision, periodo_desde, periodo_hasta,
+                titular_id, contrato_id, base_total, cuota_iva_total, retencion_total, total
+         FROM factura WHERE id = ?1",
+        params![factura_id],
+        |row| Ok((
+            row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?,
+            row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?, row.get(8)?, row.get(9)?,
+        )),
+    )?;
+
+    let mut canon = format!(
+        "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+        numero_completo.unwrap_or_default(), fecha_emision.unwrap_or_default(),
+        periodo_desde.unwrap_or_default(), periodo_hasta.unwrap_or_default(),
+        titular_id, contrato_id.map(|v| v.to_string()).unwrap_or_default(),
+        base_total, cuota_iva_total, retencion_total, total,
+    );
+
+    let mut stmt = conn.prepare(
+        "SELECT orden, concepto, descripcion, base, tipo_iva, cuota_iva, tipo_retencion, cuota_retencion
+         FROM factura_linea WHERE factura_id = ?1 ORDER BY orden",
+    )?;
+    let lineas: Vec<(i64, String, Option<String>, i64, i64, i64, i64, i64)> = stmt
+        .query_map(params![factura_id], |row| Ok((
+            row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?,
+        )))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (orden, concepto, descripcion, base, tipo_iva, cuota_iva, tipo_ret, cuota_ret) in lineas {
+        canon.push_str(&format!(
+            "||{}|{}|{}|{}|{}|{}|{}|{}",
+            orden, concepto, descripcion.unwrap_or_default(), base, tipo_iva, cuota_iva, tipo_ret, cuota_ret,
+        ));
+    }
+
+    let mut hasher = Sha256::new();
+    hasher.update(canon.as_bytes());
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
 // ── Recálculo de estados derivados de asignaciones ────────────
 // El estado de cobro/pago/factura se calcula a partir de sus asignaciones
 // vigentes (salvo 'anulado'/'anulada', que son estados manuales). Ver
@@ -298,22 +351,23 @@ pub fn emitir_factura(id: i64, fecha_emision: Option<String>, app: tauri::AppHan
         "SELECT CAST(strftime('%Y', ?1) AS INTEGER)", params![fecha], |row| row.get(0),
     )?;
 
-    // Categoría fiscal del inmueble de la factura: vivienda (exenta de IVA, se
-    // documenta como "recibo") y local/negocio (sujeto a IVA, "factura") llevan
-    // series separadas, cada una ordinaria + rectificativa — 4 series por año,
+    // Tipo de documento fiscal: lo fija explícitamente el propio contrato
+    // ("recibo" sin IVA o "factura" con IVA y retención, editable en su ficha),
+    // no se deduce ya del uso fiscal del inmueble. Recibo/factura y
+    // ordinaria/rectificativa llevan series separadas — 4 por año,
     // configurables desde Configuración (prefijo y numeración de inicio).
-    let uso_fiscal: String = conn.query_row(
-        "SELECT COALESCE((SELECT i.uso_fiscal FROM factura f JOIN inmueble i ON i.id = f.inmueble_id WHERE f.id = ?1), 'vivienda')",
+    let documento: String = conn.query_row(
+        "SELECT COALESCE((SELECT c.tipo_documento_fiscal FROM factura f
+                           JOIN contrato c ON c.id = f.contrato_id WHERE f.id = ?1), 'recibo')",
         params![id], |row| row.get(0),
     )?;
-    let documento = if uso_fiscal == "no_vivienda" { "factura" } else { "recibo" };
     let tipo_serie = if es_rectificativa { "rectificativa" } else { "ordinaria" };
 
     let (prefijo_cfg, numero_inicial): (String, i64) = conn.query_row(
         "SELECT prefijo, numero_inicial FROM serie_factura_config WHERE titular_id = ?1 AND documento = ?2 AND tipo = ?3",
         params![titular_id, documento, tipo_serie],
         |row| Ok((row.get(0)?, row.get(1)?)),
-    ).unwrap_or_else(|_| (crate::commands::series::prefijo_defecto(documento, tipo_serie).to_string(), 1));
+    ).unwrap_or_else(|_| (crate::commands::series::prefijo_defecto(&documento, tipo_serie).to_string(), 1));
 
     let codigo_serie = format!("{}-{}-{}", documento.to_uppercase(), tipo_serie, ejercicio);
     let prefijo_nueva = format!("{}{}-", prefijo_cfg, ejercicio);
@@ -362,14 +416,42 @@ pub fn emitir_factura(id: i64, fecha_emision: Option<String>, app: tauri::AppHan
         )?;
     }
 
+    // Huella SHA-256 de los datos ya congelados de la factura (cabecera + líneas),
+    // para poder demostrar más adelante que no se ha modificado: si alguien altera
+    // la base de datos a mano, el hash recalculado ya no coincidirá con este.
+    let hash_registro = calcular_hash_factura(&conn, id)?;
+    conn.execute("UPDATE factura SET hash_registro = ?2 WHERE id = ?1", params![id, hash_registro])?;
+
     // Generar el PDF y guardar su ruta; si falla, la emisión ya hecha no se revierte
     // (el PDF es una representación, los datos ya están guardados — ver modelo de datos).
-    if let Ok(data_dir) = app.path().app_data_dir() {
-        let carpeta_base = data_dir.join("facturas");
+    // Cada titular puede fijar su propia carpeta de documentos (p. ej. una carpeta
+    // sincronizada en la nube); si no lo ha hecho, se usa la carpeta por defecto
+    // dentro de los datos de la aplicación.
+    let carpeta_personalizada: Option<String> = conn.query_row(
+        "SELECT t.carpeta_documentos FROM factura f JOIN titular t ON t.id = f.titular_id WHERE f.id = ?1",
+        params![id],
+        |row| row.get(0),
+    ).ok().flatten();
+
+    let carpeta_base = match carpeta_personalizada.filter(|c| !c.trim().is_empty()) {
+        Some(c) => Some(std::path::PathBuf::from(c)),
+        None => app.path().app_data_dir().ok().map(|d| d.join("facturas")),
+    };
+
+    if let Some(carpeta_base) = carpeta_base {
         if let Ok(ruta) = crate::pdf::generar_pdf_factura(&conn, id, &carpeta_base) {
+            // Huella del FICHERO PDF ya generado (bytes tal cual quedan en disco).
+            // No puede imprimirse dentro del propio PDF (cambiaría el archivo al
+            // añadirla); se guarda aparte para comparar el archivo contra la BD.
+            let pdf_hash = std::fs::read(&ruta).ok().map(|bytes| {
+                use sha2::{Digest, Sha256};
+                let mut hasher = Sha256::new();
+                hasher.update(&bytes);
+                format!("{:x}", hasher.finalize())
+            });
             let _ = conn.execute(
-                "UPDATE factura SET pdf_ruta = ?2 WHERE id = ?1",
-                params![id, ruta.to_string_lossy().to_string()],
+                "UPDATE factura SET pdf_ruta = ?2, pdf_hash = ?3 WHERE id = ?1",
+                params![id, ruta.to_string_lossy().to_string(), pdf_hash],
             );
         }
     }
@@ -415,6 +497,8 @@ pub struct FacturaDetalle {
     /// id de la rectificativa de esta factura, si existe.
     pub factura_rectificativa_id: Option<i64>,
     pub pdf_ruta:                Option<String>,
+    pub pdf_hash:                Option<String>,
+    pub hash_registro:           Option<String>,
 }
 
 #[tauri::command]
@@ -431,7 +515,7 @@ pub fn obtener_factura(id: i64, state: State<DbState>) -> Result<FacturaDetalle,
                 (SELECT codigo FROM factura WHERE id = f.factura_rectificada_id),
                 f.motivo_rectificacion,
                 (SELECT id FROM factura WHERE factura_rectificada_id = f.id),
-                f.pdf_ruta
+                f.pdf_ruta, f.pdf_hash, f.hash_registro
          FROM factura f
          LEFT JOIN factura_destinatario fd ON fd.factura_id = f.id
          LEFT JOIN arrendatario a ON a.id = fd.arrendatario_id
@@ -462,6 +546,8 @@ pub fn obtener_factura(id: i64, state: State<DbState>) -> Result<FacturaDetalle,
             motivo_rectificacion:      row.get(20)?,
             factura_rectificativa_id:  row.get(21)?,
             pdf_ruta:                  row.get(22)?,
+            pdf_hash:                  row.get(23)?,
+            hash_registro:             row.get(24)?,
         }),
     ).map_err(AppError::from)
 }

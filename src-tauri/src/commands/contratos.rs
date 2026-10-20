@@ -41,6 +41,8 @@ pub struct ContratoDetalle {
     pub plazo_pago_dias:           i64,
     pub forma_pago:                String,
     pub prorratear_primer_mes:     bool,
+    /// 'recibo' (sin IVA) o 'factura' (con IVA y retención configurables).
+    pub tipo_documento_fiscal:     String,
     pub iva_defecto:               i64,
     pub retencion_defecto:         i64,
     pub notas:                     Option<String>,
@@ -72,7 +74,9 @@ pub struct ContratoBasicoInput {
     pub dia_vencimiento:    Option<i64>,
     pub plazo_pago_dias:    Option<i64>,
     pub forma_pago:         Option<String>,
+    pub tipo_documento_fiscal: String, // 'recibo' | 'factura'
     pub iva_defecto:        Option<i64>,    // centésimas
+    pub retencion_defecto:  Option<i64>,    // centésimas
     pub notas:              Option<String>,
 }
 
@@ -137,7 +141,7 @@ pub fn obtener_contrato(id: i64, state: State<DbState>) -> Result<ContratoDetall
         "SELECT c.id, c.codigo, c.tipo, c.estado, c.fecha_firma, c.fecha_inicio, c.fecha_fin_prevista,
                 c.fecha_posesion, c.fecha_fin_real, c.motivo_fin, c.modalidad_factura,
                 c.dia_vencimiento, c.plazo_pago_dias, c.forma_pago, c.prorratear_primer_mes,
-                c.iva_defecto, c.retencion_defecto, c.notas, c.creado_en, c.modificado_en,
+                c.tipo_documento_fiscal, c.iva_defecto, c.retencion_defecto, c.notas, c.creado_en, c.modificado_en,
                 (SELECT ci.inmueble_id FROM contrato_inmueble ci
                  WHERE ci.contrato_id = c.id AND ci.es_principal = 1 LIMIT 1),
                 (SELECT cp.arrendatario_id FROM contrato_participante cp
@@ -164,16 +168,17 @@ pub fn obtener_contrato(id: i64, state: State<DbState>) -> Result<ContratoDetall
             plazo_pago_dias:       row.get(12)?,
             forma_pago:            row.get(13)?,
             prorratear_primer_mes: row.get(14)?,
-            iva_defecto:           row.get(15)?,
-            retencion_defecto:     row.get(16)?,
-            notas:                 row.get(17)?,
-            creado_en:             row.get(18)?,
-            modificado_en:         row.get(19)?,
-            inmueble_id:           row.get(20)?,
-            arrendatario_id:       row.get(21)?,
-            renta_importe:         row.get(22)?,
-            cuenta_bancaria_id:    row.get(23)?,
-            editable_completo:     row.get(24)?,
+            tipo_documento_fiscal: row.get(15)?,
+            iva_defecto:           row.get(16)?,
+            retencion_defecto:     row.get(17)?,
+            notas:                 row.get(18)?,
+            creado_en:             row.get(19)?,
+            modificado_en:         row.get(20)?,
+            inmueble_id:           row.get(21)?,
+            arrendatario_id:       row.get(22)?,
+            renta_importe:         row.get(23)?,
+            cuenta_bancaria_id:    row.get(24)?,
+            editable_completo:     row.get(25)?,
         }),
     ).map_err(AppError::from)
 }
@@ -183,17 +188,22 @@ pub fn crear_contrato_basico(data: ContratoBasicoInput, state: State<DbState>) -
     let conn = state.0.lock().unwrap();
     let codigo = crate::db::siguiente_codigo(&conn, "CTR", "contrato")?;
 
+    let es_recibo = data.tipo_documento_fiscal != "factura";
+    let iva_defecto = if es_recibo { 0 } else { data.iva_defecto.unwrap_or(0) };
+    let retencion_defecto = if es_recibo { 0 } else { data.retencion_defecto.unwrap_or(0) };
+
     conn.execute(
         "INSERT INTO contrato (codigo, tipo, fecha_inicio, fecha_fin_prevista,
              estado, modalidad_factura, dia_vencimiento, plazo_pago_dias,
-             forma_pago, prorratear_primer_mes, iva_defecto, retencion_defecto, notas)
-         VALUES (?1,?2,?3,?4,'pendiente_inicio','conjunta',?5,?6,?7,0,?8,0,?9)",
+             forma_pago, prorratear_primer_mes, tipo_documento_fiscal, iva_defecto, retencion_defecto, notas)
+         VALUES (?1,?2,?3,?4,'pendiente_inicio','conjunta',?5,?6,?7,0,?8,?9,?10,?11)",
         params![
             codigo, data.tipo, data.fecha_inicio, data.fecha_fin_prevista,
             data.dia_vencimiento.unwrap_or(5),
             data.plazo_pago_dias.unwrap_or(7),
             data.forma_pago.unwrap_or_else(|| "transferencia".into()),
-            data.iva_defecto.unwrap_or(0),
+            data.tipo_documento_fiscal,
+            iva_defecto, retencion_defecto,
             data.notas,
         ],
     )?;
@@ -227,7 +237,7 @@ pub fn crear_contrato_basico(data: ContratoBasicoInput, state: State<DbState>) -
         "SELECT id, codigo, tipo, estado, fecha_firma, fecha_inicio, fecha_fin_prevista,
                 fecha_posesion, fecha_fin_real, motivo_fin, modalidad_factura,
                 dia_vencimiento, plazo_pago_dias, forma_pago, prorratear_primer_mes,
-                iva_defecto, retencion_defecto, notas, creado_en, modificado_en
+                tipo_documento_fiscal, iva_defecto, retencion_defecto, notas, creado_en, modificado_en
          FROM contrato WHERE id = ?1",
         params![contrato_id],
         |row| Ok(ContratoDetalle {
@@ -246,11 +256,12 @@ pub fn crear_contrato_basico(data: ContratoBasicoInput, state: State<DbState>) -
             plazo_pago_dias:       row.get(12)?,
             forma_pago:            row.get(13)?,
             prorratear_primer_mes: row.get(14)?,
-            iva_defecto:           row.get(15)?,
-            retencion_defecto:     row.get(16)?,
-            notas:                 row.get(17)?,
-            creado_en:             row.get(18)?,
-            modificado_en:         row.get(19)?,
+            tipo_documento_fiscal: row.get(15)?,
+            iva_defecto:           row.get(16)?,
+            retencion_defecto:     row.get(17)?,
+            notas:                 row.get(18)?,
+            creado_en:             row.get(19)?,
+            modificado_en:         row.get(20)?,
             inmueble_id:           Some(data.inmueble_id),
             arrendatario_id:       Some(data.arrendatario_id),
             renta_importe:         Some(data.renta_importe),
@@ -277,7 +288,9 @@ pub struct ContratoBasicoUpdate {
     pub dia_vencimiento:    i64,
     pub plazo_pago_dias:    i64,
     pub forma_pago:         String,
+    pub tipo_documento_fiscal: String, // 'recibo' | 'factura'
     pub iva_defecto:        i64,   // centésimas
+    pub retencion_defecto:  i64,   // centésimas
     pub cuenta_bancaria_id: Option<i64>,
     pub notas:              Option<String>,
 }
@@ -285,6 +298,9 @@ pub struct ContratoBasicoUpdate {
 #[tauri::command]
 pub fn actualizar_contrato_basico(id: i64, data: ContratoBasicoUpdate, state: State<DbState>) -> Result<(), AppError> {
     let mut conn = state.0.lock().unwrap();
+    let es_recibo = data.tipo_documento_fiscal != "factura";
+    let iva_defecto = if es_recibo { 0 } else { data.iva_defecto };
+    let retencion_defecto = if es_recibo { 0 } else { data.retencion_defecto };
 
     let bloqueado: bool = conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM factura WHERE contrato_id = ?1 AND estado != 'borrador')",
@@ -294,8 +310,9 @@ pub fn actualizar_contrato_basico(id: i64, data: ContratoBasicoUpdate, state: St
     if bloqueado {
         // Ya hay facturas emitidas: solo se tocan campos operativos que no
         // afectan a lo ya facturado. Tipo, inmueble, arrendatario, fecha de
-        // inicio, renta e IVA quedan congelados. La cuenta de cobro sí se
-        // puede cambiar (solo afecta a facturas futuras).
+        // inicio, renta, tipo de documento fiscal, IVA y retención quedan
+        // congelados. La cuenta de cobro sí se puede cambiar (solo afecta a
+        // facturas futuras).
         conn.execute(
             "UPDATE contrato SET
                  fecha_fin_prevista = ?2,
@@ -316,20 +333,23 @@ pub fn actualizar_contrato_basico(id: i64, data: ContratoBasicoUpdate, state: St
 
     tx.execute(
         "UPDATE contrato SET
-             tipo               = ?2,
-             fecha_inicio       = ?3,
-             fecha_fin_prevista = ?4,
-             dia_vencimiento    = ?5,
-             plazo_pago_dias    = ?6,
-             forma_pago         = ?7,
-             iva_defecto        = ?8,
-             cuenta_bancaria_id = ?9,
-             notas              = ?10,
-             modificado_en      = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+             tipo                  = ?2,
+             fecha_inicio          = ?3,
+             fecha_fin_prevista    = ?4,
+             dia_vencimiento       = ?5,
+             plazo_pago_dias       = ?6,
+             forma_pago            = ?7,
+             tipo_documento_fiscal = ?8,
+             iva_defecto           = ?9,
+             retencion_defecto     = ?10,
+             cuenta_bancaria_id    = ?11,
+             notas                 = ?12,
+             modificado_en         = strftime('%Y-%m-%dT%H:%M:%fZ','now')
          WHERE id = ?1",
         params![
             id, data.tipo, data.fecha_inicio, data.fecha_fin_prevista,
-            data.dia_vencimiento, data.plazo_pago_dias, data.forma_pago, data.iva_defecto, data.cuenta_bancaria_id, data.notas,
+            data.dia_vencimiento, data.plazo_pago_dias, data.forma_pago,
+            data.tipo_documento_fiscal, iva_defecto, retencion_defecto, data.cuenta_bancaria_id, data.notas,
         ],
     )?;
 

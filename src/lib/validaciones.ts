@@ -67,3 +67,18 @@ export function validarCif(valor: string): boolean {
   // Letras ambiguas (C, D, F, G, J, L, M): aceptan dígito o letra
   return control === String(digitoControl) || control === letraControl;
 }
+
+/** Valida un IBAN mediante el dígito de control ISO 7064 (mod 97), válido para cualquier país. */
+export function validarIban(valor: string): boolean {
+  const v = normalizar(valor);
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(v)) return false;
+
+  // Mover los 4 primeros caracteres al final y convertir letras a números (A=10 … Z=35).
+  const reordenado = v.slice(4) + v.slice(0, 4);
+  const numerico = reordenado.replace(/[A-Z]/g, c => String(c.charCodeAt(0) - 55));
+  try {
+    return BigInt(numerico) % 97n === 1n;
+  } catch {
+    return false;
+  }
+}

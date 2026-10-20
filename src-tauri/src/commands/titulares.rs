@@ -35,6 +35,7 @@ pub struct Titular {
     pub logotipo_ruta:     Option<String>,
     pub idioma:            String,
     pub plazo_pago_dias:   i64,
+    pub carpeta_documentos: Option<String>,
     pub estado:            String,
     pub notas:             Option<String>,
     pub creado_en:         String,
@@ -61,6 +62,7 @@ pub struct TitularInput {
     pub email_facturacion: Option<String>,
     pub idioma:            Option<String>,
     pub plazo_pago_dias:   Option<i64>,
+    pub carpeta_documentos: Option<String>,
     pub notas:             Option<String>,
 }
 
@@ -86,11 +88,12 @@ fn map_titular(row: &rusqlite::Row) -> rusqlite::Result<Titular> {
         logotipo_ruta:     row.get(17)?,
         idioma:            row.get(18)?,
         plazo_pago_dias:   row.get(19)?,
-        estado:            row.get(20)?,
-        notas:             row.get(21)?,
-        creado_en:         row.get(22)?,
-        modificado_en:     row.get(23)?,
-        archivado_en:      row.get(24)?,
+        carpeta_documentos: row.get(20)?,
+        estado:            row.get(21)?,
+        notas:             row.get(22)?,
+        creado_en:         row.get(23)?,
+        modificado_en:     row.get(24)?,
+        archivado_en:      row.get(25)?,
     })
 }
 
@@ -98,7 +101,7 @@ const SELECT_COLS: &str =
     "id, codigo, tipo_persona, nombre, nif, nombre_comercial, telefono, email,
      direccion, cp, municipio, provincia, domicilio_fiscal, pais_residencia,
      regimen_iva, deducibilidad_iva, email_facturacion, logotipo_ruta, idioma,
-     plazo_pago_dias, estado, notas, creado_en, modificado_en, archivado_en";
+     plazo_pago_dias, carpeta_documentos, estado, notas, creado_en, modificado_en, archivado_en";
 
 #[tauri::command]
 pub fn listar_titulares(state: State<DbState>) -> Result<Vec<Titular>, AppError> {
@@ -125,8 +128,8 @@ pub fn crear_titular(data: TitularInput, state: State<DbState>) -> Result<Titula
         "INSERT INTO titular (codigo, tipo_persona, nombre, nif, nombre_comercial,
              telefono, email, direccion, cp, municipio, provincia, domicilio_fiscal,
              pais_residencia, regimen_iva, deducibilidad_iva, email_facturacion,
-             idioma, plazo_pago_dias, notas)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19)",
+             idioma, plazo_pago_dias, carpeta_documentos, notas)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20)",
         params![
             codigo,
             data.tipo_persona.unwrap_or_else(|| "fisica".into()),
@@ -146,6 +149,7 @@ pub fn crear_titular(data: TitularInput, state: State<DbState>) -> Result<Titula
             data.email_facturacion,
             data.idioma.unwrap_or_else(|| "es".into()),
             data.plazo_pago_dias.unwrap_or(30),
+            data.carpeta_documentos,
             data.notas,
         ],
     )?;
@@ -162,9 +166,9 @@ pub fn actualizar_titular(id: i64, data: TitularInput, state: State<DbState>) ->
              telefono=?5, email=?6, direccion=?7, cp=?8, municipio=?9, provincia=?10,
              domicilio_fiscal=?11, pais_residencia=?12, regimen_iva=?13,
              deducibilidad_iva=?14, email_facturacion=?15, idioma=?16,
-             plazo_pago_dias=?17, notas=?18,
+             plazo_pago_dias=?17, carpeta_documentos=?18, notas=?19,
              modificado_en=strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         WHERE id=?19",
+         WHERE id=?20",
         params![
             data.tipo_persona.unwrap_or_else(|| "fisica".into()),
             data.nombre,
@@ -177,6 +181,7 @@ pub fn actualizar_titular(id: i64, data: TitularInput, state: State<DbState>) ->
             data.email_facturacion,
             data.idioma.unwrap_or_else(|| "es".into()),
             data.plazo_pago_dias.unwrap_or(30),
+            data.carpeta_documentos,
             data.notas, id,
         ],
     )?;
