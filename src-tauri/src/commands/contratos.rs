@@ -19,6 +19,7 @@ pub struct ContratoListItem {
     pub inmueble_nombre:    Option<String>,
     pub inmueble_direccion: Option<String>,
     // join: arrendatario principal
+    pub arrendatario_id:    Option<i64>,
     pub arrendatario_nombre: Option<String>,
     // condición renta activa
     pub renta_importe:      Option<i64>,
@@ -99,7 +100,7 @@ pub fn listar_contratos(titular_id: Option<i64>, state: State<DbState>) -> Resul
     let sql = format!("
         SELECT c.id, c.codigo, c.tipo, c.estado, c.fecha_inicio, c.fecha_fin_prevista, c.fecha_fin_real,
                i.codigo, i.nombre, i.direccion,
-               pa.nombre,
+               pa.arrendatario_id, pa.nombre,
                (SELECT cc.importe FROM contrato_condicion cc
                 WHERE cc.contrato_id = c.id AND cc.concepto = 'renta'
                 ORDER BY cc.fecha_efecto DESC LIMIT 1) AS renta
@@ -107,14 +108,14 @@ pub fn listar_contratos(titular_id: Option<i64>, state: State<DbState>) -> Resul
         LEFT JOIN contrato_inmueble ci ON ci.contrato_id = c.id AND ci.es_principal = 1
         LEFT JOIN inmueble i ON i.id = ci.inmueble_id
         LEFT JOIN (
-            SELECT cp.contrato_id, arr.nombre
+            SELECT cp.contrato_id, cp.arrendatario_id, arr.nombre
             FROM contrato_participante cp
             JOIN arrendatario arr ON arr.id = cp.arrendatario_id
             WHERE cp.fecha_hasta IS NULL
             GROUP BY cp.contrato_id
         ) pa ON pa.contrato_id = c.id
         WHERE 1=1 {}
-        ORDER BY c.estado = 'activo' DESC, c.fecha_inicio DESC
+        ORDER BY c.estado = 'activo' DESC, pa.nombre ASC, c.fecha_inicio DESC
     ", titular_filter);
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map([], |row| Ok(ContratoListItem {
@@ -128,8 +129,9 @@ pub fn listar_contratos(titular_id: Option<i64>, state: State<DbState>) -> Resul
         inmueble_codigo:     row.get(7)?,
         inmueble_nombre:     row.get(8)?,
         inmueble_direccion:  row.get(9)?,
-        arrendatario_nombre: row.get(10)?,
-        renta_importe:       row.get(11)?,
+        arrendatario_id:     row.get(10)?,
+        arrendatario_nombre: row.get(11)?,
+        renta_importe:       row.get(12)?,
     }))?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }

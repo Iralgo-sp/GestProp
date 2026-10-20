@@ -1,7 +1,7 @@
-﻿import { useEffect, useState, useCallback } from 'react';
+﻿import React, { useEffect, useState, useCallback } from 'react';
 import {
   Plus, FileText, Calendar, ArrowRight,
-  PlayCircle, XCircle, Search, Trash2, PencilLine, Receipt, Shield,
+  PlayCircle, XCircle, Search, Trash2, PencilLine, Receipt, Shield, ChevronDown, ChevronUp,
 } from 'lucide-react';
 import { PageHeader }  from '@/components/layout/PageHeader';
 import { Button }      from '@/components/ui/button';
@@ -33,6 +33,7 @@ interface ContratoItem {
   inmueble_codigo: string | null;
   inmueble_nombre: string | null;
   inmueble_direccion: string | null;
+  arrendatario_id: number | null;
   arrendatario_nombre: string | null;
   renta_importe: number | null;
 }
@@ -215,7 +216,7 @@ export function ContratosPage() {
           <EmptyState hasItems={items.length > 0} onNew={openNew} />
         ) : (
           <>
-            <ContratoTable items={activos}    title="Activos"     onActivar={handleActivar} onLoad={load} onEliminar={handleEliminar} />
+            <ContratoTable items={activos}    title="Activos"     onActivar={handleActivar} onLoad={load} onEliminar={handleEliminar} grouped />
             <ContratoTable items={pendientes} title="Pendientes"  onActivar={handleActivar} onLoad={load} onEliminar={handleEliminar} />
             <ContratoTable items={cerrados}   title="Finalizados" onActivar={handleActivar} onLoad={load} onEliminar={handleEliminar} />
           </>
@@ -330,16 +331,89 @@ export function ContratosPage() {
 
 // ── Tabla de contratos ────────────────────────────────────────
 
+function ContratoRow({
+  c, onActivar, onLoad, onEliminar, indent,
+}: {
+  c: ContratoItem;
+  onActivar: (id: number) => void;
+  onLoad: () => void;
+  onEliminar: (item: ContratoItem) => void;
+  indent?: boolean;
+}) {
+  return (
+    <tr className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
+      <td className={indent ? 'pl-12 pr-8 py-3' : 'px-8 py-3'}>
+        <span className="font-mono text-[13px] text-[#8b949e]">{c.codigo}</span>
+      </td>
+      <td className="px-8 py-3"><Badge variant="muted">{TIPO_LABEL[c.tipo] ?? c.tipo}</Badge></td>
+      <td className="px-8 py-3 max-w-[160px]">
+        {c.inmueble_codigo && <p className="text-[12px] text-[#484f58]">{c.inmueble_codigo}</p>}
+        <p className="text-[#e6edf3] truncate">{c.inmueble_nombre ?? c.inmueble_direccion ?? '—'}</p>
+      </td>
+      <td className="px-8 py-3 text-[#e6edf3]">{c.arrendatario_nombre ?? '—'}</td>
+      <td className="px-8 py-3">
+        <div className="flex items-center gap-1 text-[13px] text-[#8b949e]">
+          <Calendar size={11} className="opacity-50" />
+          {c.fecha_inicio}
+          {(c.fecha_fin_prevista || c.fecha_fin_real) && (
+            <><ArrowRight size={10} />{c.fecha_fin_real ?? c.fecha_fin_prevista}</>
+          )}
+        </div>
+      </td>
+      <td className="px-8 py-3 text-[#e6edf3] font-medium tabular-nums">
+        {c.renta_importe != null ? eur(c.renta_importe) + '/mes' : '—'}
+      </td>
+      <td className="px-8 py-3">
+        <Badge variant={ESTADO_VARIANT[c.estado] ?? 'muted'}>{ESTADO_LABEL[c.estado] ?? c.estado}</Badge>
+      </td>
+      <td className="px-8 py-3">
+        <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+          <DocumentosBtn entidadTipo="contrato" entidadId={c.id} />
+          <EditarContratoBtn item={c} onDone={onLoad} />
+          <FianzaBtn contratoId={c.id} />
+          {c.estado === 'pendiente_inicio' && (
+            <button onClick={() => onActivar(c.id)} title="Activar" className="flex h-7 w-7 items-center justify-center rounded text-[#3fb950] hover:bg-[#3fb950]/10">
+              <PlayCircle size={14} />
+            </button>
+          )}
+          {c.estado === 'activo' && (
+            <>
+              <GenerarFacturaBtn contratoId={c.id} onDone={onLoad} />
+              <FinalizarBtn id={c.id} onDone={onLoad} />
+            </>
+          )}
+          <button onClick={() => onEliminar(c)} title="Eliminar definitivamente" className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
+            <Trash2 size={13} />
+          </button>
+        </div>
+      </td>
+    </tr>
+  );
+}
+
 function ContratoTable({
-  items, title, onActivar, onLoad, onEliminar,
+  items, title, onActivar, onLoad, onEliminar, grouped,
 }: {
   items:      ContratoItem[];
   title:      string;
   onActivar:  (id: number) => void;
   onLoad:     () => void;
   onEliminar: (item: ContratoItem) => void;
+  grouped?:   boolean;
 }) {
   if (items.length === 0) return null;
+
+  // Agrupar por arrendatario cuando se pide
+  const groups: { key: string; nombre: string; contratos: ContratoItem[] }[] = [];
+  if (grouped) {
+    const seen = new Map<string, number>();
+    for (const c of items) {
+      const key = String(c.arrendatario_id ?? c.arrendatario_nombre ?? '__sin__');
+      if (!seen.has(key)) { seen.set(key, groups.length); groups.push({ key, nombre: c.arrendatario_nombre ?? '—', contratos: [] }); }
+      groups[seen.get(key)!].contratos.push(c);
+    }
+  }
+
   return (
     <section>
       <h3 className="px-8 py-2 text-[11px] font-semibold uppercase tracking-widest text-[#484f58] border-b border-[#21262d]">
@@ -354,52 +428,34 @@ function ContratoTable({
           </tr>
         </thead>
         <tbody>
-          {items.map(c => (
-            <tr key={c.id} className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
-              <td className="px-8 py-3"><span className="font-mono text-[13px] text-[#8b949e]">{c.codigo}</span></td>
-              <td className="px-8 py-3"><Badge variant="muted">{TIPO_LABEL[c.tipo] ?? c.tipo}</Badge></td>
-              <td className="px-8 py-3 max-w-[160px]">
-                {c.inmueble_codigo && <p className="text-[12px] text-[#484f58]">{c.inmueble_codigo}</p>}
-                <p className="text-[#e6edf3] truncate">{c.inmueble_nombre ?? c.inmueble_direccion ?? '—'}</p>
-              </td>
-              <td className="px-8 py-3 text-[#e6edf3]">{c.arrendatario_nombre ?? '—'}</td>
-              <td className="px-8 py-3">
-                <div className="flex items-center gap-1 text-[13px] text-[#8b949e]">
-                  <Calendar size={11} className="opacity-50" />
-                  {c.fecha_inicio}
-                  {(c.fecha_fin_prevista || c.fecha_fin_real) && (
-                    <><ArrowRight size={10} />{c.fecha_fin_real ?? c.fecha_fin_prevista}</>
-                  )}
-                </div>
-              </td>
-              <td className="px-8 py-3 text-[#e6edf3] font-medium tabular-nums">
-                {c.renta_importe != null ? eur(c.renta_importe) + '/mes' : '—'}
-              </td>
-              <td className="px-8 py-3">
-                <Badge variant={ESTADO_VARIANT[c.estado] ?? 'muted'}>{ESTADO_LABEL[c.estado] ?? c.estado}</Badge>
-              </td>
-              <td className="px-8 py-3">
-                <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                  <DocumentosBtn entidadTipo="contrato" entidadId={c.id} />
-                  <EditarContratoBtn item={c} onDone={onLoad} />
-                  <FianzaBtn contratoId={c.id} />
-                  {c.estado === 'pendiente_inicio' && (
-                    <button onClick={() => onActivar(c.id)} title="Activar" className="flex h-7 w-7 items-center justify-center rounded text-[#3fb950] hover:bg-[#3fb950]/10">
-                      <PlayCircle size={14} />
-                    </button>
-                  )}
-                  {c.estado === 'activo' && (
-                    <>
-                      <GenerarFacturaBtn contratoId={c.id} onDone={onLoad} />
-                      <FinalizarBtn id={c.id} onDone={onLoad} />
-                    </>
-                  )}
-                  <button onClick={() => onEliminar(c)} title="Eliminar definitivamente" className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
-                    <Trash2 size={13} />
-                  </button>
-                </div>
-              </td>
-            </tr>
+          {grouped ? groups.map(g => (
+            <React.Fragment key={g.key}>
+              {g.contratos.length > 1 && (
+                <tr className="border-b border-[#30363d] bg-[#0d1117]">
+                  <td colSpan={8} className="px-8 py-2">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-3">
+                        <span className="text-[13px] font-semibold text-[#e6edf3]">{g.nombre}</span>
+                        <span className="text-[12px] text-[#484f58]">{g.contratos.length} contratos</span>
+                      </div>
+                      <div className="flex items-center gap-4">
+                        <span className="text-[12px] text-[#8b949e]">
+                          Total <span className="text-[#e6edf3] font-medium tabular-nums">
+                            {eur(g.contratos.reduce((s, c) => s + (c.renta_importe ?? 0), 0))}/mes
+                          </span>
+                        </span>
+                        <FacturarGrupoBtn contratos={g.contratos} onDone={onLoad} />
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+              )}
+              {g.contratos.map(c => (
+                <ContratoRow key={c.id} c={c} onActivar={onActivar} onLoad={onLoad} onEliminar={onEliminar} indent={g.contratos.length > 1} />
+              ))}
+            </React.Fragment>
+          )) : items.map(c => (
+            <ContratoRow key={c.id} c={c} onActivar={onActivar} onLoad={onLoad} onEliminar={onEliminar} />
           ))}
         </tbody>
       </table>
@@ -731,6 +787,73 @@ function FacturarEnBloqueBtn({ contratosActivos, onDone }: { contratosActivos: C
   );
 }
 
+function FacturarGrupoBtn({ contratos, onDone }: { contratos: ContratoItem[]; onDone: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [mes, setMes] = useState(() => new Date().toISOString().slice(0, 7));
+  const [saving, setSaving] = useState(false);
+  const activos = contratos.filter(c => c.estado === 'activo');
+
+  async function handleGenerar() {
+    const desde = `${mes}-01`;
+    const hasta = finDeMes(mes);
+    setSaving(true);
+    try {
+      const codigos: string[] = [];
+      for (const c of activos) {
+        const f = await apiFac.crear_borrador(c.id, desde, hasta);
+        codigos.push(f.codigo);
+      }
+      setOpen(false);
+      await message(
+        `${codigos.length} borradores creados: ${codigos.join(', ')}. Ábrelos en Facturación para emitirlos.`,
+        { title: 'Borradores creados', kind: 'info' },
+      );
+      onDone();
+    } catch (e: any) {
+      await message(e?.mensaje ?? String(e), { title: 'Error al generar facturas', kind: 'error' });
+    } finally { setSaving(false); }
+  }
+
+  return (
+    <>
+      <button
+        onClick={e => { e.stopPropagation(); setOpen(true); }}
+        title={`Facturar los ${activos.length} contratos juntos`}
+        className="flex items-center gap-1 rounded px-2 h-6 text-[12px] font-medium text-[#58a6ff] hover:bg-[#58a6ff]/10 border border-[#58a6ff]/30"
+      >
+        <Receipt size={12} /> Facturar grupo
+      </button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent
+          title="Facturar grupo"
+          description={`Genera ${activos.length} borradores para ${activos[0]?.arrendatario_nombre ?? 'este inquilino'} en un solo paso`}
+          className="max-w-md"
+        >
+          <Input label="Mes a facturar" type="month" value={mes} onChange={e => setMes(e.target.value)} />
+          <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d]">
+            {activos.map(c => (
+              <div key={c.id} className="flex items-center justify-between px-3 py-2 text-[13px]">
+                <span className="text-[#e6edf3]">{c.inmueble_nombre ?? c.inmueble_direccion ?? c.codigo}</span>
+                <span className="text-[#8b949e] tabular-nums">{c.renta_importe != null ? eur(c.renta_importe) + '/mes' : '—'}</span>
+              </div>
+            ))}
+            <div className="flex items-center justify-between px-3 py-2 text-[13px] font-semibold">
+              <span className="text-[#8b949e]">Total</span>
+              <span className="text-[#e6edf3] tabular-nums">{eur(activos.reduce((s, c) => s + (c.renta_importe ?? 0), 0))}/mes</span>
+            </div>
+          </div>
+          <DialogFooter>
+            <DialogClose asChild><Button size="sm" variant="secondary">Cancelar</Button></DialogClose>
+            <Button size="sm" variant="primary" onClick={handleGenerar} disabled={saving}>
+              {saving ? 'Creando…' : `Crear ${activos.length} borradores`}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
 function GenerarFacturaBtn({ contratoId, onDone }: { contratoId: number; onDone: () => void }) {
   const [open, setOpen] = useState(false);
   const [mes, setMes] = useState(() => new Date().toISOString().slice(0, 7));
@@ -784,6 +907,14 @@ const TIPO_MOV_LABEL: Record<string, string> = {
   devuelta_inquilino:   'Devuelta al inquilino',
   retenida:             'Retenida',
 };
+const ESTADO_FIANZA_LABEL: Record<string, string> = {
+  pendiente:  'Pendiente de cobro',
+  recibida:   'Recibida',
+  depositada: 'Depositada',
+  devuelta:   'Devuelta',
+  retenida:   'Retenida',
+  cerrada:    'Cerrada',
+};
 const ESTADO_FIANZA_VARIANT: Record<string, 'ok'|'warn'|'default'|'muted'|'danger'> = {
   pendiente:  'warn',
   recibida:   'default',
@@ -815,6 +946,7 @@ function FianzaBtn({ contratoId }: { contratoId: number }) {
   async function toggleExpand(f: FianzaListItem) {
     if (expandedId === f.id) { setExpandedId(null); return; }
     setExpandedId(f.id);
+    setMovForm(prev => ({ ...prev, importe_euros: (f.importe_pactado / 100).toFixed(2) }));
     try { setMovimientos(await apiFianzas.movimientos(f.id)); }
     catch (e) { console.error(e); }
   }
@@ -832,7 +964,15 @@ function FianzaBtn({ contratoId }: { contratoId: number }) {
       });
       setNuevaOpen(false);
       setNuevaForm({ tipo: 'fianza_legal', importe_euros: '', mensualidades: '', notas: '' });
-      await load();
+      const updated = await apiFianzas.listar_contrato(contratoId);
+      setFianzasList(updated);
+      // auto-expandir la recién creada (última de la lista, id más alto)
+      if (updated.length > 0) {
+        const newest = updated[0];
+        setExpandedId(newest.id);
+        setMovimientos([]);
+        setMovForm(f2 => ({ ...f2, importe_euros: (newest.importe_pactado / 100).toFixed(2) }));
+      }
     } catch (e: any) {
       await message(e?.mensaje ?? String(e), { title: 'No se pudo crear la fianza', kind: 'error' });
     } finally { setSaving(false); }
@@ -878,7 +1018,10 @@ function FianzaBtn({ contratoId }: { contratoId: number }) {
                         {f.organismo_nombre && ` · ${f.organismo_nombre}`}
                       </p>
                     </div>
-                    <Badge variant={ESTADO_FIANZA_VARIANT[f.estado] ?? 'muted'}>{f.estado}</Badge>
+                    <div className="flex items-center gap-2">
+                      <Badge variant={ESTADO_FIANZA_VARIANT[f.estado] ?? 'muted'}>{ESTADO_FIANZA_LABEL[f.estado] ?? f.estado}</Badge>
+                      {expandedId === f.id ? <ChevronUp size={14} className="text-[#8b949e]" /> : <ChevronDown size={14} className="text-[#8b949e]" />}
+                    </div>
                   </button>
                   {expandedId === f.id && (
                     <div className="border-t border-[#21262d] px-3 py-3 flex flex-col gap-3">
