@@ -1,6 +1,7 @@
 ﻿import { useEffect, useState, useCallback } from 'react';
 import {
-  Plus, ArrowUpCircle, Search, CalendarClock, CheckCircle2, Clock, XCircle, Pause, Play, Flag,
+  Plus, ArrowUpCircle, Search, CalendarClock, CheckCircle2, Clock, XCircle, Pause, Play, Flag, Trash2,
+  Paperclip, FileText, ExternalLink, Pencil,
 } from 'lucide-react';
 import { PageHeader }  from '@/components/layout/PageHeader';
 import { Button }      from '@/components/ui/button';
@@ -10,10 +11,12 @@ import { Select, SelectOption } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/ui/dialog';
 import { confirm, message } from '@/components/ui/confirm-dialog';
 import {
-  gastos as api, proveedores as apiProv, previsiones as apiPrev,
-  type GastoRegistrarInput, type GastoListItem,
+  gastos as api, proveedores as apiProv, previsiones as apiPrev, documentos as apiDocs,
+  type GastoRegistrarInput, type GastoLineaInput, type GastoListItem, type DocItem,
   type PrevisionListItem, type PrevisionInput, type OcurrenciaPendiente,
+  type GastoDetalle,
 } from '@/api';
+import { open as openFileDialog } from '@tauri-apps/plugin-dialog';
 import type { Proveedor } from '@/types';
 import { useTitular } from '@/context/TitularContext';
 import { eur, fDate } from '@/lib/utils';
@@ -49,21 +52,24 @@ export function GastosPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch]   = useState('');
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [editingId, setEditingId]   = useState<number | null>(null);
   const [saving, setSaving]         = useState(false);
   const [provList, setProvList]     = useState<Proveedor[]>([]);
 
   const [form, setForm] = useState({
-    tipo_documento:   'factura',
-    proveedor_id:     '',
-    numero_documento: '',
-    fecha_documento:  new Date().toISOString().slice(0, 10),
-    fecha_vencimiento:'',
-    descripcion:      '',
-    base_euros:       '',
-    iva_pct:          '21',
-    retencion_pct:    '0',
-    notas:            '',
+    tipo_documento:    'factura',
+    proveedor_id:      '',
+    numero_documento:  '',
+    fecha_documento:   new Date().toISOString().slice(0, 10),
+    fecha_vencimiento: '',
+    descripcion:       '',
+    retencion_pct:     '0',
+    notas:             '',
   });
+
+  type LineaForm = { concepto: string; base: string; iva_pct: string };
+  const LINEA_BLANK: LineaForm = { concepto: '', base: '', iva_pct: '21' };
+  const [lineas, setLineas] = useState<LineaForm[]>([{ ...LINEA_BLANK }]);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
@@ -77,27 +83,68 @@ export function GastosPage() {
 
   function openNew() {
     apiProv.listar().then(setProvList);
+    setEditingId(null);
     setForm({
       tipo_documento: 'factura', proveedor_id: '', numero_documento: '',
       fecha_documento: new Date().toISOString().slice(0, 10), fecha_vencimiento: '',
-      descripcion: '', base_euros: '', iva_pct: '21', retencion_pct: '0', notas: '',
+      descripcion: '', retencion_pct: '0', notas: '',
     });
+    setLineas([{ ...LINEA_BLANK }]);
     setErrors({});
     setDialogOpen(true);
   }
 
+  async function openEdit(g: GastoListItem) {
+    apiProv.listar().then(setProvList);
+    setEditingId(g.id);
+    setErrors({});
+    setDialogOpen(true);
+    try {
+      const detalle: GastoDetalle = await api.obtener(g.id);
+      setForm({
+        tipo_documento:    detalle.tipo_documento,
+        proveedor_id:      detalle.proveedor_id ? String(detalle.proveedor_id) : '',
+        numero_documento:  detalle.numero_documento ?? '',
+        fecha_documento:   detalle.fecha_documento ?? '',
+        fecha_vencimiento: detalle.fecha_vencimiento ?? '',
+        descripcion:       detalle.descripcion ?? '',
+        retencion_pct:     detalle.retencion > 0
+          ? String(detalle.retencion / (detalle.lineas.reduce((s, l) => s + l.base, 0) || 1) * 100)
+          : '0',
+        notas:             detalle.notas ?? '',
+      });
+      setLineas(
+        detalle.lineas.length > 0
+          ? detalle.lineas.map(l => ({
+              concepto: l.concepto ?? '',
+              base:     (l.base / 100).toFixed(2),
+              iva_pct:  String(l.tipo_iva / 100),
+            }))
+          : [{ ...LINEA_BLANK }]
+      );
+    } catch (err: any) {
+      await message(err?.mensaje ?? String(err), { title: 'No se pudo cargar el gasto', kind: 'error' });
+      setDialogOpen(false);
+    }
+  }
+
   async function handleSave() {
     const e: Record<string, string> = {};
-    if (!form.base_euros || Number(form.base_euros) <= 0) e.base_euros = 'La base debe ser mayor que 0';
+    const hasBase = lineas.some(l => parseFloat(l.base) > 0);
+    if (!hasBase) e.lineas = 'Añade al menos una línea con importe';
     if (Object.keys(e).length > 0) { setErrors(e); return; }
     setSaving(true);
     try {
-      const base      = Math.round(parseFloat(form.base_euros) * 100);
-      const ivaPct    = parseFloat(form.iva_pct) / 100;
-      const retPct    = parseFloat(form.retencion_pct) / 100;
-      const cuota_iva = Math.round(base * ivaPct);
-      const retencion = Math.round(base * retPct);
-
+      const lineasInput: GastoLineaInput[] = lineas
+        .filter(l => parseFloat(l.base) > 0)
+        .map(l => ({
+          concepto: l.concepto.trim() || null,
+          base:     Math.round(parseFloat(l.base) * 100),
+          tipo_iva: Math.round(parseFloat(l.iva_pct) * 100),
+        }));
+      const retencion = Math.round(
+        lineasInput.reduce((s, l) => s + l.base, 0) * parseFloat(form.retencion_pct) / 100
+      );
       const input: GastoRegistrarInput = {
         tipo_documento:    form.tipo_documento,
         proveedor_id:      form.proveedor_id ? Number(form.proveedor_id) : null,
@@ -106,16 +153,62 @@ export function GastosPage() {
         fecha_vencimiento: form.fecha_vencimiento || null,
         descripcion:       form.descripcion || null,
         titular_id:        activoId!,
-        base,
-        cuota_iva,
+        lineas:            lineasInput,
         retencion,
         notas:             form.notas || null,
       };
-      await api.registrar(input);
+      if (editingId !== null) {
+        await api.actualizar(editingId, input);
+      } else {
+        await api.registrar(input);
+      }
       setDialogOpen(false);
       await load();
-    } catch (err) { console.error(err); }
-    finally { setSaving(false); }
+    } catch (err: any) {
+      await message(err?.mensaje ?? String(err), { title: editingId ? 'Error al actualizar' : 'Error al registrar', kind: 'error' });
+    } finally { setSaving(false); }
+  }
+
+  // ── Documentos adjuntos ────────────────────────────────────
+  const [docsGasto, setDocsGasto]       = useState<GastoListItem | null>(null);
+  const [docsDialogOpen, setDocsDialog] = useState(false);
+  const [docs, setDocs]                 = useState<DocItem[]>([]);
+  const [docsLoading, setDocsLoading]   = useState(false);
+
+  async function openDocsDialog(g: GastoListItem) {
+    setDocsGasto(g); setDocs([]); setDocsDialog(true); setDocsLoading(true);
+    try { setDocs(await apiDocs.listar_entidad('gasto', g.id)); }
+    catch (e) { console.error(e); }
+    finally { setDocsLoading(false); }
+  }
+
+  async function handleAdjuntar() {
+    const selected = await openFileDialog({
+      title: 'Seleccionar factura o documento',
+      filters: [{ name: 'Documentos', extensions: ['pdf', 'png', 'jpg', 'jpeg', 'tif', 'tiff'] }],
+    });
+    if (!selected || typeof selected !== 'string') return;
+    const name = selected.replace(/\\/g, '/').split('/').pop() ?? 'documento';
+    try {
+      const doc = await apiDocs.adjuntar('gasto', docsGasto!.id, selected, 'factura_proveedor', name, null, null);
+      setDocs(ds => [doc, ...ds]);
+    } catch (err: any) {
+      await message(err?.mensaje ?? String(err), { title: 'Error al adjuntar', kind: 'error' });
+    }
+  }
+
+  async function handleAbrirDoc(d: DocItem) {
+    try { await apiDocs.abrir(d.documento_id); }
+    catch (err: any) { await message(err?.mensaje ?? String(err), { title: 'No se pudo abrir', kind: 'error' }); }
+  }
+
+  async function handleEliminarDoc(d: DocItem) {
+    const ok = await confirm(`¿Eliminar "${d.nombre}"? El archivo también se borrará del disco.`, { title: 'Eliminar documento', kind: 'warning' });
+    if (!ok) return;
+    try {
+      await apiDocs.eliminar(d.documento_id);
+      setDocs(ds => ds.filter(x => x.documento_id !== d.documento_id));
+    } catch (err: any) { await message(err?.mensaje ?? String(err), { title: 'Error al eliminar', kind: 'error' }); }
   }
 
   const filtered = items.filter(i => {
@@ -130,13 +223,12 @@ export function GastosPage() {
     .filter(i => i.estado === 'registrado')
     .reduce((s, i) => s + i.total, 0);
 
-  // Calcula los importes para el preview del formulario
-  const basePreview     = parseFloat(form.base_euros) || 0;
-  const ivaPctNum       = parseFloat(form.iva_pct) || 0;
-  const retPctNum       = parseFloat(form.retencion_pct) || 0;
-  const cuotaPreview    = basePreview * ivaPctNum / 100;
-  const retenPreview    = basePreview * retPctNum / 100;
-  const totalPreview    = basePreview + cuotaPreview - retenPreview;
+  // Cálculos en tiempo real para el preview del formulario
+  const basePrev  = lineas.reduce((s, l) => s + (parseFloat(l.base) || 0), 0);
+  const ivaPrev   = lineas.reduce((s, l) => s + (parseFloat(l.base) || 0) * (parseFloat(l.iva_pct) || 0) / 100, 0);
+  const retPctNum = parseFloat(form.retencion_pct) || 0;
+  const retenPrev = basePrev * retPctNum / 100;
+  const totalPrev = basePrev + ivaPrev - retenPrev;
 
   return (
     <>
@@ -180,8 +272,8 @@ export function GastosPage() {
               <table className="w-full text-[16px]">
                 <thead>
                   <tr className="border-b border-[#30363d] text-left">
-                    {['Código','Tipo','Fecha','Descripción','Base','IVA','Total','Pendiente','Estado'].map((h, i) => (
-                      <th key={h} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" style={i === 0 ? { paddingLeft: '32px' } : undefined}>{h}</th>
+                    {['Código','Tipo','Fecha','Descripción','Base','IVA','Total','Pendiente','Estado',''].map((h, i) => (
+                      <th key={h+i} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" style={i === 0 ? { paddingLeft: '32px' } : undefined}>{h}</th>
                     ))}
                   </tr>
                 </thead>
@@ -207,6 +299,20 @@ export function GastosPage() {
                       <td className="px-8 py-3">
                         <Badge variant={ESTADO_VARIANT[g.estado] ?? 'muted'}>{g.estado}</Badge>
                       </td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-1">
+                          <button onClick={e => { e.stopPropagation(); openEdit(g); }}
+                            title="Editar gasto"
+                            className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#58a6ff]/10 hover:text-[#58a6ff]">
+                            <Pencil size={14} />
+                          </button>
+                          <button onClick={e => { e.stopPropagation(); openDocsDialog(g); }}
+                            title="Documentos adjuntos"
+                            className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#58a6ff]/10 hover:text-[#58a6ff]">
+                            <Paperclip size={15} />
+                          </button>
+                        </div>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -215,7 +321,7 @@ export function GastosPage() {
           </div>
 
           <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-            <DialogContent title="Registrar gasto" description="Factura o recibo de un proveedor" className="max-w-xl">
+            <DialogContent title={editingId ? 'Editar gasto' : 'Registrar gasto'} description="Factura o recibo de un proveedor" className="max-w-2xl">
               <div className="flex flex-col gap-4">
                 <div className="grid grid-cols-2 gap-4">
                   <Select label="Tipo de documento" value={form.tipo_documento} onChange={e => setForm(f => ({ ...f, tipo_documento: e.target.value }))}>
@@ -249,37 +355,109 @@ export function GastosPage() {
                     onChange={e => setForm(f => ({ ...f, fecha_vencimiento: e.target.value }))} />
                 </div>
 
-                <div className="grid grid-cols-3 gap-4">
-                  <MoneyInput label="Base imponible (€)" required
-                    value={form.base_euros}
-                    onChange={v => setForm(f => ({ ...f, base_euros: v }))}
-                    error={errors.base_euros} placeholder="0,00" />
-                  <Input label="IVA (%)" type="number" min="0" max="21" step="1"
-                    value={form.iva_pct}
-                    onChange={e => setForm(f => ({ ...f, iva_pct: e.target.value }))} />
-                  <Input label="Retención (%)" type="number" min="0" max="100" step="1"
-                    value={form.retencion_pct}
-                    onChange={e => setForm(f => ({ ...f, retencion_pct: e.target.value }))} />
+                {/* ── Editor de líneas ── */}
+                <div>
+                  <div className="grid gap-2 mb-1 px-1" style={{ gridTemplateColumns: '1fr 110px 88px 80px 32px' }}>
+                    {['Concepto / descripción', 'Base neta (€)', 'IVA', 'Cuota', ''].map(h => (
+                      <span key={h} className="text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">{h}</span>
+                    ))}
+                  </div>
+                  {lineas.map((l, i) => {
+                    const baseN  = parseFloat(l.base) || 0;
+                    const cuotaN = baseN * (parseFloat(l.iva_pct) || 0) / 100;
+                    const inputCls = 'w-full h-9 rounded border border-[#30363d] bg-[#0d1117] px-2.5 text-[15px] text-[#e6edf3] placeholder:text-[#484f58] outline-none focus:border-[#58a6ff]';
+                    return (
+                      <div key={i} className="grid gap-2 mb-2 items-center" style={{ gridTemplateColumns: '1fr 110px 88px 80px 32px' }}>
+                        <input className={inputCls} placeholder="Descripción de la línea"
+                          value={l.concepto} onChange={e => setLineas(ls => ls.map((x, j) => j === i ? { ...x, concepto: e.target.value } : x))} />
+                        <input className={`${inputCls} text-right tabular-nums`} type="number" min="0" step="0.01" placeholder="0,00"
+                          value={l.base} onChange={e => setLineas(ls => ls.map((x, j) => j === i ? { ...x, base: e.target.value } : x))} />
+                        <select className={`${inputCls} cursor-pointer`}
+                          value={l.iva_pct} onChange={e => setLineas(ls => ls.map((x, j) => j === i ? { ...x, iva_pct: e.target.value } : x))}>
+                          <option value="0">0 %</option>
+                          <option value="4">4 %</option>
+                          <option value="10">10 %</option>
+                          <option value="21">21 %</option>
+                        </select>
+                        <span className="text-right text-[15px] text-[#8b949e] tabular-nums pr-1">
+                          {cuotaN > 0 ? eur(Math.round(cuotaN * 100)) : '—'}
+                        </span>
+                        <button onClick={() => setLineas(ls => ls.filter((_, j) => j !== i))}
+                          disabled={lineas.length === 1}
+                          className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149] disabled:opacity-30 disabled:cursor-not-allowed">
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    );
+                  })}
+                  {errors.lineas && <p className="text-[13px] text-[#f85149] mt-1">{errors.lineas}</p>}
+                  <button onClick={() => setLineas(ls => [...ls, { ...LINEA_BLANK }])}
+                    className="flex items-center gap-1.5 mt-1 text-[14px] text-[#58a6ff] hover:text-[#79c0ff]">
+                    <Plus size={13} /> Añadir línea
+                  </button>
                 </div>
 
-                {basePreview > 0 && (
-                  <div className="flex items-center justify-between rounded-md bg-[#161b22] border border-[#30363d] py-2.5 text-[15px]" style={{ paddingLeft: '12px', paddingRight: '12px' }}>
-                    <span className="text-[#484f58]">
-                      {eur(Math.round(basePreview * 100))} base
-                      {cuotaPreview > 0 && ` + ${eur(Math.round(cuotaPreview * 100))} IVA`}
-                      {retenPreview > 0 && ` − ${eur(Math.round(retenPreview * 100))} ret.`}
-                    </span>
-                    <span className="font-medium text-[#e6edf3]">= {eur(Math.round(totalPreview * 100))}</span>
+                {/* ── Retención + totales ── */}
+                <div className="flex items-end gap-4">
+                  <div style={{ width: '110px' }}>
+                    <Input label="Retención (%)" type="number" min="0" max="100" step="1"
+                      value={form.retencion_pct}
+                      onChange={e => setForm(f => ({ ...f, retencion_pct: e.target.value }))} />
                   </div>
-                )}
+                  {basePrev > 0 && (
+                    <div className="flex-1 flex items-center justify-between rounded-md bg-[#161b22] border border-[#30363d] text-[15px]" style={{ padding: '10px 12px' }}>
+                      <span className="text-[#484f58]">
+                        {eur(Math.round(basePrev * 100))} base
+                        {ivaPrev > 0 && ` + ${eur(Math.round(ivaPrev * 100))} IVA`}
+                        {retenPrev > 0 && ` − ${eur(Math.round(retenPrev * 100))} ret.`}
+                      </span>
+                      <span className="font-medium text-[#e6edf3]">= {eur(Math.round(totalPrev * 100))}</span>
+                    </div>
+                  )}
+                </div>
 
                 <Textarea label="Notas" value={form.notas} onChange={e => setForm(f => ({ ...f, notas: e.target.value }))} rows={2} />
               </div>
               <DialogFooter>
                 <DialogClose asChild><Button size="sm" variant="secondary">Cancelar</Button></DialogClose>
                 <Button size="sm" variant="primary" onClick={handleSave} disabled={saving}>
-                  {saving ? 'Guardando…' : 'Registrar gasto'}
+                  {saving ? 'Guardando…' : editingId ? 'Guardar cambios' : 'Registrar gasto'}
                 </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+
+          {/* ── Diálogo documentos adjuntos ── */}
+          <Dialog open={docsDialogOpen} onOpenChange={setDocsDialog}>
+            <DialogContent title={`Documentos — ${docsGasto?.codigo ?? ''}`} description="Facturas y documentos adjuntos a este gasto" className="max-w-lg">
+              <div className="flex flex-col gap-2">
+                {docsLoading ? (
+                  <p className="text-center text-[#484f58] py-8">Cargando…</p>
+                ) : docs.length === 0 ? (
+                  <p className="text-center text-[#484f58] py-8 text-[15px]">Sin documentos adjuntos</p>
+                ) : docs.map(d => (
+                  <div key={d.documento_id} className="flex items-center gap-3 rounded-md border border-[#30363d] bg-[#161b22] px-3 py-2.5">
+                    <FileText size={17} className="text-[#58a6ff] shrink-0" />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-[15px] text-[#e6edf3] truncate">{d.nombre}</p>
+                      {d.fecha_documento && <p className="text-[13px] text-[#484f58]">{fDate(d.fecha_documento)}</p>}
+                    </div>
+                    <button onClick={() => handleAbrirDoc(d)} title="Abrir"
+                      className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#58a6ff]/10 hover:text-[#58a6ff]">
+                      <ExternalLink size={14} />
+                    </button>
+                    <button onClick={() => handleEliminarDoc(d)} title="Eliminar"
+                      className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <DialogFooter>
+                <Button size="sm" variant="secondary" onClick={handleAdjuntar}>
+                  <Paperclip size={14} /> Adjuntar PDF
+                </Button>
+                <DialogClose asChild><Button size="sm" variant="primary">Cerrar</Button></DialogClose>
               </DialogFooter>
             </DialogContent>
           </Dialog>

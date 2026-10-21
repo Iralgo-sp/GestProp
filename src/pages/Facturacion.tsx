@@ -465,10 +465,10 @@ function FacturaDetailDialog({ facturaId, onClose, onNavigate, onChanged }: {
                 ) : (
                   <div key={l.id} className="flex items-center justify-between gap-3 px-3 py-2.5 text-[15px]">
                     <div className="flex-1 min-w-0">
-                      <span className="text-[#e6edf3]">{l.descripcion ?? conceptoLabel(l)}</span>
-                      <span className="ml-2 text-[14px] text-[#484f58]">
-                        {conceptoLabel(l)}{l.tipo_iva > 0 ? ` · IVA ${l.tipo_iva / 100}%` : ''}
-                      </span>
+                      <p className="text-[#e6edf3]">{l.descripcion ?? conceptoLabel(l)}</p>
+                      {l.tipo_iva > 0 && (
+                        <p className="text-[14px] text-[#484f58]">IVA {l.tipo_iva / 100}%</p>
+                      )}
                     </div>
                     <span className="text-[#e6edf3] font-medium tabular-nums shrink-0">{eur(l.base)}</span>
                     {esBorrador && (

@@ -361,6 +361,9 @@ export interface Proveedor {
   telefono:         string | null;
   email:            string | null;
   direccion:        string | null;
+  cp:               string | null;
+  municipio:        string | null;
+  provincia:        string | null;
   domicilio_fiscal: string | null;
   pais_residencia:  string;
   categorias:       number[] | null; // IDs de categoría

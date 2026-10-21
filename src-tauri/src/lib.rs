@@ -114,6 +114,8 @@ pub fn run() {
             commands::economico::anular_asignacion_cobro,
             commands::economico::listar_gastos,
             commands::economico::registrar_gasto,
+            commands::economico::obtener_gasto,
+            commands::economico::actualizar_gasto,
             commands::economico::listar_pagos,
             commands::economico::registrar_pago,
             commands::economico::obtener_pago,

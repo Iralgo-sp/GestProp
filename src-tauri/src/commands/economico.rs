@@ -1227,21 +1227,28 @@ pub struct GastoListItem {
     pub pagado:           i64,
     pub pendiente:        i64,
     pub proveedor_nombre: Option<String>,
+    pub proveedor_id:     Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct GastoLineaInput {
+    pub concepto: Option<String>,
+    pub base:     i64,   // céntimos
+    pub tipo_iva: i64,   // centésimas (2100 = 21 %)
 }
 
 #[derive(Debug, Deserialize)]
 pub struct GastoInput {
-    pub tipo_documento:  String,
-    pub proveedor_id:    Option<i64>,
-    pub numero_documento: Option<String>,
-    pub fecha_documento: Option<String>,
+    pub tipo_documento:    String,
+    pub proveedor_id:      Option<i64>,
+    pub numero_documento:  Option<String>,
+    pub fecha_documento:   Option<String>,
     pub fecha_vencimiento: Option<String>,
-    pub descripcion:     Option<String>,
-    pub titular_id:      i64,
-    pub base:            i64,   // céntimos
-    pub cuota_iva:       Option<i64>,
-    pub retencion:       Option<i64>,
-    pub notas:           Option<String>,
+    pub descripcion:       Option<String>,
+    pub titular_id:        Option<i64>,
+    pub lineas:            Vec<GastoLineaInput>,
+    pub retencion:         Option<i64>,
+    pub notas:             Option<String>,
 }
 
 #[tauri::command]
@@ -1258,7 +1265,7 @@ pub fn listar_gastos(titular_id: Option<i64>, state: State<DbState>) -> Result<V
                          WHERE pa.gasto_id = g.id AND pa.anulada = 0), 0) AS pagado,
                g.total - COALESCE((SELECT SUM(pa.importe) FROM pago_asignacion pa
                                    WHERE pa.gasto_id = g.id AND pa.anulada = 0), 0) AS pendiente,
-               p.nombre
+               p.nombre, g.proveedor_id
         FROM gasto g
         LEFT JOIN proveedor p ON p.id = g.proveedor_id
         WHERE g.estado != 'anulado' {}
@@ -1281,6 +1288,7 @@ pub fn listar_gastos(titular_id: Option<i64>, state: State<DbState>) -> Result<V
         pagado:           row.get(11)?,
         pendiente:        row.get(12)?,
         proveedor_nombre: row.get(13)?,
+        proveedor_id:     row.get(14)?,
     }))?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
@@ -1288,10 +1296,15 @@ pub fn listar_gastos(titular_id: Option<i64>, state: State<DbState>) -> Result<V
 #[tauri::command]
 pub fn registrar_gasto(data: GastoInput, state: State<DbState>) -> Result<GastoListItem, AppError> {
     let conn = state.0.lock().unwrap();
+    let titular_id = data.titular_id.ok_or_else(|| AppError {
+        codigo:  "TITULAR_REQUERIDO".into(),
+        mensaje: "Selecciona un titular para registrar el gasto.".into(),
+    })?;
     let codigo = crate::db::siguiente_codigo(&conn, "GAS", "gasto")?;
-    let iva     = data.cuota_iva.unwrap_or(0);
-    let ret     = data.retencion.unwrap_or(0);
-    let total   = data.base + iva - ret;
+    let base_total: i64 = data.lineas.iter().map(|l| l.base).sum();
+    let iva_total:  i64 = data.lineas.iter().map(|l| (l.base * l.tipo_iva + 5000) / 10000).sum();
+    let ret   = data.retencion.unwrap_or(0);
+    let total = base_total + iva_total - ret;
     conn.execute(
         "INSERT INTO gasto (codigo, tipo_documento, proveedor_id, numero_documento,
              fecha_documento, fecha_vencimiento, descripcion, titular_id,
@@ -1301,25 +1314,157 @@ pub fn registrar_gasto(data: GastoInput, state: State<DbState>) -> Result<GastoL
         params![
             codigo, data.tipo_documento, data.proveedor_id, data.numero_documento,
             data.fecha_documento, data.fecha_vencimiento, data.descripcion,
-            data.titular_id, data.base, iva, ret, total, data.notas,
+            titular_id, base_total, iva_total, ret, total, data.notas,
         ],
     )?;
-    let id = conn.last_insert_rowid();
+    let gasto_id = conn.last_insert_rowid();
+    for (pos, linea) in data.lineas.iter().enumerate() {
+        let cuota = (linea.base * linea.tipo_iva + 5000) / 10000;
+        conn.execute(
+            "INSERT INTO gasto_linea (gasto_id, concepto, base, tipo_iva, cuota_iva, posicion)
+             VALUES (?1,?2,?3,?4,?5,?6)",
+            params![gasto_id, linea.concepto, linea.base, linea.tipo_iva, cuota, pos as i64],
+        )?;
+    }
+    Ok(GastoListItem {
+        id: gasto_id,
+        codigo,
+        tipo_documento:    data.tipo_documento,
+        numero_documento:  data.numero_documento,
+        fecha_documento:   data.fecha_documento,
+        fecha_vencimiento: data.fecha_vencimiento,
+        descripcion:       data.descripcion,
+        base:       base_total,
+        cuota_iva:  iva_total,
+        total,
+        estado:     "registrado".into(),
+        pagado:     0,
+        pendiente:  total,
+        proveedor_nombre: None,
+        proveedor_id: data.proveedor_id,
+    })
+}
+
+// ── Obtener / actualizar gasto ────────────────────────────────
+
+#[derive(Debug, Serialize)]
+pub struct GastoLineaItem {
+    pub id:        i64,
+    pub concepto:  Option<String>,
+    pub base:      i64,
+    pub tipo_iva:  i64,
+    pub cuota_iva: i64,
+    pub posicion:  i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct GastoDetalle {
+    pub id:                i64,
+    pub tipo_documento:    String,
+    pub proveedor_id:      Option<i64>,
+    pub numero_documento:  Option<String>,
+    pub fecha_documento:   Option<String>,
+    pub fecha_vencimiento: Option<String>,
+    pub descripcion:       Option<String>,
+    pub retencion:         i64,
+    pub notas:             Option<String>,
+    pub lineas:            Vec<GastoLineaItem>,
+}
+
+#[tauri::command]
+pub fn obtener_gasto(id: i64, state: State<DbState>) -> Result<GastoDetalle, AppError> {
+    let conn = state.0.lock().unwrap();
+    let mut detalle: GastoDetalle = conn.query_row(
+        "SELECT id, tipo_documento, proveedor_id, numero_documento,
+                fecha_documento, fecha_vencimiento, descripcion, retencion, notas
+         FROM gasto WHERE id = ?1",
+        [id],
+        |row| Ok(GastoDetalle {
+            id:                row.get(0)?,
+            tipo_documento:    row.get(1)?,
+            proveedor_id:      row.get(2)?,
+            numero_documento:  row.get(3)?,
+            fecha_documento:   row.get(4)?,
+            fecha_vencimiento: row.get(5)?,
+            descripcion:       row.get(6)?,
+            retencion:         row.get(7)?,
+            notas:             row.get(8)?,
+            lineas:            vec![],
+        }),
+    )?;
+    let mut stmt = conn.prepare(
+        "SELECT id, concepto, base, tipo_iva, cuota_iva, posicion
+         FROM gasto_linea WHERE gasto_id = ?1 ORDER BY posicion, id",
+    )?;
+    let lineas = stmt.query_map([id], |row| Ok(GastoLineaItem {
+        id:        row.get(0)?,
+        concepto:  row.get(1)?,
+        base:      row.get(2)?,
+        tipo_iva:  row.get(3)?,
+        cuota_iva: row.get(4)?,
+        posicion:  row.get(5)?,
+    }))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    detalle.lineas = lineas;
+    Ok(detalle)
+}
+
+#[tauri::command]
+pub fn actualizar_gasto(id: i64, data: GastoInput, state: State<DbState>) -> Result<GastoListItem, AppError> {
+    let conn = state.0.lock().unwrap();
+    let base_total: i64 = data.lineas.iter().map(|l| l.base).sum();
+    let iva_total:  i64 = data.lineas.iter().map(|l| (l.base * l.tipo_iva + 5000) / 10000).sum();
+    let ret   = data.retencion.unwrap_or(0);
+    let total = base_total + iva_total - ret;
+    conn.execute(
+        "UPDATE gasto SET tipo_documento=?1, proveedor_id=?2, numero_documento=?3,
+                fecha_documento=?4, fecha_vencimiento=?5, descripcion=?6,
+                base=?7, cuota_iva=?8, total=?9, retencion=?10, notas=?11
+         WHERE id=?12",
+        params![
+            data.tipo_documento, data.proveedor_id, data.numero_documento,
+            data.fecha_documento, data.fecha_vencimiento, data.descripcion,
+            base_total, iva_total, total, ret, data.notas,
+            id,
+        ],
+    )?;
+    conn.execute("DELETE FROM gasto_linea WHERE gasto_id = ?1", [id])?;
+    for (pos, linea) in data.lineas.iter().enumerate() {
+        let cuota = (linea.base * linea.tipo_iva + 5000) / 10000;
+        conn.execute(
+            "INSERT INTO gasto_linea (gasto_id, concepto, base, tipo_iva, cuota_iva, posicion)
+             VALUES (?1,?2,?3,?4,?5,?6)",
+            params![id, linea.concepto, linea.base, linea.tipo_iva, cuota, pos as i64],
+        )?;
+    }
+    let codigo: String = conn.query_row(
+        "SELECT codigo FROM gasto WHERE id=?1", [id], |r| r.get(0),
+    )?;
+    let estado: String = conn.query_row(
+        "SELECT estado FROM gasto WHERE id=?1", [id], |r| r.get(0),
+    )?;
+    let pagado: i64 = conn.query_row(
+        "SELECT COALESCE(SUM(importe),0) FROM pago_asignacion WHERE gasto_id=?1 AND anulada=0",
+        [id], |r| r.get(0),
+    ).unwrap_or(0);
+    let proveedor_nombre: Option<String> = data.proveedor_id.and_then(|pid|
+        conn.query_row("SELECT nombre FROM proveedor WHERE id=?1", [pid], |r| r.get(0)).ok()
+    );
     Ok(GastoListItem {
         id,
         codigo,
-        tipo_documento: data.tipo_documento,
-        numero_documento: data.numero_documento,
-        fecha_documento: data.fecha_documento,
+        tipo_documento:    data.tipo_documento,
+        numero_documento:  data.numero_documento,
+        fecha_documento:   data.fecha_documento,
         fecha_vencimiento: data.fecha_vencimiento,
-        descripcion: data.descripcion,
-        base: data.base,
-        cuota_iva: iva,
+        descripcion:       data.descripcion,
+        base:       base_total,
+        cuota_iva:  iva_total,
         total,
-        estado: "registrado".into(),
-        pagado: 0,
-        pendiente: total,
-        proveedor_nombre: None,
+        estado,
+        pagado,
+        pendiente:  total - pagado,
+        proveedor_nombre,
+        proveedor_id: data.proveedor_id,
     })
 }
 

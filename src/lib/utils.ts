@@ -62,6 +62,17 @@ export function formatNif(v: string): string {
   return c;
 }
 
+/** Limpia un IBAN quitando espacios y poniendo en mayúsculas */
+export function cleanIban(v: string): string {
+  return v.replace(/\s+/g, '').toUpperCase();
+}
+
+/** Formatea un IBAN en grupos de 4: ES9121000418... → ES91 2100 0418 … */
+export function formatIban(v: string | null | undefined): string {
+  if (!v) return '';
+  return cleanIban(v).replace(/(.{4})/g, '$1 ').trimEnd();
+}
+
 /** Diferencia en días entre hoy y una fecha ISO (positivo = futuro) */
 export function diasHasta(iso: string): number {
   const hoy  = new Date(); hoy.setHours(0,0,0,0);

@@ -160,6 +160,18 @@ fn carpeta_entidad(
             }
         }
 
+        "gasto" => {
+            let proveedor: Option<String> = conn.query_row(
+                "SELECT p.nombre FROM gasto g JOIN proveedor p ON p.id = g.proveedor_id WHERE g.id = ?1",
+                [entidad_id], |r| r.get(0),
+            ).ok();
+            if let Some(nombre) = proveedor {
+                Ok(base.join("Proveedores").join(safe_name(&nombre)).join("Facturas recibidas"))
+            } else {
+                Ok(base.join("Gastos"))
+            }
+        }
+
         "proveedor" => {
             let nombre: String = conn.query_row(
                 "SELECT nombre FROM proveedor WHERE id = ?1",

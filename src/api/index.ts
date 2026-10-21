@@ -349,18 +349,23 @@ export const proveedores = {
 
 // ── Gastos ────────────────────────────────────────────────────
 
+export interface GastoLineaInput {
+  concepto?: string | null;
+  base:      number;  // céntimos
+  tipo_iva:  number;  // centésimas (2100 = 21 %)
+}
+
 export interface GastoRegistrarInput {
-  tipo_documento:   string;
-  proveedor_id?:    number | null;
+  tipo_documento:    string;
+  proveedor_id?:     number | null;
   numero_documento?: string | null;
-  fecha_documento?: string | null;
+  fecha_documento?:  string | null;
   fecha_vencimiento?: string | null;
-  descripcion?:     string | null;
-  titular_id:       number;
-  base:             number; // céntimos
-  cuota_iva:        number; // céntimos
-  retencion:        number; // céntimos
-  notas?:           string | null;
+  descripcion?:      string | null;
+  titular_id:        number;
+  lineas:            GastoLineaInput[];
+  retencion?:        number;  // céntimos
+  notas?:            string | null;
 }
 
 /** Forma real devuelta por listar_gastos/registrar_gasto. */
@@ -379,11 +384,36 @@ export interface GastoListItem {
   pagado:             number; // céntimos
   pendiente:          number; // céntimos
   proveedor_nombre:   string | null;
+  proveedor_id:       number | null;
+}
+
+export interface GastoLineaItem {
+  id:        number;
+  concepto:  string | null;
+  base:      number; // céntimos
+  tipo_iva:  number; // centésimas
+  cuota_iva: number; // céntimos
+  posicion:  number;
+}
+
+export interface GastoDetalle {
+  id:                number;
+  tipo_documento:    string;
+  proveedor_id:      number | null;
+  numero_documento:  string | null;
+  fecha_documento:   string | null;
+  fecha_vencimiento: string | null;
+  descripcion:       string | null;
+  retencion:         number; // céntimos
+  notas:             string | null;
+  lineas:            GastoLineaItem[];
 }
 
 export const gastos = {
   listar:    (titularId?: number | null) => invoke<GastoListItem[]>('listar_gastos', { titularId: titularId ?? null }),
-  registrar: (data: GastoRegistrarInput) => invoke<GastoListItem>('registrar_gasto', { data }),
+  registrar: (data: GastoRegistrarInput)  => invoke<GastoListItem>('registrar_gasto', { data }),
+  obtener:   (id: number)                 => invoke<GastoDetalle>('obtener_gasto', { id }),
+  actualizar:(id: number, data: GastoRegistrarInput) => invoke<GastoListItem>('actualizar_gasto', { id, data }),
   // pendientes de implementar en backend (imputación/repercusión/anulación de gasto)
   imputaciones: (id: number) => invoke<GastoImputacion[]>('listar_imputaciones_gasto', { gastoId: id }),
   repercusiones:(id: number) => invoke<GastoRepercusion[]>('listar_repercusiones_gasto', { gastoId: id }),

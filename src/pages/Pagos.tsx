@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
-import { Plus, ArrowUpCircle, Search, Link2, Ban, Trash2 } from 'lucide-react';
+import { Plus, ArrowUpCircle, Search, Link2, Ban, Trash2, CreditCard } from 'lucide-react';
 import { PageHeader }  from '@/components/layout/PageHeader';
 import { Button }      from '@/components/ui/button';
 import { Badge }       from '@/components/ui/badge';
@@ -37,16 +37,19 @@ const ESTADO_LABEL: Record<string, string> = {
   anulado:     'Anulado',
 };
 
+const today = new Date().toISOString().slice(0, 10);
+
 // ── Página ────────────────────────────────────────────────────
 
 export function PagosPage() {
   const { activoId } = useTitular();
-  const [items, setItems]   = useState<PagoListItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [search, setSearch]   = useState('');
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [saving, setSaving]         = useState(false);
-  const [provList, setProvList]     = useState<Proveedor[]>([]);
+  const [items, setItems]                     = useState<PagoListItem[]>([]);
+  const [gastosPendientes, setGastosPendientes] = useState<GastoListItem[]>([]);
+  const [loading, setLoading]                 = useState(true);
+  const [search, setSearch]                   = useState('');
+  const [dialogOpen, setDialogOpen]           = useState(false);
+  const [saving, setSaving]                   = useState(false);
+  const [provList, setProvList]               = useState<Proveedor[]>([]);
 
   const [form, setForm] = useState({
     fecha:          new Date().toISOString().slice(0, 10),
@@ -60,7 +63,14 @@ export function PagosPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    try { setItems(await api.listar(activoId)); }
+    try {
+      const [pagosData, gastosData] = await Promise.all([
+        api.listar(activoId),
+        apiGas.listar(activoId),
+      ]);
+      setItems(pagosData);
+      setGastosPendientes(gastosData.filter(g => g.estado === 'registrado' && g.pendiente > 0));
+    }
     catch (e) { console.error(e); }
     finally { setLoading(false); }
   }, [activoId]);
@@ -96,7 +106,9 @@ export function PagosPage() {
       await api.registrar(input);
       setDialogOpen(false);
       await load();
-    } catch (err) { console.error(err); }
+    } catch (err: any) {
+      await message(err?.mensaje ?? String(err), { title: 'Error al guardar', kind: 'error' });
+    }
     finally { setSaving(false); }
   }
 
@@ -112,22 +124,28 @@ export function PagosPage() {
     return !q || i.codigo.toLowerCase().includes(q) || (i.referencia ?? '').toLowerCase().includes(q);
   });
 
-  const totalSinAsignar = filtered
-    .filter(i => i.estado === 'sin_asignar' || i.estado === 'parcial')
-    .reduce((s, i) => s + (i.pendiente ?? i.importe), 0);
+  const gastosFiltrados = gastosPendientes.filter(g => {
+    const q = search.toLowerCase();
+    return !q
+      || (g.proveedor_nombre ?? '').toLowerCase().includes(q)
+      || (g.descripcion ?? '').toLowerCase().includes(q)
+      || (g.numero_documento ?? '').toLowerCase().includes(q);
+  });
+
+  const totalPendienteGastos = gastosPendientes.reduce((s, g) => s + g.pendiente, 0);
 
   return (
     <>
       <PageHeader
         title="Pagos"
-        subtitle={loading ? '' : `${items.length} pago${items.length !== 1 ? 's' : ''}${totalSinAsignar > 0 ? ` · ${eur(totalSinAsignar)} sin asignar` : ''}`}
+        subtitle={loading ? '' : `${gastosPendientes.length} gasto${gastosPendientes.length !== 1 ? 's' : ''} pendiente${gastosPendientes.length !== 1 ? 's' : ''} · ${eur(totalPendienteGastos)}`}
         actions={<Button size="sm" variant="primary" onClick={openNew} disabled={activoId === null} title={activoId === null ? 'Selecciona un titular para registrar pagos' : undefined}><Plus size={15} /> Registrar pago</Button>}
       />
 
       <div className="border-b border-[#30363d] py-2.5" style={{ paddingLeft: '32px', paddingRight: '27px' }}>
         <div className="flex items-center h-9 w-72 rounded-md border border-[#30363d] bg-[#0d1117] focus-within:border-[#58a6ff]" style={{ paddingLeft: '10px', paddingRight: '10px' }}>
           <Search size={15} className="text-[#484f58] shrink-0" style={{ marginRight: '8px' }} />
-          <input type="text" placeholder="Buscar por código o referencia…" value={search} onChange={e => setSearch(e.target.value)} autoComplete="off"
+          <input type="text" placeholder="Buscar proveedor, descripción, código…" value={search} onChange={e => setSearch(e.target.value)} autoComplete="off"
             className="flex-1 min-w-0 bg-transparent text-[15px] text-[#e6edf3] placeholder:text-[#484f58] outline-none" />
         </div>
       </div>
@@ -135,54 +153,117 @@ export function PagosPage() {
       <div className="flex-1 overflow-y-auto">
         {loading ? (
           <div className="flex items-center justify-center py-20 text-[#484f58] text-[16px]">Cargando…</div>
-        ) : filtered.length === 0 ? (
-          <EmptyState hasItems={items.length > 0} onNew={openNew} />
         ) : (
-          <table className="w-full text-[16px]">
-            <thead>
-              <tr className="border-b border-[#30363d] text-left">
-                {['Código','Fecha','Importe','Medio','Proveedor','Pendiente','Estado',''].map((h, i) => (
-                  <th key={h} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" style={i === 0 ? { paddingLeft: '32px' } : undefined}>{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map(p => (
-                <tr key={p.id} className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
-                  <td className="px-8 py-3" style={{ paddingLeft: '32px' }}><span className="font-mono text-[15px] text-[#8b949e]">{p.codigo}</span></td>
-                  <td className="px-8 py-3 text-[#8b949e]">{fDate(p.fecha)}</td>
-                  <td className="px-8 py-3 tabular-nums font-medium text-[#e6edf3]">{eur(p.importe)}</td>
-                  <td className="px-8 py-3"><Badge variant="muted">{MEDIO_LABEL[p.medio] ?? p.medio}</Badge></td>
-                  <td className="px-8 py-3 text-[#8b949e]">{p.proveedor_nombre ?? '—'}</td>
-                  <td className="px-8 py-3 tabular-nums">
-                    {p.pendiente > 0
-                      ? <span className="text-[#d29922] font-medium">{eur(p.pendiente)}</span>
-                      : <span className="text-[#3fb950]">—</span>
-                    }
-                  </td>
-                  <td className="px-8 py-3">
-                    <Badge variant={ESTADO_VARIANT[p.estado] ?? 'muted'}>
-                      {ESTADO_LABEL[p.estado] ?? p.estado}
-                    </Badge>
-                  </td>
-                  <td className="px-8 py-3">
-                    <div className="flex items-center gap-1.5 ">
-                      {p.estado !== 'anulado' && (
-                        <>
-                          <AsignarPagoBtn pago={p} onDone={load} />
-                          {p.estado === 'sin_asignar' && (
-                            <button onClick={() => handleAnular(p)} title="Anular" className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
-                              <Ban size={15} />
-                            </button>
-                          )}
-                        </>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <>
+            {/* ── Gastos pendientes de pago ── */}
+            <section>
+              <div className="flex items-center gap-3 border-b border-[#30363d] bg-[#161b22] px-8 py-3" style={{ paddingLeft: '32px' }}>
+                <h3 className="text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">
+                  Gastos pendientes de pago
+                </h3>
+                {gastosFiltrados.length > 0 && (
+                  <Badge variant="warn">{gastosFiltrados.length}</Badge>
+                )}
+              </div>
+              {gastosFiltrados.length === 0 ? (
+                <div className="flex items-center gap-2 px-8 py-5 text-[15px] text-[#484f58]" style={{ paddingLeft: '32px' }}>
+                  No hay gastos pendientes de pago{search ? ' que coincidan con la búsqueda' : ''}.
+                </div>
+              ) : (
+                <table className="w-full text-[16px]">
+                  <thead>
+                    <tr className="border-b border-[#30363d] text-left">
+                      {['Proveedor', 'Descripción / N.º doc.', 'Fecha doc.', 'Vencimiento', 'Total', 'Pendiente', ''].map((h, i) => (
+                        <th key={h || i} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" style={i === 0 ? { paddingLeft: '32px' } : undefined}>{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {gastosFiltrados.map(g => (
+                      <tr key={g.id} className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
+                        <td className="px-8 py-3 font-medium text-[#e6edf3]" style={{ paddingLeft: '32px' }}>{g.proveedor_nombre ?? <span className="text-[#484f58]">—</span>}</td>
+                        <td className="px-8 py-3 max-w-[220px]">
+                          {g.numero_documento && <p className="font-mono text-[14px] text-[#484f58]">{g.numero_documento}</p>}
+                          <p className="text-[#8b949e] truncate">{g.descripcion ?? '—'}</p>
+                        </td>
+                        <td className="px-8 py-3 text-[#8b949e]">{g.fecha_documento ? fDate(g.fecha_documento) : '—'}</td>
+                        <td className="px-8 py-3">
+                          {g.fecha_vencimiento
+                            ? <span className={g.fecha_vencimiento < today ? 'text-[#f85149] font-medium' : 'text-[#8b949e]'}>{fDate(g.fecha_vencimiento)}</span>
+                            : <span className="text-[#484f58]">—</span>
+                          }
+                        </td>
+                        <td className="px-8 py-3 tabular-nums text-[#8b949e]">{eur(g.total)}</td>
+                        <td className="px-8 py-3 tabular-nums font-medium text-[#d29922]">{eur(g.pendiente)}</td>
+                        <td className="px-8 py-3">
+                          <PagarGastoBtn gasto={g} onDone={load} />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </section>
+
+            {/* ── Historial de pagos ── */}
+            <section>
+              <div className="flex items-center gap-3 border-b border-t border-[#30363d] bg-[#161b22] px-8 py-3" style={{ paddingLeft: '32px' }}>
+                <h3 className="text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">Historial de pagos</h3>
+                {filtered.length > 0 && (
+                  <span className="text-[14px] text-[#484f58]">{filtered.length}</span>
+                )}
+              </div>
+              {filtered.length === 0 ? (
+                <EmptyState hasItems={items.length > 0} onNew={openNew} />
+              ) : (
+                <table className="w-full text-[16px]">
+                  <thead>
+                    <tr className="border-b border-[#30363d] text-left">
+                      {['Código', 'Fecha', 'Importe', 'Medio', 'Proveedor', 'Pendiente', 'Estado', ''].map((h, i) => (
+                        <th key={h || i} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" style={i === 0 ? { paddingLeft: '32px' } : undefined}>{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filtered.map(p => (
+                      <tr key={p.id} className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
+                        <td className="px-8 py-3" style={{ paddingLeft: '32px' }}><span className="font-mono text-[15px] text-[#8b949e]">{p.codigo}</span></td>
+                        <td className="px-8 py-3 text-[#8b949e]">{fDate(p.fecha)}</td>
+                        <td className="px-8 py-3 tabular-nums font-medium text-[#e6edf3]">{eur(p.importe)}</td>
+                        <td className="px-8 py-3"><Badge variant="muted">{MEDIO_LABEL[p.medio] ?? p.medio}</Badge></td>
+                        <td className="px-8 py-3 text-[#8b949e]">{p.proveedor_nombre ?? '—'}</td>
+                        <td className="px-8 py-3 tabular-nums">
+                          {p.pendiente > 0
+                            ? <span className="text-[#d29922] font-medium">{eur(p.pendiente)}</span>
+                            : <span className="text-[#3fb950]">—</span>
+                          }
+                        </td>
+                        <td className="px-8 py-3">
+                          <Badge variant={ESTADO_VARIANT[p.estado] ?? 'muted'}>
+                            {ESTADO_LABEL[p.estado] ?? p.estado}
+                          </Badge>
+                        </td>
+                        <td className="px-8 py-3">
+                          <div className="flex items-center gap-1.5">
+                            {p.estado !== 'anulado' && (
+                              <>
+                                <AsignarPagoBtn pago={p} onDone={load} />
+                                {p.estado === 'sin_asignar' && (
+                                  <button onClick={() => handleAnular(p)} title="Anular" className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
+                                    <Ban size={15} />
+                                  </button>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </section>
+          </>
         )}
       </div>
 
@@ -230,6 +311,112 @@ export function PagosPage() {
     </>
   );
 }
+
+// ── PagarGastoBtn ─────────────────────────────────────────────
+
+function PagarGastoBtn({ gasto, onDone }: { gasto: GastoListItem; onDone: () => void }) {
+  const { activoId } = useTitular();
+  const [open, setOpen]     = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError]   = useState<string | null>(null);
+
+  const [form, setForm] = useState({
+    fecha:         new Date().toISOString().slice(0, 10),
+    importe_euros: '',
+    medio:         'transferencia',
+    referencia:    '',
+  });
+
+  function openDialog() {
+    setForm({
+      fecha:         new Date().toISOString().slice(0, 10),
+      importe_euros: (gasto.pendiente / 100).toFixed(2),
+      medio:         'transferencia',
+      referencia:    '',
+    });
+    setError(null);
+    setOpen(true);
+  }
+
+  async function handlePagar() {
+    if (!form.importe_euros || Number(form.importe_euros) <= 0) {
+      setError('El importe debe ser mayor que 0');
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      const importe = Math.round(parseFloat(form.importe_euros) * 100);
+      const pago = await api.registrar({
+        fecha:        form.fecha,
+        importe,
+        medio:        form.medio,
+        titular_id:   activoId!,
+        referencia:   form.referencia || null,
+        proveedor_id: gasto.proveedor_id ?? null,
+        notas:        null,
+      });
+      await api.asignar({
+        pago_id:  pago.id,
+        gasto_id: gasto.id,
+        importe,
+        fecha:    form.fecha,
+      });
+      setOpen(false);
+      onDone();
+    } catch (e: any) {
+      setError(e?.mensaje ?? String(e));
+    } finally { setSaving(false); }
+  }
+
+  return (
+    <>
+      <button onClick={openDialog} title="Registrar pago" className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#58a6ff]/10 hover:text-[#58a6ff]">
+        <CreditCard size={15} />
+      </button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent title="Registrar pago" description={`${gasto.proveedor_nombre ?? 'Gasto'} ${gasto.codigo} · pendiente ${eur(gasto.pendiente)}`}>
+          <div className="flex flex-col gap-4">
+            <div className="grid grid-cols-2 gap-4">
+              <Input label="Fecha" required type="date" value={form.fecha}
+                onChange={e => setForm(f => ({ ...f, fecha: e.target.value }))} />
+              <MoneyInput label="Importe (€)" required
+                value={form.importe_euros}
+                onChange={v => setForm(f => ({ ...f, importe_euros: v }))}
+                placeholder="0,00" />
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <Select label="Medio de pago" value={form.medio}
+                onChange={e => setForm(f => ({ ...f, medio: e.target.value }))}>
+                <SelectOption value="transferencia">Transferencia</SelectOption>
+                <SelectOption value="recibo">Domiciliación (recibo)</SelectOption>
+                <SelectOption value="efectivo">Efectivo</SelectOption>
+                <SelectOption value="bizum">Bizum</SelectOption>
+                <SelectOption value="cheque">Cheque</SelectOption>
+                <SelectOption value="otro">Otro</SelectOption>
+              </Select>
+              <Input label="Referencia / concepto" value={form.referencia}
+                onChange={e => setForm(f => ({ ...f, referencia: e.target.value }))} placeholder="REF-001" />
+            </div>
+            {error && (
+              <div className="rounded-md border border-[#f85149]/40 bg-[#f85149]/10 px-4 py-3 text-[15px] text-[#f85149]">
+                {error}
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <DialogClose asChild><Button size="sm" variant="secondary">Cancelar</Button></DialogClose>
+            <Button size="sm" variant="primary" onClick={handlePagar} disabled={saving}>
+              {saving ? 'Registrando…' : 'Registrar pago'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+// ── AsignarPagoBtn ────────────────────────────────────────────
 
 function AsignarPagoBtn({ pago, onDone }: { pago: PagoListItem; onDone: () => void }) {
   const { activoId } = useTitular();

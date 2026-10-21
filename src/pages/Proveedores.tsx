@@ -10,7 +10,7 @@ import { confirm, message } from '@/components/ui/confirm-dialog';
 import { proveedores as api } from '@/api';
 import type { Proveedor, ProveedorInput } from '@/types';
 import { validarIban, tipoDocumento, validarNif, validarCif } from '@/lib/validaciones';
-import { cleanNif, formatNif } from '@/lib/utils';
+import { cleanNif, formatNif, cleanIban, formatIban } from '@/lib/utils';
 
 const BLANK: Partial<ProveedorInput> = {
   tipo: 'empresa',
@@ -58,6 +58,9 @@ export function ProveedoresPage() {
       telefono: p.telefono ?? undefined,
       email: p.email ?? undefined,
       direccion: p.direccion ?? undefined,
+      cp: p.cp ?? undefined,
+      municipio: p.municipio ?? undefined,
+      provincia: p.provincia ?? undefined,
       pais_residencia: p.pais_residencia,
       plazo_pago_dias: p.plazo_pago_dias,
       forma_pago: p.forma_pago,
@@ -93,12 +96,15 @@ export function ProveedoresPage() {
         telefono:         form.telefono?.trim() || null,
         email:            form.email?.trim() || null,
         direccion:        form.direccion?.trim() || null,
+        cp:               form.cp?.trim() || null,
+        municipio:        form.municipio?.trim() || null,
+        provincia:        form.provincia?.trim() || null,
         domicilio_fiscal: null,
         pais_residencia:  form.pais_residencia ?? 'ES',
         categorias:       null,
         plazo_pago_dias:  Number(form.plazo_pago_dias ?? 30),
         forma_pago:       form.forma_pago ?? 'transferencia',
-        iban:             form.iban?.trim() ? form.iban.trim().toUpperCase().replace(/\s+/g, '') : null,
+        iban:             form.iban ? cleanIban(form.iban) || null : null,
         estado:           'activo',
         notas:            form.notas?.trim() || null,
         archivado_en:     null,
@@ -106,8 +112,9 @@ export function ProveedoresPage() {
       if (editing) await api.actualizar(editing.id, input);
       else         await api.crear(input);
       setDialogOpen(false); await load();
-    } catch (err) { console.error(err); }
-    finally { setSaving(false); }
+    } catch (err: any) {
+      await message(err?.mensaje ?? String(err), { title: 'Error al guardar', kind: 'error' });
+    } finally { setSaving(false); }
   }
 
   async function handleArchivar(p: Proveedor) {
@@ -163,7 +170,7 @@ export function ProveedoresPage() {
                       {!p.email && !p.telefono && <span className="text-[#484f58]">—</span>}
                     </div>
                   </td>
-                  <td className="px-8 py-3"><span className="font-mono text-[14px] text-[#8b949e]">{p.iban ?? '—'}</span></td>
+                  <td className="px-8 py-3"><span className="font-mono text-[14px] text-[#8b949e]">{p.iban ? formatIban(p.iban) : '—'}</span></td>
                   <td className="px-8 py-3 text-[#8b949e]">{p.plazo_pago_dias}d</td>
                   <td className="px-8 py-3">
                     <div className="flex items-center gap-1.5 ">
@@ -197,9 +204,14 @@ export function ProveedoresPage() {
               <Input label="Email" type="email" value={form.email ?? ''} onChange={e => setForm(f => ({ ...f, email: e.target.value }))} />
             </div>
             <Input label="Dirección" value={form.direccion ?? ''} onChange={e => setForm(f => ({ ...f, direccion: e.target.value }))} />
-            <div className="grid grid-cols-2 gap-4">
-              <Input label="IBAN" value={form.iban ?? ''} onChange={e => setForm(f => ({ ...f, iban: e.target.value }))} placeholder="ES00 0000 …" className="font-mono" error={errors.iban} />
-              <Input label="Plazo de pago (días)" type="number" min="0" value={form.plazo_pago_dias ?? 30} onChange={e => setForm(f => ({ ...f, plazo_pago_dias: Number(e.target.value) }))} />
+            <div className="grid gap-4" style={{ gridTemplateColumns: '1fr 2fr 2fr' }}>
+              <Input label="C.P." value={form.cp ?? ''} onChange={e => setForm(f => ({ ...f, cp: e.target.value }))} placeholder="00000" />
+              <Input label="Municipio" value={form.municipio ?? ''} onChange={e => setForm(f => ({ ...f, municipio: e.target.value }))} />
+              <Input label="Provincia" value={form.provincia ?? ''} onChange={e => setForm(f => ({ ...f, provincia: e.target.value }))} />
+            </div>
+            <div className="grid gap-4" style={{ gridTemplateColumns: '3fr 1fr' }}>
+              <Input label="IBAN" value={formatIban(form.iban)} onChange={e => setForm(f => ({ ...f, iban: cleanIban(e.target.value) }))} placeholder="ES00 0000 0000 0000 0000 0000" className="font-mono" error={errors.iban} />
+              <Input label="Plazo (días)" type="number" min="0" value={form.plazo_pago_dias ?? 30} onChange={e => setForm(f => ({ ...f, plazo_pago_dias: Number(e.target.value) }))} />
             </div>
             <Textarea label="Notas" value={form.notas ?? ''} onChange={e => setForm(f => ({ ...f, notas: e.target.value }))} rows={2} />
           </div>

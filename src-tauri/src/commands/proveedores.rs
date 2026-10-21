@@ -16,6 +16,9 @@ pub struct Proveedor {
     pub telefono:         Option<String>,
     pub email:            Option<String>,
     pub direccion:        Option<String>,
+    pub cp:               Option<String>,
+    pub municipio:        Option<String>,
+    pub provincia:        Option<String>,
     pub domicilio_fiscal: Option<String>,
     pub pais_residencia:  String,
     pub plazo_pago_dias:  i64,
@@ -37,6 +40,9 @@ pub struct ProveedorInput {
     pub telefono:         Option<String>,
     pub email:            Option<String>,
     pub direccion:        Option<String>,
+    pub cp:               Option<String>,
+    pub municipio:        Option<String>,
+    pub provincia:        Option<String>,
     pub domicilio_fiscal: Option<String>,
     pub pais_residencia:  Option<String>,
     pub plazo_pago_dias:  Option<i64>,
@@ -47,8 +53,8 @@ pub struct ProveedorInput {
 
 const SELECT_COLS: &str =
     "id, codigo, tipo, nombre, nif, nombre_comercial, telefono, email, direccion,
-     domicilio_fiscal, pais_residencia, plazo_pago_dias, forma_pago, iban,
-     estado, notas, creado_en, modificado_en, archivado_en";
+     cp, municipio, provincia, domicilio_fiscal, pais_residencia, plazo_pago_dias,
+     forma_pago, iban, estado, notas, creado_en, modificado_en, archivado_en";
 
 fn map_proveedor(row: &rusqlite::Row) -> rusqlite::Result<Proveedor> {
     Ok(Proveedor {
@@ -61,16 +67,19 @@ fn map_proveedor(row: &rusqlite::Row) -> rusqlite::Result<Proveedor> {
         telefono:         row.get(6)?,
         email:            row.get(7)?,
         direccion:        row.get(8)?,
-        domicilio_fiscal: row.get(9)?,
-        pais_residencia:  row.get(10)?,
-        plazo_pago_dias:  row.get(11)?,
-        forma_pago:       row.get(12)?,
-        iban:             row.get(13)?,
-        estado:           row.get(14)?,
-        notas:            row.get(15)?,
-        creado_en:        row.get(16)?,
-        modificado_en:    row.get(17)?,
-        archivado_en:     row.get(18)?,
+        cp:               row.get(9)?,
+        municipio:        row.get(10)?,
+        provincia:        row.get(11)?,
+        domicilio_fiscal: row.get(12)?,
+        pais_residencia:  row.get(13)?,
+        plazo_pago_dias:  row.get(14)?,
+        forma_pago:       row.get(15)?,
+        iban:             row.get(16)?,
+        estado:           row.get(17)?,
+        notas:            row.get(18)?,
+        creado_en:        row.get(19)?,
+        modificado_en:    row.get(20)?,
+        archivado_en:     row.get(21)?,
     })
 }
 
@@ -104,13 +113,16 @@ pub fn crear_proveedor(data: ProveedorInput, state: State<DbState>) -> Result<Pr
     let codigo = crate::db::siguiente_codigo(&conn, "PRV", "proveedor")?;
     conn.execute(
         "INSERT INTO proveedor (codigo, tipo, nombre, nif, nombre_comercial, telefono, email,
-             direccion, domicilio_fiscal, pais_residencia, plazo_pago_dias, forma_pago, iban, notas)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
+             direccion, cp, municipio, provincia, domicilio_fiscal, pais_residencia,
+             plazo_pago_dias, forma_pago, iban, notas)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)",
         params![
             codigo,
             data.tipo.unwrap_or_else(|| "empresa".into()),
             data.nombre, data.nif, data.nombre_comercial,
-            data.telefono, data.email, data.direccion, data.domicilio_fiscal,
+            data.telefono, data.email, data.direccion,
+            data.cp, data.municipio, data.provincia,
+            data.domicilio_fiscal,
             data.pais_residencia.unwrap_or_else(|| "ES".into()),
             data.plazo_pago_dias.unwrap_or(30),
             data.forma_pago.unwrap_or_else(|| "transferencia".into()),
@@ -125,14 +137,17 @@ pub fn actualizar_proveedor(id: i64, data: ProveedorInput, state: State<DbState>
     let conn = state.0.lock().unwrap();
     conn.execute(
         "UPDATE proveedor SET tipo=?1, nombre=?2, nif=?3, nombre_comercial=?4,
-             telefono=?5, email=?6, direccion=?7, domicilio_fiscal=?8,
-             pais_residencia=?9, plazo_pago_dias=?10, forma_pago=?11, iban=?12, notas=?13,
+             telefono=?5, email=?6, direccion=?7, cp=?8, municipio=?9, provincia=?10,
+             domicilio_fiscal=?11, pais_residencia=?12, plazo_pago_dias=?13,
+             forma_pago=?14, iban=?15, notas=?16,
              modificado_en=strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         WHERE id=?14",
+         WHERE id=?17",
         params![
             data.tipo.unwrap_or_else(|| "empresa".into()),
             data.nombre, data.nif, data.nombre_comercial,
-            data.telefono, data.email, data.direccion, data.domicilio_fiscal,
+            data.telefono, data.email, data.direccion,
+            data.cp, data.municipio, data.provincia,
+            data.domicilio_fiscal,
             data.pais_residencia.unwrap_or_else(|| "ES".into()),
             data.plazo_pago_dias.unwrap_or(30),
             data.forma_pago.unwrap_or_else(|| "transferencia".into()),
