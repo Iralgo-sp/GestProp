@@ -280,12 +280,16 @@ pub fn generar_pdf_factura(conn: &Connection, factura_id: i64, carpeta_base: &Pa
     };
 
     let mut stmt = conn.prepare(
-        "SELECT concepto, descripcion, base, tipo_iva, cuota_iva
+        "SELECT concepto, descripcion, base, tipo_iva, cuota_iva, tipo_retencion
          FROM factura_linea WHERE factura_id = ?1 ORDER BY orden",
     )?;
-    let lineas: Vec<(String, Option<String>, i64, i64, i64)> = stmt
-        .query_map(params![factura_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)))?
+    let lineas: Vec<(String, Option<String>, i64, i64, i64, i64)> = stmt
+        .query_map(params![factura_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    // Porcentaje de retención a mostrar junto a la etiqueta — se asume el
+    // mismo para todas las líneas (una factura corresponde a un contrato, y
+    // el contrato fija una única retención), así que basta con el de la primera.
+    let tipo_retencion_pct = lineas.first().map(|l| l.5 as f64 / 100.0).unwrap_or(0.0);
 
     let (doc, page1, layer1) = PdfDocument::new("Factura", Mm(210.0), Mm(297.0), "Capa 1");
     let layer = doc.get_page(page1).get_layer(layer1);
@@ -350,7 +354,7 @@ pub fn generar_pdf_factura(conn: &Connection, factura_id: i64, carpeta_base: &Pa
     // (left+110), dejando un margen de ~3mm para que nunca se solapen.
     let ancho_concepto_mm = 92.0;
     let alto_linea_concepto = 4.6;
-    for (concepto, descripcion, base, tipo_iva, cuota_iva) in &lineas {
+    for (concepto, descripcion, base, tipo_iva, cuota_iva, _tipo_retencion) in &lineas {
         let texto = descripcion.clone().unwrap_or_else(|| concepto.clone());
         let lineas_texto = envolver_texto(&texto, ancho_concepto_mm, 10.0);
         for (i, linea_texto) in lineas_texto.iter().enumerate() {
@@ -371,7 +375,8 @@ pub fn generar_pdf_factura(conn: &Connection, factura_id: i64, carpeta_base: &Pa
     fila_resumen(&layer, "Cuota IVA:", &eur(cuota_iva_total), 10.0, left + 110.0, y, &font, false);
     y -= 5.0;
     if retencion_total != 0 {
-        fila_resumen(&layer, "Retención:", &format!("-{}", eur(retencion_total)), 10.0, left + 110.0, y, &font, false);
+        let etiqueta_retencion = format!("Retención ({:.0}%):", tipo_retencion_pct);
+        fila_resumen(&layer, &etiqueta_retencion, &format!("-{}", eur(retencion_total)), 10.0, left + 110.0, y, &font, false);
         y -= 5.0;
     }
     y -= 2.0;

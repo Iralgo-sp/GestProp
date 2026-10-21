@@ -7,6 +7,21 @@ use tauri_plugin_opener::OpenerExt;
 use crate::db::DbState;
 use crate::error::AppError;
 
+/// "Alquiler correspondiente al inmueble ubicado en <dirección>, <municipio>",
+/// omitiendo las partes ausentes — usado como descripción por defecto de la
+/// línea de renta, para que identifique el inmueble en vez de decir solo
+/// "Renta mensual".
+fn descripcion_alquiler(direccion: &Option<String>, municipio: &Option<String>) -> String {
+    let dir = direccion.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let ciu = municipio.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    match (dir, ciu) {
+        (Some(d), Some(c)) => format!("Alquiler correspondiente al inmueble ubicado en {d}, {c}"),
+        (Some(d), None)    => format!("Alquiler correspondiente al inmueble ubicado en {d}"),
+        (None, Some(c))    => format!("Alquiler correspondiente al inmueble ubicado en {c}"),
+        (None, None)       => "Alquiler correspondiente al inmueble arrendado".to_string(),
+    }
+}
+
 /// Huella SHA-256 (hex) de los datos congelados de una factura: cabecera +
 /// líneas, en un formato canónico y determinista. Pensada para poder
 /// demostrar después que el registro no se ha modificado — si cambia
@@ -208,31 +223,37 @@ pub fn crear_borrador_factura(
 ) -> Result<FacturaBorrador, AppError> {
     let conn = state.0.lock().unwrap();
 
-    let (inmueble_id, plazo_pago_dias, iva_defecto, retencion_defecto, inmueble_direccion, inmueble_municipio):
-        (i64, i64, i64, i64, Option<String>, Option<String>) = conn.query_row(
-        "SELECT ci.inmueble_id, c.plazo_pago_dias, c.iva_defecto, c.retencion_defecto, i.direccion, i.municipio
+    let (inmueble_id, plazo_pago_dias, iva_defecto, retencion_defecto): (i64, i64, i64, i64) = conn.query_row(
+        "SELECT ci.inmueble_id, c.plazo_pago_dias, c.iva_defecto, c.retencion_defecto
          FROM contrato c
          JOIN contrato_inmueble ci ON ci.contrato_id = c.id AND ci.es_principal = 1
-         JOIN inmueble i ON i.id = ci.inmueble_id
          WHERE c.id = ?1",
         params![contrato_id],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?)),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
     ).map_err(|_| AppError {
         codigo:  "SIN_INMUEBLE".into(),
         mensaje: "El contrato no tiene un inmueble principal asignado.".into(),
     })?;
 
-    // Texto de la línea de renta: identifica el inmueble arrendado, no solo "Renta mensual".
-    let descripcion_renta = {
-        let dir = inmueble_direccion.as_deref().map(str::trim).filter(|s| !s.is_empty());
-        let ciu = inmueble_municipio.as_deref().map(str::trim).filter(|s| !s.is_empty());
-        match (dir, ciu) {
-            (Some(d), Some(c)) => format!("Alquiler correspondiente al inmueble ubicado en {d}, {c}"),
-            (Some(d), None)    => format!("Alquiler correspondiente al inmueble ubicado en {d}"),
-            (None, Some(c))    => format!("Alquiler correspondiente al inmueble ubicado en {c}"),
-            (None, None)       => "Alquiler correspondiente al inmueble arrendado".to_string(),
-        }
-    };
+    // Todos los inmuebles del contrato (principal primero), para generar una
+    // línea de renta por cada uno cuando hay más de uno (garaje, trastero…),
+    // en vez de una sola línea combinada.
+    let mut stmt_inm = conn.prepare(
+        "SELECT i.direccion, i.municipio, ci.importe FROM contrato_inmueble ci
+         JOIN inmueble i ON i.id = ci.inmueble_id
+         WHERE ci.contrato_id = ?1
+         ORDER BY ci.es_principal DESC, ci.id ASC",
+    )?;
+    let inmuebles_contrato: Vec<(Option<String>, Option<String>, Option<i64>)> = stmt_inm
+        .query_map(params![contrato_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    drop(stmt_inm);
+    if inmuebles_contrato.is_empty() {
+        return Err(AppError {
+            codigo:  "SIN_INMUEBLE".into(),
+            mensaje: "El contrato no tiene ningún inmueble asignado.".into(),
+        });
+    }
 
     let titular_id: i64 = conn.query_row(
         "SELECT titular_id FROM titularidad WHERE inmueble_id = ?1 AND fecha_fin IS NULL",
@@ -287,16 +308,34 @@ pub fn crear_borrador_factura(
     )?;
     let factura_id = conn.last_insert_rowid();
 
-    conn.execute(
-        "INSERT INTO factura_linea (factura_id, orden, concepto, descripcion,
-             periodo_desde, periodo_hasta, cantidad, precio_unitario, base,
-             tipo_iva, cuota_iva, tipo_retencion, cuota_retencion, condicion_id)
-         VALUES (?1,1,'renta',?2,?3,?4,100,?5,?5,?6,?7,?8,?9,?10)",
-        params![
-            factura_id, descripcion_renta, periodo_desde, periodo_hasta, base,
-            iva_defecto, cuota_iva, retencion_defecto, cuota_ret, condicion_id,
-        ],
-    )?;
+    // Una línea de renta por cada inmueble del contrato. Si el contrato tiene
+    // un reparto explícito (configurado en su ficha porque no son inmuebles
+    // equivalentes), se usa tal cual; si no, se reparte el total a partes
+    // iguales como respaldo — ajustable igualmente desde el borrador.
+    let n = inmuebles_contrato.len().max(1) as i64;
+    let reparto_explicito = inmuebles_contrato.iter().all(|(_, _, importe)| importe.is_some());
+    let base_entre_todos = base / n;
+    let resto = base - base_entre_todos * n;
+    for (idx, (direccion, municipio, importe_fila)) in inmuebles_contrato.iter().enumerate() {
+        let base_linea = if reparto_explicito {
+            importe_fila.unwrap()
+        } else {
+            base_entre_todos + if (idx as i64) < resto { 1 } else { 0 }
+        };
+        let cuota_iva_linea = base_linea * iva_defecto / 10_000;
+        let cuota_ret_linea = base_linea * retencion_defecto / 10_000;
+        let descripcion = descripcion_alquiler(direccion, municipio);
+        conn.execute(
+            "INSERT INTO factura_linea (factura_id, orden, concepto, descripcion,
+                 periodo_desde, periodo_hasta, cantidad, precio_unitario, base,
+                 tipo_iva, cuota_iva, tipo_retencion, cuota_retencion, condicion_id)
+             VALUES (?1,?2,'renta',?3,?4,?5,100,?6,?6,?7,?8,?9,?10,?11)",
+            params![
+                factura_id, (idx as i64) + 1, descripcion, periodo_desde, periodo_hasta, base_linea,
+                iva_defecto, cuota_iva_linea, retencion_defecto, cuota_ret_linea, condicion_id,
+            ],
+        )?;
+    }
 
     let mut stmt = conn.prepare(
         "SELECT arrendatario_id, porcentaje FROM contrato_participante
@@ -733,6 +772,38 @@ pub fn agregar_linea_factura(data: FacturaLineaInput, state: State<DbState>) -> 
         ],
     )?;
     recalcular_totales_factura(&conn, data.factura_id)?;
+    Ok(())
+}
+
+/// Edición de una línea de factura ya existente — pensada sobre todo para
+/// las líneas de renta de un contrato con varios inmuebles: se generan con
+/// un reparto igual del total como punto de partida, y aquí se ajusta el
+/// importe y el concepto de cada inmueble antes de emitir.
+#[derive(Debug, Deserialize)]
+pub struct FacturaLineaUpdate {
+    pub descripcion:     Option<String>,
+    pub precio_unitario: i64, // céntimos; la base se recalcula con la cantidad ya guardada en la línea
+}
+
+#[tauri::command]
+pub fn actualizar_linea_factura(id: i64, data: FacturaLineaUpdate, state: State<DbState>) -> Result<(), AppError> {
+    let conn = state.0.lock().unwrap();
+    let (factura_id, cantidad, tipo_iva, tipo_retencion): (i64, i64, i64, i64) = conn.query_row(
+        "SELECT factura_id, cantidad, tipo_iva, tipo_retencion FROM factura_linea WHERE id = ?1",
+        params![id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+    )?;
+    solo_borrador(&conn, factura_id)?;
+
+    let base      = data.precio_unitario * cantidad / 100;
+    let cuota_iva = base * tipo_iva / 10_000;
+    let cuota_ret = base * tipo_retencion / 10_000;
+
+    conn.execute(
+        "UPDATE factura_linea SET descripcion = ?2, precio_unitario = ?3, base = ?4, cuota_iva = ?5, cuota_retencion = ?6
+         WHERE id = ?1",
+        params![id, data.descripcion, data.precio_unitario, base, cuota_iva, cuota_ret],
+    )?;
+    recalcular_totales_factura(&conn, factura_id)?;
     Ok(())
 }
 

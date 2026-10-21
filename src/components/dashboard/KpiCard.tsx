@@ -10,6 +10,7 @@ interface KpiCardProps {
   icon:       LucideIcon;
   variant?:   Variant;
   className?: string;
+  onClick?:   () => void;
 }
 
 const variantStyles: Record<Variant, { icon: string; ring: string }> = {
@@ -19,11 +20,16 @@ const variantStyles: Record<Variant, { icon: string; ring: string }> = {
   danger:  { icon: 'text-[#f85149] bg-[#f85149]/15', ring: 'ring-1 ring-[#f85149]/20' },
 };
 
-export function KpiCard({ label, value, sub, icon: Icon, variant = 'default', className }: KpiCardProps) {
+export function KpiCard({ label, value, sub, icon: Icon, variant = 'default', className, onClick }: KpiCardProps) {
   const s = variantStyles[variant];
   return (
     <div
-      className={cn('flex items-center gap-4 rounded-lg border border-[#30363d]', s.ring, className)}
+      onClick={onClick}
+      className={cn(
+        'flex items-center gap-4 rounded-lg border border-[#30363d]',
+        onClick && 'cursor-pointer hover:border-[#58a6ff]/50 transition-colors',
+        s.ring, className,
+      )}
       style={{ background: 'var(--color-surface)', padding: '17px 20px' }}
     >
       <div className={cn('flex items-center justify-center w-11 h-11 rounded-lg shrink-0', s.icon)}>

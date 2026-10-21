@@ -56,6 +56,10 @@ pub struct ContratoDetalle {
     pub inmueble_id:               Option<i64>,
     /// ids de inmuebles accesorios vinculados al contrato (además del principal)
     pub inmuebles_adicionales:     Vec<i64>,
+    /// Reparto de la renta entre TODOS los inmuebles del contrato (principal
+    /// incluido) — vacío si solo hay uno, o si el reparto no se ha
+    /// configurado explícitamente (importe = None en cada fila).
+    pub reparto_inmuebles:         Vec<RepartoInmueble>,
     pub arrendatario_id:           Option<i64>,
     pub renta_importe:             Option<i64>,
     /// Cuenta bancaria en la que debe cobrar este contrato; si es None, se
@@ -68,6 +72,15 @@ pub struct ContratoDetalle {
     pub editable_completo:         bool,
 }
 
+/// Importe de renta de UN inmueble dentro de un contrato con varios —
+/// `importe = None` significa "sin repartir explícitamente" (la
+/// facturación reparte a partes iguales como respaldo).
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct RepartoInmueble {
+    pub inmueble_id: i64,
+    pub importe:     Option<i64>, // céntimos
+}
+
 /// Input para crear un contrato básico (un inmueble + un arrendatario + renta)
 #[derive(Debug, Deserialize)]
 pub struct ContratoBasicoInput {
@@ -78,6 +91,10 @@ pub struct ContratoBasicoInput {
     /// ids de inmuebles accesorios vinculados al mismo contrato (garaje, trastero…)
     #[serde(default)]
     pub inmuebles_adicionales: Vec<i64>,
+    /// Reparto explícito de `renta_importe` entre TODOS los inmuebles del
+    /// contrato (principal incluido) — ver `validar_reparto`.
+    #[serde(default)]
+    pub reparto_inmuebles:  Vec<RepartoInmueble>,
     pub arrendatario_id:    i64,
     pub renta_importe:      i64,   // céntimos
     pub dia_vencimiento:    Option<i64>,
@@ -89,24 +106,68 @@ pub struct ContratoBasicoInput {
     pub notas:              Option<String>,
 }
 
+/// Si se manda un reparto (no vacío), comprueba que cubre exactamente los
+/// inmuebles del contrato (principal + accesorios, sin que falte ni sobre
+/// ninguno), que todas las filas traen importe, y que la suma cuadra con la
+/// renta total — así nunca se guarda un reparto a medias o descuadrado.
+fn validar_reparto(
+    reparto: &[RepartoInmueble],
+    principal_id: i64,
+    adicionales: &[i64],
+    renta_importe: i64,
+) -> Result<(), AppError> {
+    if reparto.is_empty() {
+        return Ok(());
+    }
+    if reparto.iter().any(|r| r.importe.is_none()) {
+        return Err(AppError {
+            codigo:  "REPARTO_INCOMPLETO".into(),
+            mensaje: "Indica el importe de todos los inmuebles, o deja el reparto vacío para repartirlo a partes iguales.".into(),
+        });
+    }
+    let mut esperados: std::collections::HashSet<i64> = adicionales.iter().copied().collect();
+    esperados.insert(principal_id);
+    let recibidos: std::collections::HashSet<i64> = reparto.iter().map(|r| r.inmueble_id).collect();
+    if recibidos != esperados {
+        return Err(AppError {
+            codigo:  "REPARTO_INCOMPLETO".into(),
+            mensaje: "El reparto debe incluir el importe de todos los inmuebles del contrato, ni más ni menos.".into(),
+        });
+    }
+    let suma: i64 = reparto.iter().filter_map(|r| r.importe).sum();
+    if suma != renta_importe {
+        return Err(AppError {
+            codigo:  "REPARTO_NO_CUADRA".into(),
+            mensaje: format!(
+                "La suma del reparto ({:.2} €) no coincide con la renta total ({:.2} €).",
+                suma as f64 / 100.0, renta_importe as f64 / 100.0,
+            ),
+        });
+    }
+    Ok(())
+}
+
 /// Inserta las filas accesorias de `contrato_inmueble` (es_principal = 0),
-/// descartando duplicados y el propio inmueble principal.
+/// descartando duplicados y el propio inmueble principal, con el importe
+/// repartido si se ha configurado.
 fn vincular_inmuebles_adicionales(
     conn: &rusqlite::Connection,
     contrato_id: i64,
     principal_id: i64,
     fecha_inicio: &str,
     adicionales: &[i64],
+    reparto: &[RepartoInmueble],
 ) -> Result<(), AppError> {
     let mut vistos = std::collections::HashSet::new();
     for &iid in adicionales {
         if iid == principal_id || !vistos.insert(iid) {
             continue;
         }
+        let importe = reparto.iter().find(|r| r.inmueble_id == iid).and_then(|r| r.importe);
         conn.execute(
-            "INSERT INTO contrato_inmueble (contrato_id, inmueble_id, es_principal, fecha_inicio)
-             VALUES (?1, ?2, 0, ?3)",
-            params![contrato_id, iid, fecha_inicio],
+            "INSERT INTO contrato_inmueble (contrato_id, inmueble_id, es_principal, fecha_inicio, importe)
+             VALUES (?1, ?2, 0, ?3, ?4)",
+            params![contrato_id, iid, fecha_inicio, importe],
         )?;
     }
     Ok(())
@@ -214,6 +275,7 @@ pub fn obtener_contrato(id: i64, state: State<DbState>) -> Result<ContratoDetall
             modificado_en:         row.get(20)?,
             inmueble_id:           row.get(21)?,
             inmuebles_adicionales: Vec::new(),
+            reparto_inmuebles:     Vec::new(),
             arrendatario_id:       row.get(22)?,
             renta_importe:         row.get(23)?,
             cuenta_bancaria_id:    row.get(24)?,
@@ -222,17 +284,21 @@ pub fn obtener_contrato(id: i64, state: State<DbState>) -> Result<ContratoDetall
     ).map_err(AppError::from)?;
 
     let mut stmt = conn.prepare(
-        "SELECT inmueble_id FROM contrato_inmueble WHERE contrato_id = ?1 AND es_principal = 0",
+        "SELECT inmueble_id, es_principal, importe FROM contrato_inmueble WHERE contrato_id = ?1",
     )?;
-    detalle.inmuebles_adicionales = stmt
-        .query_map(params![id], |row| row.get(0))?
+    let filas: Vec<(i64, bool, Option<i64>)> = stmt
+        .query_map(params![id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    detalle.inmuebles_adicionales = filas.iter().filter(|(_, principal, _)| !principal).map(|(iid, _, _)| *iid).collect();
+    detalle.reparto_inmuebles = filas.into_iter().map(|(inmueble_id, _, importe)| RepartoInmueble { inmueble_id, importe }).collect();
 
     Ok(detalle)
 }
 
 #[tauri::command]
 pub fn crear_contrato_basico(data: ContratoBasicoInput, state: State<DbState>) -> Result<ContratoDetalle, AppError> {
+    validar_reparto(&data.reparto_inmuebles, data.inmueble_id, &data.inmuebles_adicionales, data.renta_importe)?;
+
     let conn = state.0.lock().unwrap();
     let codigo = crate::db::siguiente_codigo(&conn, "CTR", "contrato")?;
 
@@ -258,12 +324,13 @@ pub fn crear_contrato_basico(data: ContratoBasicoInput, state: State<DbState>) -
     let contrato_id = conn.last_insert_rowid();
 
     // Vincular inmueble como principal
+    let importe_principal = data.reparto_inmuebles.iter().find(|r| r.inmueble_id == data.inmueble_id).and_then(|r| r.importe);
     conn.execute(
-        "INSERT INTO contrato_inmueble (contrato_id, inmueble_id, es_principal, fecha_inicio)
-         VALUES (?1, ?2, 1, ?3)",
-        params![contrato_id, data.inmueble_id, data.fecha_inicio],
+        "INSERT INTO contrato_inmueble (contrato_id, inmueble_id, es_principal, fecha_inicio, importe)
+         VALUES (?1, ?2, 1, ?3, ?4)",
+        params![contrato_id, data.inmueble_id, data.fecha_inicio, importe_principal],
     )?;
-    vincular_inmuebles_adicionales(&conn, contrato_id, data.inmueble_id, &data.fecha_inicio, &data.inmuebles_adicionales)?;
+    vincular_inmuebles_adicionales(&conn, contrato_id, data.inmueble_id, &data.fecha_inicio, &data.inmuebles_adicionales, &data.reparto_inmuebles)?;
 
     // Vincular arrendatario con 100% de participación
     conn.execute(
@@ -313,6 +380,7 @@ pub fn crear_contrato_basico(data: ContratoBasicoInput, state: State<DbState>) -
             modificado_en:         row.get(20)?,
             inmueble_id:           Some(data.inmueble_id),
             inmuebles_adicionales: data.inmuebles_adicionales.clone(),
+            reparto_inmuebles:     data.reparto_inmuebles.clone(),
             arrendatario_id:       Some(data.arrendatario_id),
             renta_importe:         Some(data.renta_importe),
             cuenta_bancaria_id:    None,
@@ -335,6 +403,8 @@ pub struct ContratoBasicoUpdate {
     pub inmueble_id:        i64,
     #[serde(default)]
     pub inmuebles_adicionales: Vec<i64>,
+    #[serde(default)]
+    pub reparto_inmuebles:  Vec<RepartoInmueble>,
     pub arrendatario_id:    i64,
     pub renta_importe:      i64,   // céntimos
     pub dia_vencimiento:    i64,
@@ -349,6 +419,8 @@ pub struct ContratoBasicoUpdate {
 
 #[tauri::command]
 pub fn actualizar_contrato_basico(id: i64, data: ContratoBasicoUpdate, state: State<DbState>) -> Result<(), AppError> {
+    validar_reparto(&data.reparto_inmuebles, data.inmueble_id, &data.inmuebles_adicionales, data.renta_importe)?;
+
     let mut conn = state.0.lock().unwrap();
     let es_recibo = data.tipo_documento_fiscal != "factura";
     let iva_defecto = if es_recibo { 0 } else { data.iva_defecto };
@@ -378,9 +450,15 @@ pub fn actualizar_contrato_basico(id: i64, data: ContratoBasicoUpdate, state: St
             params![id, data.fecha_fin_prevista, data.dia_vencimiento, data.plazo_pago_dias, data.forma_pago, data.cuenta_bancaria_id, data.notas],
         )?;
         // Los inmuebles accesorios no afectan a lo ya facturado (la factura solo
-        // referencia al principal), así que sí se pueden añadir/quitar siempre.
+        // referencia al principal), así que sí se pueden añadir/quitar siempre,
+        // y el reparto entre inmuebles también se puede corregir.
+        let importe_principal = data.reparto_inmuebles.iter().find(|r| r.inmueble_id == data.inmueble_id).and_then(|r| r.importe);
+        conn.execute(
+            "UPDATE contrato_inmueble SET importe = ?2 WHERE contrato_id = ?1 AND es_principal = 1",
+            params![id, importe_principal],
+        )?;
         conn.execute("DELETE FROM contrato_inmueble WHERE contrato_id = ?1 AND es_principal = 0", params![id])?;
-        vincular_inmuebles_adicionales(&conn, id, data.inmueble_id, &data.fecha_inicio, &data.inmuebles_adicionales)?;
+        vincular_inmuebles_adicionales(&conn, id, data.inmueble_id, &data.fecha_inicio, &data.inmuebles_adicionales, &data.reparto_inmuebles)?;
         return Ok(());
     }
 
@@ -424,11 +502,12 @@ pub fn actualizar_contrato_basico(id: i64, data: ContratoBasicoUpdate, state: St
     }
 
     tx.execute("DELETE FROM contrato_inmueble WHERE contrato_id = ?1", params![id])?;
+    let importe_principal = data.reparto_inmuebles.iter().find(|r| r.inmueble_id == data.inmueble_id).and_then(|r| r.importe);
     tx.execute(
-        "INSERT INTO contrato_inmueble (contrato_id, inmueble_id, es_principal, fecha_inicio) VALUES (?1,?2,1,?3)",
-        params![id, data.inmueble_id, data.fecha_inicio],
+        "INSERT INTO contrato_inmueble (contrato_id, inmueble_id, es_principal, fecha_inicio, importe) VALUES (?1,?2,1,?3,?4)",
+        params![id, data.inmueble_id, data.fecha_inicio, importe_principal],
     )?;
-    vincular_inmuebles_adicionales(&tx, id, data.inmueble_id, &data.fecha_inicio, &data.inmuebles_adicionales)?;
+    vincular_inmuebles_adicionales(&tx, id, data.inmueble_id, &data.fecha_inicio, &data.inmuebles_adicionales, &data.reparto_inmuebles)?;
 
     tx.execute("DELETE FROM contrato_participante WHERE contrato_id = ?1", params![id])?;
     tx.execute(

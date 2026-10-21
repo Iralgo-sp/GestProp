@@ -10,9 +10,31 @@ import { PageHeader }  from '@/components/layout/PageHeader';
 import { KpiCard }     from '@/components/dashboard/KpiCard';
 import { AlertRow }    from '@/components/dashboard/AlertRow';
 import { Button }      from '@/components/ui/button';
-import { dashboard, type ResumenDashboard } from '@/api';
+import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/ui/dialog';
+import {
+  dashboard, type ResumenDashboard,
+  inmuebles as apiInm, facturas as apiFac, gastos as apiGas,
+  type FacturaListItem, type GastoListItem,
+} from '@/api';
+import type { Inmueble } from '@/types';
 import { eur }         from '@/lib/utils';
 import { useTitular }  from '@/context/TitularContext';
+
+const HOY = new Date().toISOString().slice(0, 10);
+
+interface DrillRow {
+  id:         number;
+  primary:    string;
+  secondary?: string | null;
+  amount?:    string;
+}
+
+interface DrillState {
+  titulo:  string;
+  pagina:  string;
+  etiqueta: string;
+  rows:    DrillRow[];
+}
 
 const EMPTY: ResumenDashboard = {
   inmuebles_ocupados: 0, inmuebles_disponibles: 0, inmuebles_no_disponibles: 0,
@@ -29,6 +51,9 @@ export function DashboardPage() {
   const navigate = useNavigate();
   const { activoId } = useTitular();
 
+  const [drill, setDrill] = useState<DrillState | null>(null);
+  const [drillLoading, setDrillLoading] = useState(false);
+
   useEffect(() => {
     setLoading(true);
     dashboard.resumen(activoId)
@@ -42,6 +67,53 @@ export function DashboardPage() {
                          data.revisiones_proximas + data.contratos_por_vencer +
                          data.previsiones_pendientes;
 
+  async function abrirInmuebles(titulo: string, filtro: (i: Inmueble) => boolean) {
+    setDrill({ titulo, pagina: '/inmuebles', etiqueta: 'Inmuebles', rows: [] });
+    setDrillLoading(true);
+    try {
+      const items = await apiInm.listar(activoId);
+      const rows: DrillRow[] = items.filter(filtro).map(i => ({
+        id: i.id,
+        primary: i.nombre || i.direccion || i.codigo,
+        secondary: i.codigo,
+      }));
+      setDrill({ titulo, pagina: '/inmuebles', etiqueta: 'Inmuebles', rows });
+    } catch (e) { console.error(e); }
+    finally { setDrillLoading(false); }
+  }
+
+  async function abrirFacturas(titulo: string, filtro: (f: FacturaListItem) => boolean) {
+    setDrill({ titulo, pagina: '/facturacion', etiqueta: 'Facturación', rows: [] });
+    setDrillLoading(true);
+    try {
+      const items = await apiFac.listar(activoId);
+      const rows: DrillRow[] = items.filter(filtro).map(f => ({
+        id: f.id,
+        primary: f.numero_completo ?? f.codigo,
+        secondary: f.arrendatario_nombre ?? f.inmueble_direccion,
+        amount: eur(f.pendiente),
+      }));
+      setDrill({ titulo, pagina: '/facturacion', etiqueta: 'Facturación', rows });
+    } catch (e) { console.error(e); }
+    finally { setDrillLoading(false); }
+  }
+
+  async function abrirGastos(titulo: string, filtro: (g: GastoListItem) => boolean) {
+    setDrill({ titulo, pagina: '/gastos', etiqueta: 'Gastos', rows: [] });
+    setDrillLoading(true);
+    try {
+      const items = await apiGas.listar(activoId);
+      const rows: DrillRow[] = items.filter(filtro).map(g => ({
+        id: g.id,
+        primary: g.descripcion || g.numero_documento || g.codigo,
+        secondary: g.proveedor_nombre,
+        amount: eur(g.pendiente),
+      }));
+      setDrill({ titulo, pagina: '/gastos', etiqueta: 'Gastos', rows });
+    } catch (e) { console.error(e); }
+    finally { setDrillLoading(false); }
+  }
+
   return (
     <>
       <PageHeader
@@ -54,9 +126,6 @@ export function DashboardPage() {
             </Button>
             <Button size="sm" variant="secondary" onClick={() => navigate('/gastos')}>
               <ArrowUpFromLine size={15} /> Gasto
-            </Button>
-            <Button size="sm" variant="primary" onClick={() => navigate('/facturacion')}>
-              <Plus size={15} /> Factura
             </Button>
           </div>
         }
@@ -77,18 +146,21 @@ export function DashboardPage() {
               sub={totalInmuebles ? `${Math.round(data.inmuebles_ocupados / totalInmuebles * 100)} % del total` : undefined}
               icon={Building2}
               variant="ok"
+              onClick={() => abrirInmuebles('Inmuebles alquilados', i => i.estado_ocupacion === 'alquilado')}
             />
             <KpiCard
               label="Disponibles"
               value={data.inmuebles_disponibles}
               icon={Building2}
               variant={data.inmuebles_disponibles > 0 ? 'warn' : 'ok'}
+              onClick={() => abrirInmuebles('Inmuebles disponibles', i => i.estado_ocupacion === 'disponible')}
             />
             <KpiCard
               label="No disponibles"
               value={data.inmuebles_no_disponibles}
               icon={Building2}
               variant="default"
+              onClick={() => abrirInmuebles('Inmuebles no disponibles', i => i.estado_ocupacion === 'reservado' || i.estado_ocupacion === 'no_disponible')}
             />
           </div>
         </section>
@@ -103,6 +175,10 @@ export function DashboardPage() {
               sub={`${data.facturas_pendientes} factura${data.facturas_pendientes !== 1 ? 's' : ''}`}
               icon={Receipt}
               variant={data.facturas_pendientes > 0 ? 'warn' : 'default'}
+              onClick={() => abrirFacturas(
+                'Facturas pendientes de cobro',
+                f => ['emitida', 'cobro_parcial'].includes(f.estado) && f.pendiente > 0 && (!f.fecha_vencimiento || f.fecha_vencimiento >= HOY),
+              )}
             />
             <KpiCard
               label="Facturas vencidas"
@@ -110,6 +186,10 @@ export function DashboardPage() {
               sub={`${data.facturas_vencidas} factura${data.facturas_vencidas !== 1 ? 's' : ''}`}
               icon={TrendingDown}
               variant={data.facturas_vencidas > 0 ? 'danger' : 'ok'}
+              onClick={() => abrirFacturas(
+                'Facturas vencidas sin cobrar',
+                f => ['emitida', 'cobro_parcial'].includes(f.estado) && f.pendiente > 0 && !!f.fecha_vencimiento && f.fecha_vencimiento < HOY,
+              )}
             />
             <KpiCard
               label="Gastos pendientes de pago"
@@ -117,6 +197,10 @@ export function DashboardPage() {
               sub={`${data.gastos_pendientes} gasto${data.gastos_pendientes !== 1 ? 's' : ''}`}
               icon={ArrowUpFromLine}
               variant={data.gastos_pendientes > 0 ? 'warn' : 'default'}
+              onClick={() => abrirGastos(
+                'Gastos pendientes de pago',
+                g => g.estado === 'registrado' && g.pendiente > 0 && (!g.fecha_vencimiento || g.fecha_vencimiento >= HOY),
+              )}
             />
             <KpiCard
               label="Gastos vencidos"
@@ -124,6 +208,10 @@ export function DashboardPage() {
               sub={`${data.gastos_vencidos} gasto${data.gastos_vencidos !== 1 ? 's' : ''}`}
               icon={TrendingUp}
               variant={data.gastos_vencidos > 0 ? 'danger' : 'ok'}
+              onClick={() => abrirGastos(
+                'Gastos vencidos sin pagar',
+                g => g.estado === 'registrado' && g.pendiente > 0 && !!g.fecha_vencimiento && g.fecha_vencimiento < HOY,
+              )}
             />
           </div>
         </section>
@@ -178,6 +266,36 @@ export function DashboardPage() {
         )}
 
       </div>
+
+      <Dialog open={drill !== null} onOpenChange={open => !open && setDrill(null)}>
+        <DialogContent title={drill?.titulo ?? ''} description="Documentos que justifican esta cifra" className="max-w-lg">
+          {drillLoading ? (
+            <div className="py-8 text-center text-[15px] text-[#484f58]">Cargando…</div>
+          ) : !drill || drill.rows.length === 0 ? (
+            <p className="py-4 text-[15px] text-[#484f58]">Sin resultados.</p>
+          ) : (
+            <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d] max-h-96 overflow-y-auto" style={{ padding: '6px 12px' }}>
+              {drill.rows.map(r => (
+                <div key={r.id} className="flex items-center justify-between gap-3 py-2.5 text-[15px]">
+                  <div className="min-w-0">
+                    <p className="text-[#e6edf3] truncate">{r.primary}</p>
+                    {r.secondary && <p className="text-[14px] text-[#8b949e] truncate">{r.secondary}</p>}
+                  </div>
+                  {r.amount && <span className="text-[#e6edf3] font-medium tabular-nums shrink-0">{r.amount}</span>}
+                </div>
+              ))}
+            </div>
+          )}
+          <DialogFooter>
+            <DialogClose asChild><Button size="sm" variant="secondary">Cerrar</Button></DialogClose>
+            {drill && (
+              <Button size="sm" variant="primary" onClick={() => { navigate(drill.pagina); setDrill(null); }}>
+                Ver en {drill.etiqueta}
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

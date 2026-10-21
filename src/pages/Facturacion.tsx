@@ -1,5 +1,5 @@
 ﻿import { useEffect, useState, useCallback } from 'react';
-import { FileText, Search, Trash2, Copy, Check } from 'lucide-react';
+import { FileText, Search, Trash2, Copy, Check, PencilLine } from 'lucide-react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Badge }      from '@/components/ui/badge';
 import { Button }     from '@/components/ui/button';
@@ -238,6 +238,8 @@ function FacturaDetailDialog({ facturaId, onClose, onNavigate, onChanged }: {
   const [lineaForm, setLineaForm] = useState({
     concepto: 'gasto_repercutido', descripcion: '', importe_euros: '', iva_pct: '21', retencion_pct: '0',
   });
+  const [editandoLineaId, setEditandoLineaId] = useState<number | null>(null);
+  const [editLineaForm, setEditLineaForm] = useState({ descripcion: '', importe_euros: '' });
   const [emitirOpen, setEmitirOpen] = useState(false);
   const [fechaEmision, setFechaEmision] = useState(() => new Date().toISOString().slice(0, 10));
   const [emitiendo, setEmitiendo] = useState(false);
@@ -299,6 +301,30 @@ function FacturaDetailDialog({ facturaId, onClose, onNavigate, onChanged }: {
       onChanged();
     } catch (e: any) {
       await message(e?.mensaje ?? String(e), { title: 'No se pudo añadir la línea', kind: 'error' });
+    } finally { setSavingLinea(false); }
+  }
+
+  function abrirEditarLinea(l: FacturaLineaItem) {
+    setEditandoLineaId(l.id);
+    setEditLineaForm({
+      descripcion: l.descripcion ?? '',
+      importe_euros: (l.precio_unitario / 100).toFixed(2),
+    });
+  }
+
+  async function handleGuardarLinea(id: number) {
+    if (!editLineaForm.importe_euros) return;
+    setSavingLinea(true);
+    try {
+      await api.actualizar_linea(id, {
+        descripcion: editLineaForm.descripcion || null,
+        precio_unitario: Math.round(parseFloat(editLineaForm.importe_euros) * 100),
+      });
+      setEditandoLineaId(null);
+      await load();
+      onChanged();
+    } catch (e: any) {
+      await message(e?.mensaje ?? String(e), { title: 'No se pudo guardar la línea', kind: 'error' });
     } finally { setSavingLinea(false); }
   }
 
@@ -399,7 +425,21 @@ function FacturaDetailDialog({ facturaId, onClose, onNavigate, onChanged }: {
                 )}
               </div>
               <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d]" style={{ padding: '8px 12px' }}>
-                {lineas.map(l => (
+                {lineas.map(l => editandoLineaId === l.id ? (
+                  <div key={l.id} className="flex flex-col gap-2 px-3 py-3">
+                    <Input label="Descripción" value={editLineaForm.descripcion}
+                      onChange={e => setEditLineaForm(f => ({ ...f, descripcion: e.target.value }))}
+                      placeholder="Alquiler correspondiente al inmueble ubicado en…" />
+                    <MoneyInput label="Importe (€)" value={editLineaForm.importe_euros}
+                      onChange={v => setEditLineaForm(f => ({ ...f, importe_euros: v }))} />
+                    <div className="flex items-center justify-end gap-2">
+                      <Button size="sm" variant="secondary" onClick={() => setEditandoLineaId(null)}>Cancelar</Button>
+                      <Button size="sm" variant="primary" onClick={() => handleGuardarLinea(l.id)} disabled={savingLinea}>
+                        {savingLinea ? 'Guardando…' : 'Guardar'}
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
                   <div key={l.id} className="flex items-center justify-between gap-3 px-3 py-2.5 text-[15px]">
                     <div className="flex-1 min-w-0">
                       <span className="text-[#e6edf3]">{l.descripcion ?? conceptoLabel(l)}</span>
@@ -409,9 +449,14 @@ function FacturaDetailDialog({ facturaId, onClose, onNavigate, onChanged }: {
                     </div>
                     <span className="text-[#e6edf3] font-medium tabular-nums shrink-0">{eur(l.base)}</span>
                     {esBorrador && (
-                      <button onClick={() => handleEliminarLinea(l.id)} title="Eliminar línea" className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
-                        <Trash2 size={14} />
-                      </button>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button onClick={() => abrirEditarLinea(l)} title="Editar línea" className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]">
+                          <PencilLine size={14} />
+                        </button>
+                        <button onClick={() => handleEliminarLinea(l.id)} title="Eliminar línea" className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
                     )}
                   </div>
                 ))}

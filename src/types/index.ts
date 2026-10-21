@@ -95,6 +95,10 @@ export interface Inmueble {
   creado_en:          string;
   modificado_en:      string;
   archivado_en:       string | null;
+  /** Ingresos/gastos acumulados antes de dar de alta el inmueble en la app
+   * (p. ej. llevaba años alquilado) — base para la rentabilidad histórica. */
+  historico_ingresos: number | null; // céntimos
+  historico_gastos:   number | null; // céntimos
   // calculado
   estado_ocupacion?:  EstadoOcupacion;
   titular_actual?:    Pick<Titular, 'id' | 'codigo' | 'nombre'> | null;

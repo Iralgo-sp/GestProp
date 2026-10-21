@@ -87,6 +87,7 @@ pub fn run() {
             commands::economico::obtener_factura,
             commands::economico::listar_lineas_factura,
             commands::economico::agregar_linea_factura,
+            commands::economico::actualizar_linea_factura,
             commands::economico::eliminar_linea_factura,
             commands::economico::actualizar_cabecera_factura,
             commands::economico::descartar_factura_borrador,

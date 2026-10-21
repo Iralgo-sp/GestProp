@@ -134,6 +134,8 @@ export function InmueblesPage() {
       superficie_util_m2: item.superficie_util_m2 ?? undefined,
       descripcion: item.descripcion ?? undefined,
       uso_fiscal: (item.uso_fiscal as 'vivienda' | 'no_vivienda') ?? 'vivienda',
+      historico_ingresos: item.historico_ingresos ?? undefined,
+      historico_gastos: item.historico_gastos ?? undefined,
       notas: item.notas ?? undefined,
     });
     setErrors({});
@@ -174,6 +176,8 @@ export function InmueblesPage() {
         estado_manual:      null,
         motivo_estado:      null,
         fecha_estado:       null,
+        historico_ingresos: form.historico_ingresos ?? null,
+        historico_gastos:   form.historico_gastos ?? null,
         notas:              form.notas?.trim() || null,
         archivado_en:       null,
       };
@@ -660,6 +664,24 @@ function InmuebleForm({
           label="Ref. registral"
           value={form.ref_registral ?? ''}
           onChange={e => onChange('ref_registral', e.target.value)}
+        />
+      </div>
+
+      {/* Histórico de ingresos y gastos (anteriores a usar la app) */}
+      <div className="grid grid-cols-2 gap-4">
+        <MoneyInput
+          label="Histórico ingresos (€)"
+          value={form.historico_ingresos != null ? (form.historico_ingresos / 100).toString() : ''}
+          onChange={v => onChange('historico_ingresos', v ? Math.round(parseFloat(v) * 100) : null)}
+          hint="Ingresos acumulados antes de llevar el inmueble en la app"
+          placeholder="0,00"
+        />
+        <MoneyInput
+          label="Histórico gastos (€)"
+          value={form.historico_gastos != null ? (form.historico_gastos / 100).toString() : ''}
+          onChange={v => onChange('historico_gastos', v ? Math.round(parseFloat(v) * 100) : null)}
+          hint="Gastos acumulados antes de llevar el inmueble en la app"
+          placeholder="0,00"
         />
       </div>
 

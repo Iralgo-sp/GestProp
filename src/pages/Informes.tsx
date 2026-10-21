@@ -112,14 +112,6 @@ export function InformesPage() {
             </section>
           );
         })}
-
-        <section className="max-w-3xl">
-          <div className="rounded-lg border border-dashed border-[#30363d] text-center" style={{ padding: '20px' }}>
-            <p className="text-[16px] text-[#484f58]">
-              Los informes se generarán a partir de los datos de contratos, facturas, cobros y gastos registrados.
-            </p>
-          </div>
-        </section>
       </div>
 
       <Dialog open={abierto === 'facturacion'} onOpenChange={open => !open && setAbierto(null)}>
@@ -673,6 +665,7 @@ function InformeOcupacionView() {
                       <th className="px-4 py-3 text-[11px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Ingresos</th>
                       <th className="px-4 py-3 text-[11px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Gastos</th>
                       <th className="px-4 py-3 text-[11px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Rent. neta/año</th>
+                      <th className="px-4 py-3 text-[11px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Rent. acumulada</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -692,6 +685,9 @@ function InformeOcupacionView() {
                         <td className="px-4 py-3 text-right text-[#e6edf3]">{eur(fila.gastos)}</td>
                         <td className="px-4 py-3 text-right text-[#8b949e]">
                           {fila.rentabilidad_neta_anual !== null ? `${fila.rentabilidad_neta_anual.toFixed(1)}%` : '—'}
+                        </td>
+                        <td className="px-4 py-3 text-right text-[#8b949e]" title="Histórico + período de este informe, sin anualizar">
+                          {fila.rentabilidad_acumulada_total !== null ? `${fila.rentabilidad_acumulada_total.toFixed(1)}%` : '—'}
                         </td>
                       </tr>
                     ))}

@@ -73,6 +73,12 @@ export const arrendatarios = {
 
 // ── Contratos ─────────────────────────────────────────────────
 
+/** Importe de renta de un inmueble del contrato — None/ausente = sin repartir. */
+export interface RepartoInmueble {
+  inmueble_id: number;
+  importe:     number | null; // céntimos
+}
+
 export interface ContratoBasicoInput {
   tipo:               string;
   fecha_inicio:       string;
@@ -80,6 +86,9 @@ export interface ContratoBasicoInput {
   inmueble_id:        number;
   /** ids de inmuebles accesorios vinculados al mismo contrato (garaje, trastero…) */
   inmuebles_adicionales?: number[];
+  /** Reparto explícito de `renta_importe` entre todos los inmuebles del
+   * contrato (principal incluido) — vacío si se reparte a partes iguales. */
+  reparto_inmuebles?: RepartoInmueble[];
   arrendatario_id:    number;
   renta_importe:      number; // céntimos
   dia_vencimiento?:   number;
@@ -97,6 +106,7 @@ export interface ContratoBasicoUpdate {
   fecha_fin_prevista: string | null;
   inmueble_id:        number;
   inmuebles_adicionales: number[];
+  reparto_inmuebles:  RepartoInmueble[];
   arrendatario_id:    number;
   renta_importe:      number; // céntimos
   dia_vencimiento:    number;
@@ -250,6 +260,11 @@ export interface FacturaCabeceraUpdate {
   notas?:             string | null;
 }
 
+export interface FacturaLineaUpdate {
+  descripcion?:     string | null;
+  precio_unitario:  number; // céntimos
+}
+
 export const facturas = {
   listar:  (titularId?: number | null) => invoke<FacturaListItem[]>('listar_facturas', { titularId: titularId ?? null }),
   obtener: (id: number)                    => invoke<FacturaDetalle>('obtener_factura', { id }),
@@ -257,6 +272,7 @@ export const facturas = {
   crear_borrador: (contratoId: number, periodoDesde: string, periodoHasta: string) =>
     invoke<FacturaBorrador>('crear_borrador_factura', { contratoId, periodoDesde, periodoHasta }),
   agregar_linea:    (data: FacturaLineaInput)              => invoke<void>('agregar_linea_factura', { data }),
+  actualizar_linea: (id: number, data: FacturaLineaUpdate) => invoke<void>('actualizar_linea_factura', { id, data }),
   eliminar_linea:   (id: number)                           => invoke<void>('eliminar_linea_factura', { id }),
   actualizar_cabecera: (id: number, data: FacturaCabeceraUpdate) => invoke<void>('actualizar_cabecera_factura', { id, data }),
   descartar_borrador:  (id: number)                        => invoke<void>('descartar_factura_borrador', { id }),
@@ -844,6 +860,9 @@ export interface InformeOcupacionInmueble {
   gastos:                  number; // céntimos
   precio_adquisicion:      number | null; // céntimos
   rentabilidad_neta_anual: number | null; // %
+  historico_ingresos:      number | null; // céntimos, de antes de usar la app
+  historico_gastos:        number | null; // céntimos, de antes de usar la app
+  rentabilidad_acumulada_total: number | null; // %, histórico + período (sin anualizar)
 }
 
 export interface InformeOcupacionResumen {

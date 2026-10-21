@@ -631,6 +631,16 @@ pub struct InformeOcupacionInmueble {
     pub gastos:                   i64, // céntimos, imputados del período
     pub precio_adquisicion:       Option<i64>, // céntimos (compra + gastos de adquisición)
     pub rentabilidad_neta_anual:  Option<f64>, // %, None si no hay precio de adquisición registrado
+    /// Ingresos/gastos de antes de dar de alta el inmueble en la app (ficha
+    /// del inmueble). None si no se han registrado.
+    pub historico_ingresos:       Option<i64>, // céntimos
+    pub historico_gastos:         Option<i64>, // céntimos
+    /// Rentabilidad TOTAL acumulada (histórico + período del informe) sobre
+    /// el precio de adquisición — a diferencia de `rentabilidad_neta_anual`,
+    /// no está anualizada, es el retorno acumulado hasta la fecha. Solo se
+    /// calcula si hay histórico registrado (si no, sería indistinguible de
+    /// limitarse al período, y ya se muestra con la anualizada).
+    pub rentabilidad_acumulada_total: Option<f64>, // %
 }
 
 #[derive(Debug, Serialize)]
@@ -723,7 +733,7 @@ pub fn calcular_informe_ocupacion(
     let dias_periodo = (hasta - desde).num_days() + 1;
 
     let mut stmt_inm = conn.prepare(
-        "SELECT i.id, i.codigo, i.direccion
+        "SELECT i.id, i.codigo, i.direccion, i.historico_ingresos, i.historico_gastos
          FROM inmueble i
          WHERE i.archivado_en IS NULL
            AND (?1 IS NULL OR EXISTS (
@@ -732,8 +742,8 @@ pub fn calcular_informe_ocupacion(
            ))
          ORDER BY i.codigo",
     )?;
-    let inmuebles: Vec<(i64, String, Option<String>)> = stmt_inm
-        .query_map(params![titular_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+    let inmuebles: Vec<(i64, String, Option<String>, Option<i64>, Option<i64>)> = stmt_inm
+        .query_map(params![titular_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
 
     let mut por_inmueble = Vec::with_capacity(inmuebles.len());
@@ -741,7 +751,7 @@ pub fn calcular_informe_ocupacion(
     let mut total_gastos = 0i64;
     let mut suma_tasas = 0f64;
 
-    for (id, codigo, direccion) in inmuebles {
+    for (id, codigo, direccion, historico_ingresos, historico_gastos) in inmuebles {
         let dias_ocupados = dias_ocupados_inmueble(conn, id, desde, hasta)?;
         let dias_vacios = (dias_periodo - dias_ocupados).max(0);
         let tasa_ocupacion = if dias_periodo > 0 { dias_ocupados as f64 / dias_periodo as f64 * 100.0 } else { 0.0 };
@@ -779,6 +789,18 @@ pub fn calcular_informe_ocupacion(
             neto_anualizado / precio as f64 * 100.0
         });
 
+        // Solo se calcula si hay histórico registrado — si no, sería
+        // idéntica a limitarse al período (sin anualizar), y no aporta nada
+        // nuevo frente a `rentabilidad_neta_anual`.
+        let rentabilidad_acumulada_total = if historico_ingresos.is_some() || historico_gastos.is_some() {
+            precio_adquisicion.map(|precio| {
+                let neto_total = historico_ingresos.unwrap_or(0) - historico_gastos.unwrap_or(0) + ingresos - gastos;
+                neto_total as f64 / precio as f64 * 100.0
+            })
+        } else {
+            None
+        };
+
         total_ingresos += ingresos;
         total_gastos += gastos;
         suma_tasas += tasa_ocupacion;
@@ -787,6 +809,7 @@ pub fn calcular_informe_ocupacion(
             inmueble_id: id, codigo, direccion,
             dias_ocupados, dias_vacios, tasa_ocupacion,
             ingresos, gastos, precio_adquisicion, rentabilidad_neta_anual,
+            historico_ingresos, historico_gastos, rentabilidad_acumulada_total,
         });
     }
 

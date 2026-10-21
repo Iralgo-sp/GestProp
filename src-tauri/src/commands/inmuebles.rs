@@ -29,6 +29,11 @@ pub struct Inmueble {
     pub creado_en:          String,
     pub modificado_en:      String,
     pub archivado_en:       Option<String>,
+    /// Ingresos y gastos acumulados ANTES de dar de alta el inmueble en la
+    /// app (p. ej. llevaba años alquilado) — para que la rentabilidad
+    /// histórica no arranque de cero el día que se empieza a usar GestProp.
+    pub historico_ingresos: Option<i64>, // céntimos
+    pub historico_gastos:   Option<i64>, // céntimos
     // calculado
     pub estado_ocupacion:   Option<String>,
 }
@@ -49,6 +54,8 @@ pub struct InmuebleInput {
     pub descripcion:        Option<String>,
     pub uso_fiscal:         Option<String>,
     pub notas:              Option<String>,
+    pub historico_ingresos: Option<i64>, // céntimos
+    pub historico_gastos:   Option<i64>, // céntimos
 }
 
 fn map_inmueble(row: &rusqlite::Row) -> rusqlite::Result<Inmueble> {
@@ -75,7 +82,9 @@ fn map_inmueble(row: &rusqlite::Row) -> rusqlite::Result<Inmueble> {
         creado_en:          row.get(19)?,
         modificado_en:      row.get(20)?,
         archivado_en:       row.get(21)?,
-        estado_ocupacion:   row.get(22)?,
+        historico_ingresos: row.get(22)?,
+        historico_gastos:   row.get(23)?,
+        estado_ocupacion:   row.get(24)?,
     })
 }
 
@@ -84,7 +93,7 @@ const SELECT_SQL: &str = "
            i.provincia, i.comunidad_autonoma, i.ref_catastral, i.ref_registral,
            i.superficie_m2, i.superficie_util_m2, i.descripcion, i.uso_fiscal, i.estado_manual,
            i.motivo_estado, i.fecha_estado, i.notas, i.creado_en, i.modificado_en,
-           i.archivado_en,
+           i.archivado_en, i.historico_ingresos, i.historico_gastos,
            CASE
              WHEN i.estado_manual = 'archivado' THEN 'archivado'
              WHEN i.estado_manual = 'no_disponible' THEN 'no_disponible'
@@ -155,15 +164,15 @@ pub fn crear_inmueble(data: InmuebleInput, state: State<DbState>) -> Result<Inmu
     conn.execute(
         "INSERT INTO inmueble (codigo, nombre, tipo, direccion, cp, municipio, provincia,
              comunidad_autonoma, ref_catastral, ref_registral, superficie_m2, superficie_util_m2,
-             descripcion, uso_fiscal, notas)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
+             descripcion, uso_fiscal, notas, historico_ingresos, historico_gastos)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)",
         params![
             codigo, data.nombre, data.tipo, data.direccion, data.cp,
             data.municipio, data.provincia, data.comunidad_autonoma,
             data.ref_catastral, data.ref_registral, data.superficie_m2, data.superficie_util_m2,
             data.descripcion,
             data.uso_fiscal.unwrap_or_else(|| "vivienda".into()),
-            data.notas,
+            data.notas, data.historico_ingresos, data.historico_gastos,
         ],
     )?;
 
@@ -180,15 +189,16 @@ pub fn actualizar_inmueble(id: i64, data: InmuebleInput, state: State<DbState>) 
         "UPDATE inmueble SET nombre=?1, tipo=?2, direccion=?3, cp=?4, municipio=?5,
              provincia=?6, comunidad_autonoma=?7, ref_catastral=?8, ref_registral=?9,
              superficie_m2=?10, superficie_util_m2=?11, descripcion=?12, uso_fiscal=?13, notas=?14,
+             historico_ingresos=?15, historico_gastos=?16,
              modificado_en=strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         WHERE id=?15",
+         WHERE id=?17",
         params![
             data.nombre, data.tipo, data.direccion, data.cp,
             data.municipio, data.provincia, data.comunidad_autonoma,
             data.ref_catastral, data.ref_registral, data.superficie_m2, data.superficie_util_m2,
             data.descripcion,
             data.uso_fiscal.unwrap_or_else(|| "vivienda".into()),
-            data.notas, id,
+            data.notas, data.historico_ingresos, data.historico_gastos, id,
         ],
     )?;
     let sql = format!("{} WHERE i.id = ?1", SELECT_SQL);

@@ -131,6 +131,72 @@ function InmueblesAdicionalesField({
   );
 }
 
+// ── Reparto de renta entre inmuebles (cuando no son equivalentes) ─
+
+/** ids del principal + adicionales, sin duplicados, en ese orden. */
+function idsInmueblesContrato(principalId: string, adicionales: number[]): number[] {
+  const pid = Number(principalId);
+  const ids = Number.isNaN(pid) || pid === 0 ? [] : [pid];
+  for (const id of adicionales) if (!ids.includes(id)) ids.push(id);
+  return ids;
+}
+
+/** Construye el reparto a enviar al backend: vacío si hay un solo inmueble
+ * o si no están todos los importes rellenos (en ese caso la facturación
+ * reparte a partes iguales como respaldo), si no, uno por inmueble. */
+function construirReparto(ids: number[], reparto: Record<number, string>): { inmueble_id: number; importe: number }[] {
+  if (ids.length <= 1) return [];
+  if (!ids.every(id => reparto[id] != null && reparto[id] !== '')) return [];
+  return ids.map(id => ({ inmueble_id: id, importe: Math.round(parseFloat(reparto[id]) * 100) }));
+}
+
+function RepartoRentaField({
+  inmueblesList, ids, rentaTotalEuros, reparto, onChange,
+}: {
+  inmueblesList:   Inmueble[];
+  ids:             number[];
+  rentaTotalEuros: string;
+  reparto:         Record<number, string>;
+  onChange:        (next: Record<number, string>) => void;
+}) {
+  if (ids.length <= 1) return null;
+
+  const total = parseFloat(rentaTotalEuros || '0') || 0;
+  const suma = ids.reduce((s, id) => s + (parseFloat(reparto[id] || '0') || 0), 0);
+  const diferencia = Math.round((total - suma) * 100) / 100;
+  const cuadra = Math.abs(diferencia) < 0.005;
+
+  return (
+    <div className="flex flex-col gap-2">
+      <label className="text-[14px] font-medium text-[#8b949e]">
+        Reparto de la renta entre los inmuebles (opcional — no siempre son equivalentes)
+      </label>
+      <div className="flex flex-col gap-2.5 rounded-md border border-[#30363d]" style={{ padding: '12px' }}>
+        {ids.map(id => {
+          const inm = inmueblesList.find(i => i.id === id);
+          return (
+            <div key={id} className="flex items-center gap-3">
+              <span className="flex-1 text-[15px] text-[#e6edf3] truncate">
+                {inm ? `${inm.codigo} — ${inm.nombre ?? inm.direccion}` : `#${id}`}
+              </span>
+              <div className="w-32">
+                <MoneyInput value={reparto[id] ?? ''} onChange={v => onChange({ ...reparto, [id]: v })} placeholder="0,00" />
+              </div>
+            </div>
+          );
+        })}
+        <p className={`text-[14px] ${cuadra ? 'text-[#3fb950]' : 'text-[#d29922]'}`}>
+          {cuadra
+            ? 'El reparto cuadra con la renta total.'
+            : suma === 0
+              ? 'Si lo dejas en blanco, la renta se repartirá a partes iguales al facturar.'
+              : `Diferencia con la renta total: ${diferencia > 0 ? '+' : ''}${diferencia.toFixed(2)} €`}
+        </p>
+      </div>
+    </div>
+  );
+}
+
 // ── Página ────────────────────────────────────────────────────
 
 export function ContratosPage() {
@@ -139,6 +205,7 @@ export function ContratosPage() {
   const [loading, setLoading]   = useState(true);
   const [search, setSearch]     = useState('');
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [dialogTab, setDialogTab]   = useState<'contrato' | 'renta'>('contrato');
   const [saving, setSaving]         = useState(false);
   const [inmueblesList, setInmueblesList] = useState<Inmueble[]>([]);
   const [arrList, setArrList]            = useState<Arrendatario[]>([]);
@@ -149,6 +216,7 @@ export function ContratosPage() {
     fecha_fin_prevista: '',
     inmueble_id:        '',
     inmuebles_adicionales: [] as number[],
+    reparto:            {} as Record<number, string>,
     arrendatario_id:    '',
     renta_euros:        '',
     dia_vencimiento:    '5',
@@ -178,12 +246,13 @@ export function ContratosPage() {
     });
     setForm({
       tipo: 'vivienda_habitual', fecha_inicio: '', fecha_fin_prevista: '',
-      inmueble_id: '', inmuebles_adicionales: [], arrendatario_id: '', renta_euros: '',
+      inmueble_id: '', inmuebles_adicionales: [], reparto: {}, arrendatario_id: '', renta_euros: '',
       dia_vencimiento: '5', plazo_pago_dias: '7', forma_pago: 'transferencia',
       tipo_documento_fiscal: 'recibo', iva_pct: '0', retencion_pct: '0', notas: '',
     });
     setErrors({});
     setSaveError(null);
+    setDialogTab('contrato');
     setDialogOpen(true);
   }
 
@@ -203,6 +272,7 @@ export function ContratosPage() {
         fecha_fin_prevista: form.fecha_fin_prevista || null,
         inmueble_id:        Number(form.inmueble_id),
         inmuebles_adicionales: form.inmuebles_adicionales,
+        reparto_inmuebles:  construirReparto(idsInmueblesContrato(form.inmueble_id, form.inmuebles_adicionales), form.reparto),
         arrendatario_id:    Number(form.arrendatario_id),
         renta_importe:      Math.round(parseFloat(form.renta_euros) * 100),
         dia_vencimiento:    Number(form.dia_vencimiento),
@@ -293,103 +363,138 @@ export function ContratosPage() {
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent title="Nuevo contrato" description="Un inmueble principal y, si hace falta, inmuebles adicionales (garaje, trastero…) bajo el mismo arrendatario" className="max-w-xl">
-          <div className="flex flex-col gap-4">
-            <div className="grid grid-cols-2 gap-4">
-              <Select label="Tipo de contrato" value={form.tipo} onChange={e => setForm(f => ({ ...f, tipo: e.target.value }))}>
-                <SelectOption value="vivienda_habitual">Vivienda habitual</SelectOption>
-                <SelectOption value="temporada">Temporada</SelectOption>
-                <SelectOption value="uso_distinto">Uso distinto (LAU)</SelectOption>
-                <SelectOption value="garaje">Garaje / trastero</SelectOption>
-                <SelectOption value="otro">Otro</SelectOption>
-              </Select>
-              <Select label="Forma de pago" value={form.forma_pago} onChange={e => setForm(f => ({ ...f, forma_pago: e.target.value }))}>
-                <SelectOption value="transferencia">Transferencia</SelectOption>
-                <SelectOption value="recibo">Domiciliación (recibo)</SelectOption>
-                <SelectOption value="efectivo">Efectivo</SelectOption>
-                <SelectOption value="bizum">Bizum</SelectOption>
-              </Select>
-            </div>
-
-            <Select label="Inmueble" required value={form.inmueble_id}
-              onChange={e => {
-                const val = e.target.value;
-                const inm = inmueblesList.find(i => String(i.id) === val);
-                setForm(f => ({
-                  ...f,
-                  inmueble_id: val,
-                  inmuebles_adicionales: f.inmuebles_adicionales.filter(id => String(id) !== val),
-                  tipo_documento_fiscal: inm?.uso_fiscal === 'no_vivienda' ? 'factura' : 'recibo',
-                }));
-              }}
-              error={errors.inmueble_id}
-            >
-              <option value="">— Selecciona inmueble —</option>
-              {inmueblesList.map(i => (
-                <SelectOption key={i.id} value={String(i.id)}>
-                  {i.codigo} — {i.nombre ?? i.direccion}
-                </SelectOption>
-              ))}
-            </Select>
-
-            <InmueblesAdicionalesField
-              inmueblesList={inmueblesList}
-              principalId={form.inmueble_id}
-              value={form.inmuebles_adicionales}
-              onChange={next => setForm(f => ({ ...f, inmuebles_adicionales: next }))}
-            />
-
-            <Select label="Arrendatario" required value={form.arrendatario_id}
-              onChange={e => setForm(f => ({ ...f, arrendatario_id: e.target.value }))}
-              error={errors.arrendatario_id}
-            >
-              <option value="">— Selecciona arrendatario —</option>
-              {arrList.map(a => (
-                <SelectOption key={a.id} value={String(a.id)}>
-                  {a.nombre} {a.nif ? `(${a.nif})` : ''}
-                </SelectOption>
-              ))}
-            </Select>
-
-            <div className="grid grid-cols-2 gap-4">
-              <Input label="Fecha de inicio" required type="date" value={form.fecha_inicio}
-                onChange={e => setForm(f => ({ ...f, fecha_inicio: e.target.value }))} error={errors.fecha_inicio} />
-              <Input label="Fecha fin prevista" type="date" value={form.fecha_fin_prevista}
-                onChange={e => setForm(f => ({ ...f, fecha_fin_prevista: e.target.value }))} />
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <MoneyInput label="Renta mensual (€)" required
-                value={form.renta_euros}
-                onChange={v => setForm(f => ({ ...f, renta_euros: v }))}
-                error={errors.renta_euros} placeholder="800,00" />
-              <Select label="Tipo de documento" value={form.tipo_documento_fiscal}
-                onChange={e => setForm(f => ({ ...f, tipo_documento_fiscal: e.target.value }))}>
-                <SelectOption value="recibo">Recibo (sin IVA)</SelectOption>
-                <SelectOption value="factura">Factura (con IVA)</SelectOption>
-              </Select>
-            </div>
-
-            {form.tipo_documento_fiscal === 'factura' && (
-              <div className="grid grid-cols-2 gap-4">
-                <Input label="IVA (%)" type="number" min="0" max="21" step="0.1"
-                  value={form.iva_pct}
-                  onChange={e => setForm(f => ({ ...f, iva_pct: e.target.value }))}
-                  placeholder="21" />
-                <Input label="Retención (%)" type="number" min="0" max="100" step="0.1"
-                  value={form.retencion_pct}
-                  onChange={e => setForm(f => ({ ...f, retencion_pct: e.target.value }))}
-                  hint="19 % habitual si el inquilino es empresario" />
-              </div>
-            )}
-
-            <Input label="Día de vencimiento" type="number" min="1" max="28"
-              value={form.dia_vencimiento}
-              onChange={e => setForm(f => ({ ...f, dia_vencimiento: e.target.value }))} />
-
-            <Textarea label="Notas" value={form.notas} onChange={e => setForm(f => ({ ...f, notas: e.target.value }))} rows={2} />
+          <div className="flex gap-5 mb-4 border-b border-[#30363d]">
+            {([['contrato', 'Datos del contrato'], ['renta', 'Renta y facturación']] as const).map(([id, label]) => (
+              <button key={id} type="button" onClick={() => setDialogTab(id)}
+                className="px-0.5 pb-2.5 text-[14px] font-medium transition-colors"
+                style={{
+                  color: dialogTab === id ? '#e6edf3' : '#8b949e',
+                  borderBottom: dialogTab === id ? '2px solid #58a6ff' : '2px solid transparent',
+                  background: 'transparent',
+                }}
+              >
+                {label}
+              </button>
+            ))}
           </div>
+
+          {/* Las dos pestañas están siempre montadas (apiladas en la misma
+              celda de un grid, la inactiva oculta con visibility) para que el
+              diálogo no cambie de alto al alternar — mismo patrón que Inmuebles. */}
+          <div className="grid">
+            <div style={{ gridArea: '1 / 1', visibility: dialogTab === 'contrato' ? 'visible' : 'hidden', pointerEvents: dialogTab === 'contrato' ? 'auto' : 'none' }}>
+              <div className="flex flex-col gap-4">
+                <div className="grid grid-cols-2 gap-4">
+                  <Select label="Tipo de contrato" value={form.tipo} onChange={e => setForm(f => ({ ...f, tipo: e.target.value }))}>
+                    <SelectOption value="vivienda_habitual">Vivienda habitual</SelectOption>
+                    <SelectOption value="temporada">Temporada</SelectOption>
+                    <SelectOption value="uso_distinto">Uso distinto (LAU)</SelectOption>
+                    <SelectOption value="garaje">Garaje / trastero</SelectOption>
+                    <SelectOption value="otro">Otro</SelectOption>
+                  </Select>
+                  <Select label="Forma de pago" value={form.forma_pago} onChange={e => setForm(f => ({ ...f, forma_pago: e.target.value }))}>
+                    <SelectOption value="transferencia">Transferencia</SelectOption>
+                    <SelectOption value="recibo">Domiciliación (recibo)</SelectOption>
+                    <SelectOption value="efectivo">Efectivo</SelectOption>
+                    <SelectOption value="bizum">Bizum</SelectOption>
+                  </Select>
+                </div>
+
+                <Select label="Inmueble" required value={form.inmueble_id}
+                  onChange={e => {
+                    const val = e.target.value;
+                    const inm = inmueblesList.find(i => String(i.id) === val);
+                    setForm(f => ({
+                      ...f,
+                      inmueble_id: val,
+                      inmuebles_adicionales: f.inmuebles_adicionales.filter(id => String(id) !== val),
+                      tipo_documento_fiscal: inm?.uso_fiscal === 'no_vivienda' ? 'factura' : 'recibo',
+                    }));
+                  }}
+                  error={errors.inmueble_id}
+                >
+                  <option value="">— Selecciona inmueble —</option>
+                  {inmueblesList.map(i => (
+                    <SelectOption key={i.id} value={String(i.id)}>
+                      {i.codigo} — {i.nombre ?? i.direccion}
+                    </SelectOption>
+                  ))}
+                </Select>
+
+                <InmueblesAdicionalesField
+                  inmueblesList={inmueblesList}
+                  principalId={form.inmueble_id}
+                  value={form.inmuebles_adicionales}
+                  onChange={next => setForm(f => ({ ...f, inmuebles_adicionales: next }))}
+                />
+
+                <Select label="Arrendatario" required value={form.arrendatario_id}
+                  onChange={e => setForm(f => ({ ...f, arrendatario_id: e.target.value }))}
+                  error={errors.arrendatario_id}
+                >
+                  <option value="">— Selecciona arrendatario —</option>
+                  {arrList.map(a => (
+                    <SelectOption key={a.id} value={String(a.id)}>
+                      {a.nombre} {a.nif ? `(${a.nif})` : ''}
+                    </SelectOption>
+                  ))}
+                </Select>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <Input label="Fecha de inicio" required type="date" value={form.fecha_inicio}
+                    onChange={e => setForm(f => ({ ...f, fecha_inicio: e.target.value }))} error={errors.fecha_inicio} />
+                  <Input label="Fecha fin prevista" type="date" value={form.fecha_fin_prevista}
+                    onChange={e => setForm(f => ({ ...f, fecha_fin_prevista: e.target.value }))} />
+                </div>
+
+                <Textarea label="Notas" value={form.notas} onChange={e => setForm(f => ({ ...f, notas: e.target.value }))} rows={2} />
+              </div>
+            </div>
+
+            <div style={{ gridArea: '1 / 1', visibility: dialogTab === 'renta' ? 'visible' : 'hidden', pointerEvents: dialogTab === 'renta' ? 'auto' : 'none' }}>
+              <div className="flex flex-col gap-4">
+                <div className="grid grid-cols-2 gap-4">
+                  <MoneyInput label="Renta mensual (€)" required
+                    value={form.renta_euros}
+                    onChange={v => setForm(f => ({ ...f, renta_euros: v }))}
+                    error={errors.renta_euros} placeholder="800,00" />
+                  <Select label="Tipo de documento" value={form.tipo_documento_fiscal}
+                    onChange={e => setForm(f => ({ ...f, tipo_documento_fiscal: e.target.value }))}>
+                    <SelectOption value="recibo">Recibo (sin IVA)</SelectOption>
+                    <SelectOption value="factura">Factura (con IVA)</SelectOption>
+                  </Select>
+                </div>
+
+                <RepartoRentaField
+                  inmueblesList={inmueblesList}
+                  ids={idsInmueblesContrato(form.inmueble_id, form.inmuebles_adicionales)}
+                  rentaTotalEuros={form.renta_euros}
+                  reparto={form.reparto}
+                  onChange={next => setForm(f => ({ ...f, reparto: next }))}
+                />
+
+                {form.tipo_documento_fiscal === 'factura' && (
+                  <div className="grid grid-cols-2 gap-4">
+                    <Input label="IVA (%)" type="number" min="0" max="21" step="0.1"
+                      value={form.iva_pct}
+                      onChange={e => setForm(f => ({ ...f, iva_pct: e.target.value }))}
+                      placeholder="21" />
+                    <Input label="Retención (%)" type="number" min="0" max="100" step="0.1"
+                      value={form.retencion_pct}
+                      onChange={e => setForm(f => ({ ...f, retencion_pct: e.target.value }))}
+                      hint="19 % habitual si el inquilino es empresario" />
+                  </div>
+                )}
+
+                <Input label="Día de vencimiento" type="number" min="1" max="28"
+                  value={form.dia_vencimiento}
+                  onChange={e => setForm(f => ({ ...f, dia_vencimiento: e.target.value }))} />
+              </div>
+            </div>
+          </div>
+
           {saveError && (
-            <div className="rounded-md border border-[#f85149]/40 bg-[#f85149]/10 px-4 py-3 text-[15px] text-[#f85149]">
+            <div className="mt-4 rounded-md border border-[#f85149]/40 bg-[#f85149]/10 px-4 py-3 text-[15px] text-[#f85149]">
               {saveError}
             </div>
           )}
@@ -579,6 +684,7 @@ function FinalizarBtn({ id, onDone }: { id: number; onDone: () => void }) {
 function EditarContratoBtn({ item, onDone }: { item: ContratoItem; onDone: () => void }) {
   const { activoId } = useTitular();
   const [open, setOpen] = useState(false);
+  const [dialogTab, setDialogTab] = useState<'contrato' | 'renta'>('contrato');
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [editableCompleto, setEditableCompleto] = useState(true);
@@ -591,6 +697,7 @@ function EditarContratoBtn({ item, onDone }: { item: ContratoItem; onDone: () =>
     fecha_fin_prevista: '',
     inmueble_id:        '',
     inmuebles_adicionales: [] as number[],
+    reparto:            {} as Record<number, string>,
     arrendatario_id:    '',
     renta_euros:        '',
     dia_vencimiento:    '5',
@@ -605,6 +712,7 @@ function EditarContratoBtn({ item, onDone }: { item: ContratoItem; onDone: () =>
 
   async function openDialog() {
     setOpen(true);
+    setDialogTab('contrato');
     setLoaded(false);
     try {
       const [detalle, inm, arr, cuentasRes] = await Promise.all([
@@ -623,6 +731,11 @@ function EditarContratoBtn({ item, onDone }: { item: ContratoItem; onDone: () =>
         fecha_fin_prevista: detalle.fecha_fin_prevista ?? '',
         inmueble_id:        detalle.inmueble_id != null ? String(detalle.inmueble_id) : '',
         inmuebles_adicionales: detalle.inmuebles_adicionales ?? [],
+        reparto: Object.fromEntries(
+          ((detalle.reparto_inmuebles ?? []) as { inmueble_id: number; importe: number | null }[])
+            .filter(r => r.importe != null)
+            .map(r => [r.inmueble_id, (r.importe as number / 100).toFixed(2)]),
+        ),
         arrendatario_id:    detalle.arrendatario_id != null ? String(detalle.arrendatario_id) : '',
         renta_euros:        detalle.renta_importe != null ? String(detalle.renta_importe / 100) : '',
         dia_vencimiento:    String(detalle.dia_vencimiento ?? 5),
@@ -650,6 +763,7 @@ function EditarContratoBtn({ item, onDone }: { item: ContratoItem; onDone: () =>
         fecha_fin_prevista: form.fecha_fin_prevista || null,
         inmueble_id:        Number(form.inmueble_id),
         inmuebles_adicionales: form.inmuebles_adicionales,
+        reparto_inmuebles:  construirReparto(idsInmueblesContrato(form.inmueble_id, form.inmuebles_adicionales), form.reparto),
         arrendatario_id:    Number(form.arrendatario_id),
         renta_importe:      Math.round(parseFloat(form.renta_euros || '0') * 100),
         dia_vencimiento:    Number(form.dia_vencimiento),
@@ -678,95 +792,130 @@ function EditarContratoBtn({ item, onDone }: { item: ContratoItem; onDone: () =>
           {!loaded ? (
             <div className="py-8 text-center text-[15px] text-[#484f58]">Cargando…</div>
           ) : (
-            <div className="flex flex-col gap-4">
+            <>
               {!editableCompleto && (
-                <div className="rounded-md border border-[#d29922]/40 bg-[#d29922]/10 px-3 py-2.5 text-[15px] text-[#d29922]">
+                <div className="mb-4 rounded-md border border-[#d29922]/40 bg-[#d29922]/10 px-3 py-2.5 text-[15px] text-[#d29922]">
                   Este contrato ya tiene facturas emitidas. El tipo, el inmueble, el arrendatario, la fecha de inicio, la renta, el tipo de documento, el IVA y la retención quedan bloqueados para no afectar a los documentos ya creados.
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-4">
-                <Select label="Tipo de contrato" value={form.tipo} disabled={!editableCompleto}
-                  onChange={e => setForm(f => ({ ...f, tipo: e.target.value }))}>
-                  <SelectOption value="vivienda_habitual">Vivienda habitual</SelectOption>
-                  <SelectOption value="temporada">Temporada</SelectOption>
-                  <SelectOption value="uso_distinto">Uso distinto (LAU)</SelectOption>
-                  <SelectOption value="garaje">Garaje / trastero</SelectOption>
-                  <SelectOption value="otro">Otro</SelectOption>
-                </Select>
-                <Select label="Forma de pago" value={form.forma_pago} onChange={e => setForm(f => ({ ...f, forma_pago: e.target.value }))}>
-                  <SelectOption value="transferencia">Transferencia</SelectOption>
-                  <SelectOption value="recibo">Domiciliación (recibo)</SelectOption>
-                  <SelectOption value="efectivo">Efectivo</SelectOption>
-                  <SelectOption value="bizum">Bizum</SelectOption>
-                </Select>
-              </div>
-
-              <Select label="Inmueble" value={form.inmueble_id} disabled={!editableCompleto}
-                onChange={e => {
-                  const val = e.target.value;
-                  setForm(f => ({ ...f, inmueble_id: val, inmuebles_adicionales: f.inmuebles_adicionales.filter(id => String(id) !== val) }));
-                }}>
-                <option value="">— Selecciona inmueble —</option>
-                {inmueblesList.map(i => (
-                  <SelectOption key={i.id} value={String(i.id)}>{i.codigo} — {i.nombre ?? i.direccion}</SelectOption>
+              <div className="flex gap-5 mb-4 border-b border-[#30363d]">
+                {([['contrato', 'Datos del contrato'], ['renta', 'Renta y facturación']] as const).map(([id, label]) => (
+                  <button key={id} type="button" onClick={() => setDialogTab(id)}
+                    className="px-0.5 pb-2.5 text-[14px] font-medium transition-colors"
+                    style={{
+                      color: dialogTab === id ? '#e6edf3' : '#8b949e',
+                      borderBottom: dialogTab === id ? '2px solid #58a6ff' : '2px solid transparent',
+                      background: 'transparent',
+                    }}
+                  >
+                    {label}
+                  </button>
                 ))}
-              </Select>
-
-              <InmueblesAdicionalesField
-                inmueblesList={inmueblesList}
-                principalId={form.inmueble_id}
-                value={form.inmuebles_adicionales}
-                onChange={next => setForm(f => ({ ...f, inmuebles_adicionales: next }))}
-              />
-
-              <Select label="Arrendatario" value={form.arrendatario_id} disabled={!editableCompleto}
-                onChange={e => setForm(f => ({ ...f, arrendatario_id: e.target.value }))}>
-                <option value="">— Selecciona arrendatario —</option>
-                {arrList.map(a => (
-                  <SelectOption key={a.id} value={String(a.id)}>{a.nombre} {a.nif ? `(${a.nif})` : ''}</SelectOption>
-                ))}
-              </Select>
-
-              <div className="grid grid-cols-2 gap-4">
-                <Input label="Fecha de inicio" type="date" value={form.fecha_inicio} disabled={!editableCompleto}
-                  onChange={e => setForm(f => ({ ...f, fecha_inicio: e.target.value }))} />
-                <Input label="Fecha fin prevista" type="date" value={form.fecha_fin_prevista}
-                  onChange={e => setForm(f => ({ ...f, fecha_fin_prevista: e.target.value }))} />
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
-                <MoneyInput label="Renta mensual (€)" value={form.renta_euros} disabled={!editableCompleto}
-                  onChange={v => setForm(f => ({ ...f, renta_euros: v }))} />
-                <Select label="Tipo de documento" value={form.tipo_documento_fiscal} disabled={!editableCompleto}
-                  onChange={e => setForm(f => ({ ...f, tipo_documento_fiscal: e.target.value }))}>
-                  <SelectOption value="recibo">Recibo (sin IVA)</SelectOption>
-                  <SelectOption value="factura">Factura (con IVA)</SelectOption>
-                </Select>
-              </div>
-              {form.tipo_documento_fiscal === 'factura' && (
-                <div className="grid grid-cols-2 gap-4">
-                  <Input label="IVA (%)" type="number" min="0" max="21" step="0.1" value={form.iva_pct} disabled={!editableCompleto}
-                    onChange={e => setForm(f => ({ ...f, iva_pct: e.target.value }))} />
-                  <Input label="Retención (%)" type="number" min="0" max="100" step="0.1" value={form.retencion_pct} disabled={!editableCompleto}
-                    onChange={e => setForm(f => ({ ...f, retencion_pct: e.target.value }))} />
+              <div className="grid">
+                <div style={{ gridArea: '1 / 1', visibility: dialogTab === 'contrato' ? 'visible' : 'hidden', pointerEvents: dialogTab === 'contrato' ? 'auto' : 'none' }}>
+                  <div className="flex flex-col gap-4">
+                    <div className="grid grid-cols-2 gap-4">
+                      <Select label="Tipo de contrato" value={form.tipo} disabled={!editableCompleto}
+                        onChange={e => setForm(f => ({ ...f, tipo: e.target.value }))}>
+                        <SelectOption value="vivienda_habitual">Vivienda habitual</SelectOption>
+                        <SelectOption value="temporada">Temporada</SelectOption>
+                        <SelectOption value="uso_distinto">Uso distinto (LAU)</SelectOption>
+                        <SelectOption value="garaje">Garaje / trastero</SelectOption>
+                        <SelectOption value="otro">Otro</SelectOption>
+                      </Select>
+                      <Select label="Forma de pago" value={form.forma_pago} onChange={e => setForm(f => ({ ...f, forma_pago: e.target.value }))}>
+                        <SelectOption value="transferencia">Transferencia</SelectOption>
+                        <SelectOption value="recibo">Domiciliación (recibo)</SelectOption>
+                        <SelectOption value="efectivo">Efectivo</SelectOption>
+                        <SelectOption value="bizum">Bizum</SelectOption>
+                      </Select>
+                    </div>
+
+                    <Select label="Inmueble" value={form.inmueble_id} disabled={!editableCompleto}
+                      onChange={e => {
+                        const val = e.target.value;
+                        setForm(f => ({ ...f, inmueble_id: val, inmuebles_adicionales: f.inmuebles_adicionales.filter(id => String(id) !== val) }));
+                      }}>
+                      <option value="">— Selecciona inmueble —</option>
+                      {inmueblesList.map(i => (
+                        <SelectOption key={i.id} value={String(i.id)}>{i.codigo} — {i.nombre ?? i.direccion}</SelectOption>
+                      ))}
+                    </Select>
+
+                    <InmueblesAdicionalesField
+                      inmueblesList={inmueblesList}
+                      principalId={form.inmueble_id}
+                      value={form.inmuebles_adicionales}
+                      onChange={next => setForm(f => ({ ...f, inmuebles_adicionales: next }))}
+                    />
+
+                    <Select label="Arrendatario" value={form.arrendatario_id} disabled={!editableCompleto}
+                      onChange={e => setForm(f => ({ ...f, arrendatario_id: e.target.value }))}>
+                      <option value="">— Selecciona arrendatario —</option>
+                      {arrList.map(a => (
+                        <SelectOption key={a.id} value={String(a.id)}>{a.nombre} {a.nif ? `(${a.nif})` : ''}</SelectOption>
+                      ))}
+                    </Select>
+
+                    <div className="grid grid-cols-2 gap-4">
+                      <Input label="Fecha de inicio" type="date" value={form.fecha_inicio} disabled={!editableCompleto}
+                        onChange={e => setForm(f => ({ ...f, fecha_inicio: e.target.value }))} />
+                      <Input label="Fecha fin prevista" type="date" value={form.fecha_fin_prevista}
+                        onChange={e => setForm(f => ({ ...f, fecha_fin_prevista: e.target.value }))} />
+                    </div>
+
+                    <Textarea label="Notas" value={form.notas} onChange={e => setForm(f => ({ ...f, notas: e.target.value }))} rows={2} />
+                  </div>
                 </div>
-              )}
-              <div className="grid grid-cols-2 gap-4">
-                <Input label="Día de vencimiento" type="number" min="1" max="28" value={form.dia_vencimiento}
-                  onChange={e => setForm(f => ({ ...f, dia_vencimiento: e.target.value }))} />
-                <Input label="Plazo de pago (días)" type="number" min="0" value={form.plazo_pago_dias}
-                  onChange={e => setForm(f => ({ ...f, plazo_pago_dias: e.target.value }))} />
+
+                <div style={{ gridArea: '1 / 1', visibility: dialogTab === 'renta' ? 'visible' : 'hidden', pointerEvents: dialogTab === 'renta' ? 'auto' : 'none' }}>
+                  <div className="flex flex-col gap-4">
+                    <div className="grid grid-cols-2 gap-4">
+                      <MoneyInput label="Renta mensual (€)" value={form.renta_euros} disabled={!editableCompleto}
+                        onChange={v => setForm(f => ({ ...f, renta_euros: v }))} />
+                      <Select label="Tipo de documento" value={form.tipo_documento_fiscal} disabled={!editableCompleto}
+                        onChange={e => setForm(f => ({ ...f, tipo_documento_fiscal: e.target.value }))}>
+                        <SelectOption value="recibo">Recibo (sin IVA)</SelectOption>
+                        <SelectOption value="factura">Factura (con IVA)</SelectOption>
+                      </Select>
+                    </div>
+
+                    <RepartoRentaField
+                      inmueblesList={inmueblesList}
+                      ids={idsInmueblesContrato(form.inmueble_id, form.inmuebles_adicionales)}
+                      rentaTotalEuros={form.renta_euros}
+                      reparto={form.reparto}
+                      onChange={next => setForm(f => ({ ...f, reparto: next }))}
+                    />
+
+                    {form.tipo_documento_fiscal === 'factura' && (
+                      <div className="grid grid-cols-2 gap-4">
+                        <Input label="IVA (%)" type="number" min="0" max="21" step="0.1" value={form.iva_pct} disabled={!editableCompleto}
+                          onChange={e => setForm(f => ({ ...f, iva_pct: e.target.value }))} />
+                        <Input label="Retención (%)" type="number" min="0" max="100" step="0.1" value={form.retencion_pct} disabled={!editableCompleto}
+                          onChange={e => setForm(f => ({ ...f, retencion_pct: e.target.value }))} />
+                      </div>
+                    )}
+                    <div className="grid grid-cols-2 gap-4">
+                      <Input label="Día de vencimiento" type="number" min="1" max="28" value={form.dia_vencimiento}
+                        onChange={e => setForm(f => ({ ...f, dia_vencimiento: e.target.value }))} />
+                      <Input label="Plazo de pago (días)" type="number" min="0" value={form.plazo_pago_dias}
+                        onChange={e => setForm(f => ({ ...f, plazo_pago_dias: e.target.value }))} />
+                    </div>
+                    <Select label="Cuenta de cobro" value={form.cuenta_bancaria_id}
+                      onChange={e => setForm(f => ({ ...f, cuenta_bancaria_id: e.target.value }))}>
+                      <option value="">— Cuenta predeterminada del titular —</option>
+                      {cuentasList.map(c => (
+                        <SelectOption key={c.id} value={String(c.id)}>{c.alias} — {c.iban}</SelectOption>
+                      ))}
+                    </Select>
+                  </div>
+                </div>
               </div>
-              <Select label="Cuenta de cobro" value={form.cuenta_bancaria_id}
-                onChange={e => setForm(f => ({ ...f, cuenta_bancaria_id: e.target.value }))}>
-                <option value="">— Cuenta predeterminada del titular —</option>
-                {cuentasList.map(c => (
-                  <SelectOption key={c.id} value={String(c.id)}>{c.alias} — {c.iban}</SelectOption>
-                ))}
-              </Select>
-              <Textarea label="Notas" value={form.notas} onChange={e => setForm(f => ({ ...f, notas: e.target.value }))} rows={2} />
-            </div>
+            </>
           )}
           <DialogFooter>
             <DialogClose asChild><Button size="sm" variant="secondary">Cancelar</Button></DialogClose>
