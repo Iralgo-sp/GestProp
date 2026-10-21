@@ -88,10 +88,24 @@ export function FacturacionPage() {
 
   async function handleEliminarRow(e: React.MouseEvent, f: FacturaItem) {
     e.stopPropagation();
-    const ok = await confirm(`¿Eliminar definitivamente la factura "${f.numero_completo ?? f.codigo}"? Solo es posible si es la última emitida de su serie, y no se puede deshacer.`, { title: 'Eliminar factura', kind: 'warning' });
+    const ok = await confirm(`¿Eliminar la factura "${f.numero_completo ?? f.codigo}"? Solo es posible si es la última emitida de su serie.`, { title: 'Eliminar factura', kind: 'warning' });
     if (!ok) return;
     try { await api.eliminar(f.id); await load(); }
     catch (err: any) { await message(err?.mensaje ?? String(err), { title: 'No se pudo eliminar', kind: 'error' }); }
+  }
+
+  async function handleDescartarRow(e: React.MouseEvent, f: FacturaItem) {
+    e.stopPropagation();
+    const ok = await confirm(`¿Descartar el borrador "${f.codigo}"? Se eliminará por completo y no podrás recuperarlo.`, { title: 'Descartar borrador', kind: 'warning' });
+    if (!ok) return;
+    try { await api.descartar_borrador(f.id); await load(); }
+    catch (err: any) { await message(err?.mensaje ?? String(err), { title: 'No se pudo descartar', kind: 'error' }); }
+  }
+
+  async function handleAbrirPdfRow(e: React.MouseEvent, f: FacturaItem) {
+    e.stopPropagation();
+    try { await api.abrir_pdf(f.id); }
+    catch (err: any) { await message(err?.mensaje ?? String(err), { title: 'No se pudo abrir el PDF', kind: 'error' }); }
   }
 
   const filtered = items.filter(i => {
@@ -192,13 +206,22 @@ export function FacturacionPage() {
                       </Badge>
                     </td>
                     <td className="px-8 py-3">
-                      {['emitida', 'cobro_parcial', 'cobrada'].includes(f.estado) && (
-                        <div className="flex items-center ">
-                          <button onClick={e => handleEliminarRow(e, f)} title="Eliminar factura" className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
+                      <div className="flex items-center gap-1.5">
+                        {f.estado === 'borrador' ? (
+                          <button onClick={e => handleDescartarRow(e, f)} title="Descartar borrador" className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
                             <Trash2 size={15} />
                           </button>
-                        </div>
-                      )}
+                        ) : (
+                          <>
+                            <button onClick={e => handleAbrirPdfRow(e, f)} title="Ver PDF" className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#58a6ff]/10 hover:text-[#58a6ff]">
+                              <FileText size={15} />
+                            </button>
+                            <button onClick={e => handleEliminarRow(e, f)} title="Eliminar factura" className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
+                              <Trash2 size={15} />
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 );

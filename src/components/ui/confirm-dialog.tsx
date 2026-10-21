@@ -108,7 +108,7 @@ export function ConfirmDialogHost() {
             {current.opts.title && (
               <p className="text-[16px] font-semibold text-[#e6edf3]">{current.opts.title}</p>
             )}
-            <p className="mt-1 text-[15px] leading-relaxed text-[#8b949e] whitespace-pre-wrap break-all">{current.text}</p>
+            <p className="mt-1 text-[15px] leading-relaxed text-[#8b949e] whitespace-pre-wrap break-words">{current.text}</p>
           </div>
         </div>
         <DialogFooter>

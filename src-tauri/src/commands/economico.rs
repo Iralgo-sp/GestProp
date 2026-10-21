@@ -223,13 +223,13 @@ pub fn crear_borrador_factura(
 ) -> Result<FacturaBorrador, AppError> {
     let conn = state.0.lock().unwrap();
 
-    let (inmueble_id, plazo_pago_dias, iva_defecto, retencion_defecto): (i64, i64, i64, i64) = conn.query_row(
-        "SELECT ci.inmueble_id, c.plazo_pago_dias, c.iva_defecto, c.retencion_defecto
+    let (inmueble_id, iva_defecto, retencion_defecto): (i64, i64, i64) = conn.query_row(
+        "SELECT ci.inmueble_id, c.iva_defecto, c.retencion_defecto
          FROM contrato c
          JOIN contrato_inmueble ci ON ci.contrato_id = c.id AND ci.es_principal = 1
          WHERE c.id = ?1",
         params![contrato_id],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     ).map_err(|_| AppError {
         codigo:  "SIN_INMUEBLE".into(),
         mensaje: "El contrato no tiene un inmueble principal asignado.".into(),
@@ -299,10 +299,10 @@ pub fn crear_borrador_factura(
         "INSERT INTO factura (codigo, titular_id, contrato_id, inmueble_id,
              periodo_desde, periodo_hasta, fecha_vencimiento, estado,
              base_total, cuota_iva_total, retencion_total, total)
-         VALUES (?1,?2,?3,?4,?5,?6, date(?6, '+' || ?7 || ' days'), 'borrador', ?8,?9,?10,?11)",
+         VALUES (?1,?2,?3,?4,?5,?6, NULL, 'borrador', ?7,?8,?9,?10)",
         params![
             codigo, titular_id, contrato_id, inmueble_id,
-            periodo_desde, periodo_hasta, plazo_pago_dias,
+            periodo_desde, periodo_hasta,
             base, cuota_iva, cuota_ret, total,
         ],
     )?;
@@ -461,6 +461,13 @@ pub fn emitir_factura(id: i64, fecha_emision: Option<String>, app: tauri::AppHan
     conn.execute(
         "UPDATE factura SET estado = 'emitida',
              fecha_emision = ?2,
+             fecha_vencimiento = CASE
+                 WHEN fecha_vencimiento IS NULL THEN (
+                     SELECT date(?2, '+' || c.plazo_pago_dias || ' days')
+                     FROM contrato c WHERE c.id = (SELECT contrato_id FROM factura WHERE id = ?1)
+                 )
+                 ELSE fecha_vencimiento
+             END,
              serie_id = ?3,
              numero = ?4,
              numero_completo = ?5,
@@ -917,6 +924,13 @@ pub fn eliminar_factura(id: i64, state: State<DbState>) -> Result<(), AppError> 
     let tx = conn.transaction()?;
     tx.execute("DELETE FROM cobro_asignacion WHERE factura_id = ?1", params![id])?;
     tx.execute("DELETE FROM factura_destinatario WHERE factura_id = ?1", params![id])?;
+    // Desvincular repercusiones de gasto que apunten a líneas de esta factura,
+    // para evitar violación de FK antes de borrar factura_linea.
+    tx.execute(
+        "UPDATE gasto_repercusion SET factura_linea_id = NULL, estado = 'pendiente'
+         WHERE factura_linea_id IN (SELECT id FROM factura_linea WHERE factura_id = ?1)",
+        params![id],
+    )?;
     tx.execute("DELETE FROM factura_linea WHERE factura_id = ?1", params![id])?;
     tx.execute("DELETE FROM factura WHERE id = ?1", params![id])?;
     if let Some(sid) = serie_id {
