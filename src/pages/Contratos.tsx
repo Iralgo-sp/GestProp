@@ -843,7 +843,7 @@ function FacturarEnBloqueBtn({ contratosActivos, onDone }: { contratosActivos: C
                   {seleccion.size === contratosActivos.length ? 'Deseleccionar todos' : 'Seleccionar todos'}
                 </button>
               </div>
-              <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d] max-h-80 overflow-y-auto" style={{ padding: '8px 0' }}>
+              <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d] max-h-80 overflow-y-auto" style={{ padding: '8px 12px' }}>
                 {contratosActivos.map(c => (
                   <label key={c.id} className="flex items-center gap-3 px-3 py-2.5 text-[15px] cursor-pointer hover:bg-[#161b22]">
                     <input type="checkbox" checked={seleccion.has(c.id)} onChange={() => toggle(c.id)} className="accent-[#58a6ff]" />
@@ -860,7 +860,7 @@ function FacturarEnBloqueBtn({ contratosActivos, onDone }: { contratosActivos: C
               <p className="text-[15px] text-[#8b949e]">
                 {resultados.filter(r => r.ok).length} de {resultados.length} borradores creados. Ábrelos en Facturación para revisarlos y emitirlos.
               </p>
-              <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d] max-h-80 overflow-y-auto" style={{ padding: '8px 0' }}>
+              <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d] max-h-80 overflow-y-auto" style={{ padding: '8px 12px' }}>
                 {resultados.map(r => (
                   <div key={r.id} className="flex items-center justify-between gap-3 px-3 py-2.5 text-[15px]">
                     <span className="font-mono text-[#8b949e] shrink-0">{r.codigo}</span>
@@ -927,7 +927,7 @@ function FacturarGrupoBtn({ contratos, onDone }: { contratos: ContratoItem[]; on
           className="max-w-md"
         >
           <Input label="Mes a facturar" type="month" value={mes} onChange={e => setMes(e.target.value)} />
-          <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d]" style={{ padding: '8px 0' }}>
+          <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d]" style={{ padding: '8px 12px' }}>
             {activos.map(c => (
               <div key={c.id} className="flex items-center justify-between px-3 py-2.5 text-[15px]">
                 <span className="text-[#e6edf3]">{c.inmueble_nombre ?? c.inmueble_direccion ?? c.codigo}</span>
@@ -1217,7 +1217,7 @@ function FianzaBtn({ contratoId }: { contratoId: number }) {
                         </div>
                       )}
                       {movimientos.length > 0 && (
-                        <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d]" style={{ padding: '8px 0' }}>
+                        <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d]" style={{ padding: '8px 12px' }}>
                           {movimientos.map(m => editandoMovId === m.id ? (
                             <div key={m.id} className="flex flex-col gap-2 px-3 py-3">
                               <div className="grid grid-cols-2 gap-2">

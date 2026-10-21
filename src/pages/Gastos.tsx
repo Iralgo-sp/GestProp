@@ -263,7 +263,7 @@ export function GastosPage() {
                 </div>
 
                 {basePreview > 0 && (
-                  <div className="flex items-center justify-between rounded-md bg-[#161b22] border border-[#30363d] px-3 py-2.5 text-[15px]">
+                  <div className="flex items-center justify-between rounded-md bg-[#161b22] border border-[#30363d] py-2.5 text-[15px]" style={{ paddingLeft: '12px', paddingRight: '12px' }}>
                     <span className="text-[#484f58]">
                       {eur(Math.round(basePreview * 100))} base
                       {cuotaPreview > 0 && ` + ${eur(Math.round(cuotaPreview * 100))} IVA`}

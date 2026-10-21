@@ -66,7 +66,8 @@ export function Sidebar() {
               <select
                 value={activoId ?? ''}
                 onChange={e => setActivoId(e.target.value === '' ? null : Number(e.target.value))}
-                className="w-full appearance-none rounded-md border border-[#30363d] bg-[#0d1117] pl-3 pr-8 py-3 text-[17px] font-bold text-[#e6edf3] outline-none focus:border-[#58a6ff] transition-colors cursor-pointer"
+                className="w-full appearance-none rounded-md border border-[#30363d] bg-[#0d1117] pr-8 py-3 text-[17px] font-bold text-[#e6edf3] outline-none focus:border-[#58a6ff] transition-colors cursor-pointer"
+                style={{ paddingLeft: '12px' }}
               >
                 <option value="">Todos los titulares</option>
                 {titulares.map(t => (

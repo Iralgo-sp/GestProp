@@ -180,8 +180,8 @@ export function DocumentosBtn({ entidadTipo, entidadId }: Props) {
                     readOnly
                     value={rutaOrigen}
                     placeholder="Selecciona un archivo…"
-                    className="flex-1 text-sm px-2 py-2 rounded"
-                    style={{ background: '#0d1117', border: '1px solid #30363d', color: '#e6edf3' }}
+                    className="flex-1 text-sm py-2 rounded"
+                    style={{ background: '#0d1117', border: '1px solid #30363d', color: '#e6edf3', paddingLeft: '10px', paddingRight: '10px' }}
                   />
                   <button
                     onClick={elegirArchivo}
@@ -196,16 +196,16 @@ export function DocumentosBtn({ entidadTipo, entidadId }: Props) {
                   value={nombre}
                   onChange={e => setNombre(e.target.value)}
                   placeholder="Nombre del documento"
-                  className="w-full text-sm px-2 py-2 rounded"
-                  style={{ background: '#0d1117', border: '1px solid #30363d', color: '#e6edf3' }}
+                  className="w-full text-sm py-2 rounded"
+                  style={{ background: '#0d1117', border: '1px solid #30363d', color: '#e6edf3', paddingLeft: '10px', paddingRight: '10px' }}
                 />
                 {/* Tipo + fecha */}
                 <div className="flex gap-2">
                   <select
                     value={tipo}
                     onChange={e => setTipo(e.target.value)}
-                    className="flex-1 text-sm px-2 py-2 rounded"
-                    style={{ background: '#0d1117', border: '1px solid #30363d', color: '#e6edf3' }}
+                    className="flex-1 text-sm py-2 rounded"
+                    style={{ background: '#0d1117', border: '1px solid #30363d', color: '#e6edf3', paddingLeft: '10px', paddingRight: '10px' }}
                   >
                     {TIPOS_DOC.map(t => (
                       <option key={t.value} value={t.value}>{t.label}</option>
@@ -215,8 +215,8 @@ export function DocumentosBtn({ entidadTipo, entidadId }: Props) {
                     type="date"
                     value={fechaDoc}
                     onChange={e => setFechaDoc(e.target.value)}
-                    className="w-36 text-sm px-2 py-2 rounded"
-                    style={{ background: '#0d1117', border: '1px solid #30363d', color: '#e6edf3' }}
+                    className="w-36 text-sm py-2 rounded"
+                    style={{ background: '#0d1117', border: '1px solid #30363d', color: '#e6edf3', paddingLeft: '10px', paddingRight: '10px' }}
                   />
                 </div>
                 {/* Notas */}
@@ -224,8 +224,8 @@ export function DocumentosBtn({ entidadTipo, entidadId }: Props) {
                   value={notas}
                   onChange={e => setNotas(e.target.value)}
                   placeholder="Notas (opcional)"
-                  className="w-full text-sm px-2 py-2 rounded"
-                  style={{ background: '#0d1117', border: '1px solid #30363d', color: '#e6edf3' }}
+                  className="w-full text-sm py-2 rounded"
+                  style={{ background: '#0d1117', border: '1px solid #30363d', color: '#e6edf3', paddingLeft: '10px', paddingRight: '10px' }}
                 />
                 {/* Botones */}
                 <div className="flex gap-2 justify-end">

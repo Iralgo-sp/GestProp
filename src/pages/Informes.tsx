@@ -222,7 +222,7 @@ function InformeFacturacionView() {
             {data.por_inmueble.length === 0 ? (
               <p className="text-[14px] text-[#484f58]">Sin facturas en este período.</p>
             ) : (
-              <div className="rounded-lg border border-[#30363d]" style={{ padding: '10px 0' }}>
+              <div className="rounded-lg border border-[#30363d]" style={{ padding: '10px 12px' }}>
                 <table className="w-full text-[14px]">
                   <thead>
                     <tr className="border-b border-[#30363d] text-left bg-[#161b22]">
@@ -256,7 +256,7 @@ function InformeFacturacionView() {
             {data.por_arrendatario.length === 0 ? (
               <p className="text-[14px] text-[#484f58]">Sin facturas en este período.</p>
             ) : (
-              <div className="rounded-lg border border-[#30363d]" style={{ padding: '10px 0' }}>
+              <div className="rounded-lg border border-[#30363d]" style={{ padding: '10px 12px' }}>
                 <table className="w-full text-[14px]">
                   <thead>
                     <tr className="border-b border-[#30363d] text-left bg-[#161b22]">
@@ -372,7 +372,7 @@ function InformeFlujoCajaView() {
 
           <section>
             <h3 className="text-[13px] font-semibold uppercase tracking-widest text-[#484f58] mb-2">Detalle mensual</h3>
-            <div className="rounded-lg border border-[#30363d]" style={{ padding: '10px 0' }}>
+            <div className="rounded-lg border border-[#30363d]" style={{ padding: '10px 12px' }}>
               <table className="w-full text-[14px]">
                 <thead>
                   <tr className="border-b border-[#30363d] text-left bg-[#161b22]">
@@ -569,7 +569,7 @@ function InformeIrpfView() {
             {data.por_inmueble.length === 0 ? (
               <p className="text-[14px] text-[#484f58]">Sin ingresos ni gastos imputados a inmuebles en este ejercicio.</p>
             ) : (
-              <div className="rounded-lg border border-[#30363d]" style={{ padding: '10px 0' }}>
+              <div className="rounded-lg border border-[#30363d]" style={{ padding: '10px 12px' }}>
                 <table className="w-full text-[14px]">
                   <thead>
                     <tr className="border-b border-[#30363d] text-left bg-[#161b22]">
@@ -663,7 +663,7 @@ function InformeOcupacionView() {
             {data.por_inmueble.length === 0 ? (
               <p className="text-[14px] text-[#484f58]">No hay inmuebles activos para este titular.</p>
             ) : (
-              <div className="rounded-lg border border-[#30363d]" style={{ padding: '10px 0' }}>
+              <div className="rounded-lg border border-[#30363d]" style={{ padding: '10px 12px' }}>
                 <table className="w-full text-[13px]">
                   <thead>
                     <tr className="border-b border-[#30363d] text-left bg-[#161b22]">
@@ -774,7 +774,7 @@ function InformeRevisionesView() {
                 (botón <Percent size={12} className="inline" />).
               </p>
             ) : (
-              <div className="rounded-lg border border-[#30363d]" style={{ padding: '10px 0' }}>
+              <div className="rounded-lg border border-[#30363d]" style={{ padding: '10px 12px' }}>
                 <table className="w-full text-[14px]">
                   <thead>
                     <tr className="border-b border-[#30363d] text-left bg-[#161b22]">

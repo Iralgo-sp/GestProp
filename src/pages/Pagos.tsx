@@ -315,7 +315,7 @@ function AsignarPagoBtn({ pago, onDone }: { pago: PagoListItem; onDone: () => vo
               {asignaciones.length > 0 && (
                 <div className="flex flex-col gap-2">
                   <p className="text-[14px] font-medium text-[#8b949e]">Asignaciones existentes</p>
-                  <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d]" style={{ padding: '8px 0' }}>
+                  <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d]" style={{ padding: '8px 12px' }}>
                     {asignaciones.map(a => (
                       <div key={a.id} className="flex items-center justify-between px-3 py-2.5 text-[15px]">
                         <div>

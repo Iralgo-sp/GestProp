@@ -8,7 +8,7 @@ interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   hint?:    string;
 }
 
-export function Input({ label, error, hint, className, id, ...props }: InputProps) {
+export function Input({ label, error, hint, className, id, style, ...props }: InputProps) {
   const inputId = id ?? label?.toLowerCase().replace(/\s+/g, '_');
   return (
     <div className="flex flex-col gap-2">
@@ -22,13 +22,14 @@ export function Input({ label, error, hint, className, id, ...props }: InputProp
         id={inputId}
         autoComplete="off"
         className={cn(
-          'h-9 w-full rounded-md border border-[#484f58] bg-[#0d1117] px-3 text-[16px] text-[#e6edf3]',
+          'h-9 w-full rounded-md border border-[#484f58] bg-[#0d1117] text-[16px] text-[#e6edf3]',
           'placeholder:text-[#484f58] outline-none',
           'focus:border-[#58a6ff] focus:ring-1 focus:ring-[#58a6ff]/30',
           'disabled:cursor-not-allowed disabled:opacity-50',
           error && 'border-[#f85149] focus:border-[#f85149] focus:ring-[#f85149]/30',
           className,
         )}
+        style={{ paddingLeft: '12px', paddingRight: '12px', ...style }}
         {...props}
       />
       {error && <p className="text-[14px] text-[#f85149]">{error}</p>}
@@ -42,7 +43,7 @@ interface TextareaProps extends React.TextareaHTMLAttributes<HTMLTextAreaElement
   error?: string;
 }
 
-export function Textarea({ label, error, className, id, ...props }: TextareaProps) {
+export function Textarea({ label, error, className, id, style, ...props }: TextareaProps) {
   const inputId = id ?? label?.toLowerCase().replace(/\s+/g, '_');
   return (
     <div className="flex flex-col gap-2">
@@ -56,12 +57,13 @@ export function Textarea({ label, error, className, id, ...props }: TextareaProp
         id={inputId}
         autoComplete="off"
         className={cn(
-          'w-full resize-none rounded-md border border-[#484f58] bg-[#0d1117] px-3 py-3',
+          'w-full resize-none rounded-md border border-[#484f58] bg-[#0d1117] py-3',
           'text-[16px] text-[#e6edf3] placeholder:text-[#484f58] outline-none',
           'focus:border-[#58a6ff] focus:ring-1 focus:ring-[#58a6ff]/30',
           error && 'border-[#f85149]',
           className,
         )}
+        style={{ paddingLeft: '12px', paddingRight: '12px', ...style }}
         rows={props.rows ?? 3}
         {...props}
       />
@@ -164,13 +166,14 @@ export function MoneyInput({
           onBlur?.();
         }}
         className={cn(
-          'h-9 w-full rounded-md border border-[#484f58] bg-[#0d1117] px-3 text-[16px] text-[#e6edf3]',
+          'h-9 w-full rounded-md border border-[#484f58] bg-[#0d1117] text-[16px] text-[#e6edf3]',
           'placeholder:text-[#484f58] outline-none',
           'focus:border-[#58a6ff] focus:ring-1 focus:ring-[#58a6ff]/30',
           'disabled:cursor-not-allowed disabled:opacity-50',
           error && 'border-[#f85149] focus:border-[#f85149] focus:ring-[#f85149]/30',
           className,
         )}
+        style={{ paddingLeft: '12px', paddingRight: '12px' }}
       />
       {error && <p className="text-[14px] text-[#f85149]">{error}</p>}
       {hint && !error && <p className="text-[14px] text-[#484f58]">{hint}</p>}

@@ -293,7 +293,7 @@ function CuentasSection() {
             <p className="text-[15px] text-[#484f58]">Sin cuentas todavía.</p>
           )}
           {items.map(c => (
-            <div key={c.id} className="flex items-center gap-3 rounded-md border border-[#30363d] px-3 py-3">
+            <div key={c.id} className="flex items-center gap-3 rounded-md border border-[#30363d] py-3" style={{ paddingLeft: '12px', paddingRight: '12px' }}>
               <button
                 onClick={() => handlePredeterminada(c)}
                 title={c.es_predeterminada ? 'Cuenta predeterminada' : 'Marcar como predeterminada'}
@@ -319,7 +319,8 @@ function CuentasSection() {
                     value={form.alias}
                     onChange={e => setForm(f => ({ ...f, alias: e.target.value }))}
                     placeholder="Cuenta principal"
-                    className="h-8 rounded-md border border-[#30363d] bg-[#0d1117] px-3 text-[15px] text-[#e6edf3] outline-none focus:border-[#58a6ff] focus:ring-1 focus:ring-[#58a6ff]/30"
+                    className="h-8 rounded-md border border-[#30363d] bg-[#0d1117] text-[15px] text-[#e6edf3] outline-none focus:border-[#58a6ff] focus:ring-1 focus:ring-[#58a6ff]/30"
+                    style={{ paddingLeft: '10px', paddingRight: '10px' }}
                   />
                 </div>
                 <div className="flex flex-col gap-1.5">
@@ -328,9 +329,10 @@ function CuentasSection() {
                     value={form.iban}
                     onChange={e => { setForm(f => ({ ...f, iban: e.target.value })); setIbanError(null); }}
                     placeholder="ES00 0000 0000 0000 0000 0000"
-                    className={`h-8 rounded-md border bg-[#0d1117] px-3 text-[15px] font-mono text-[#e6edf3] outline-none focus:ring-1 ${
+                    className={`h-8 rounded-md border bg-[#0d1117] text-[15px] font-mono text-[#e6edf3] outline-none focus:ring-1 ${
                       ibanError ? 'border-[#f85149] focus:border-[#f85149] focus:ring-[#f85149]/30' : 'border-[#30363d] focus:border-[#58a6ff] focus:ring-[#58a6ff]/30'
                     }`}
+                    style={{ paddingLeft: '10px', paddingRight: '10px' }}
                   />
                   {ibanError && <p className="text-[14px] text-[#f85149]">{ibanError}</p>}
                 </div>

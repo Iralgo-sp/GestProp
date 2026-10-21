@@ -398,7 +398,7 @@ function FacturaDetailDialog({ facturaId, onClose, onNavigate, onChanged }: {
                   </button>
                 )}
               </div>
-              <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d]" style={{ padding: '8px 0' }}>
+              <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d]" style={{ padding: '8px 12px' }}>
                 {lineas.map(l => (
                   <div key={l.id} className="flex items-center justify-between gap-3 px-3 py-2.5 text-[15px]">
                     <div className="flex-1 min-w-0">
@@ -452,7 +452,7 @@ function FacturaDetailDialog({ facturaId, onClose, onNavigate, onChanged }: {
               )}
             </div>
 
-            <div className="flex items-center justify-between rounded-md bg-[#161b22] border border-[#30363d] px-3 py-2.5 text-[15px]">
+            <div className="flex items-center justify-between rounded-md bg-[#161b22] border border-[#30363d] py-2.5 text-[15px]" style={{ paddingLeft: '12px', paddingRight: '12px' }}>
               <span className="text-[#484f58]">
                 {eur(detalle.base_total)} base
                 {detalle.cuota_iva_total !== 0 && ` + ${eur(detalle.cuota_iva_total)} IVA`}
