@@ -85,7 +85,10 @@ function formatEuros(raw: string): string {
   const n = Number(raw);
   if (Number.isNaN(n)) return raw;
   const negativo = n < 0;
-  const [entero, decimales] = Math.abs(n).toFixed(2).split('.');
+  const abs = Math.abs(n);
+  const f3 = abs.toFixed(3);
+  const fixed = f3.endsWith('0') ? abs.toFixed(2) : f3;
+  const [entero, decimales] = fixed.split('.');
   const conMiles = entero.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   return (negativo ? '-' : '') + conMiles + ',' + decimales;
 }

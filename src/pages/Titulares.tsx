@@ -13,6 +13,8 @@ import { titulares as api } from '@/api';
 import type { Titular } from '@/types';
 import { useTitular } from '@/context/TitularContext';
 import { tipoDocumento, validarNif, validarCif } from '@/lib/validaciones';
+import { cleanNif, formatNif } from '@/lib/utils';
+
 
 const BLANK: Partial<Omit<Titular,'id'|'codigo'|'creado_en'|'modificado_en'>> = {
   tipo_persona: 'fisica',
@@ -81,7 +83,7 @@ export function TitularesPage() {
     const e: Record<string,string> = {};
     if (!form.nombre?.trim()) e.nombre = 'El nombre es obligatorio';
 
-    const nif = form.nif?.trim();
+    const nif = cleanNif(form.nif ?? '');
     if (nif) {
       const tipo = tipoDocumento(nif);
       if (tipo === 'desconocido') {
@@ -108,7 +110,7 @@ export function TitularesPage() {
       const input = {
         tipo_persona: form.tipo_persona ?? 'fisica',
         nombre: form.nombre!.trim(),
-        nif: form.nif?.trim() || null,
+        nif: cleanNif(form.nif ?? '') || null,
         nombre_comercial: form.nombre_comercial?.trim() || null,
         telefono: form.telefono?.trim() || null,
         email: form.email?.trim() || null,
@@ -268,7 +270,7 @@ function TitularList({
               </div>
             </td>
             <td className="px-8 py-3">
-              <span className="font-mono text-[15px] text-[#8b949e]">{t.nif ?? '—'}</span>
+              <span className="font-mono text-[15px] text-[#8b949e]">{t.nif ? formatNif(t.nif) : '—'}</span>
             </td>
             <td className="px-8 py-3">
               <div className="flex flex-col gap-1">
@@ -339,17 +341,15 @@ function TitularForm({
         </Select>
         <Input
           label="NIF / CIF"
-          value={form.nif ?? ''}
-          onChange={e => onChange('nif', e.target.value)}
+          value={formatNif(form.nif ?? '')}
+          onChange={e => onChange('nif', cleanNif(e.target.value))}
           error={errors.nif}
-          placeholder={form.tipo_persona === 'juridica' ? 'B00000000' : '00000000A'}
+          placeholder={form.tipo_persona === 'juridica' ? 'B-00000000' : '00.000.000-A'}
           className="font-mono"
         />
       </div>
 
       <Input label="Nombre completo / razón social" required value={form.nombre ?? ''} onChange={e => onChange('nombre', e.target.value)} error={errors.nombre} placeholder="Nombre tal como aparece en facturas" />
-
-      <Input label="Nombre comercial" value={form.nombre_comercial ?? ''} onChange={e => onChange('nombre_comercial', e.target.value)} placeholder="Nombre corto o comercial (opcional)" />
 
       <div className="grid grid-cols-2 gap-4">
         <Input label="Teléfono" type="tel" value={form.telefono ?? ''} onChange={e => onChange('telefono', e.target.value)} placeholder="+34 600 000 000" />
@@ -382,38 +382,38 @@ function TitularForm({
       </div>
 
       <div>
-        <label className="block text-[14px] font-medium text-[#8b949e] mb-1.5">Carpeta de documentos</label>
-        <div className="flex items-center gap-2">
-          <Input
-            value={form.carpeta_documentos ?? ''}
-            readOnly
-            placeholder="Por defecto: dentro de los datos de la aplicación"
-            className="flex-1 font-mono text-[14px] cursor-default"
-          />
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={async () => {
-              const ruta = await elegirCarpeta({ directory: true, title: 'Elegir carpeta para los documentos de este titular' });
-              if (typeof ruta === 'string') onChange('carpeta_documentos', ruta);
-            }}
-          >
-            <FolderOpen size={15} /> Elegir…
-          </Button>
-          {form.carpeta_documentos && (
+        <div className="flex items-center justify-between mb-1.5">
+          <label className="text-[14px] font-medium text-[#8b949e]">Carpeta de facturas</label>
+          <div className="flex items-center gap-1">
+            {form.carpeta_documentos && (
+              <button
+                type="button"
+                onClick={() => onChange('carpeta_documentos', null)}
+                className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]"
+                title="Usar la carpeta por defecto"
+              >
+                <X size={14} />
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => onChange('carpeta_documentos', null)}
-              className="flex h-9 w-9 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]"
-              title="Usar la carpeta por defecto"
+              title="Elegir carpeta"
+              onClick={async () => {
+                const ruta = await elegirCarpeta({ directory: true, title: 'Elegir carpeta de facturas para este titular' });
+                if (typeof ruta === 'string') onChange('carpeta_documentos', ruta);
+              }}
+              className="flex h-7 w-7 items-center justify-center rounded border border-[#30363d] text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]"
             >
-              <X size={15} />
+              <FolderOpen size={14} />
             </button>
-          )}
+          </div>
         </div>
-        <p className="text-[13px] text-[#484f58] mt-1">
-          Los PDF de las facturas de este titular se guardarán aquí en vez de en la carpeta por defecto.
-        </p>
+        <Input
+          value={form.carpeta_documentos ?? ''}
+          readOnly
+          placeholder="Por defecto: dentro de los datos de la aplicación"
+          className="w-full font-mono text-[13px] cursor-default"
+        />
       </div>
 
       <Textarea label="Notas" value={form.notas ?? ''} onChange={e => onChange('notas', e.target.value)} rows={2} placeholder="Observaciones internas…" />

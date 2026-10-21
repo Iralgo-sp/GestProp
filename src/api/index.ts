@@ -609,6 +609,12 @@ export interface BackupManifest {
   app:                 string;
   fecha_exportacion:   string;
   titulares_incluidos: TitularBackupInfo[];
+  archivos_count:      number;
+}
+
+export interface ExportResult {
+  titulares_exportados: number;
+  archivos_exportados:  number;
 }
 
 export interface ImportResult {
@@ -620,7 +626,7 @@ export const backup = {
   listar_titulares: () =>
     invoke<TitularBackupInfo[]>('listar_titulares_backup'),
   exportar: (titularIds: number[], rutaDestino: string) =>
-    invoke<void>('exportar_backup', { titularIds, rutaDestino }),
+    invoke<ExportResult>('exportar_backup', { titularIds, rutaDestino }),
   leer_manifest: (rutaZip: string) =>
     invoke<BackupManifest>('leer_manifest_backup', { rutaZip }),
   importar: (rutaZip: string, titularIdsBackup: number[]) =>
@@ -945,3 +951,19 @@ export const informes = {
       titularId: f.titularId ?? null, desde: f.desde ?? null, hasta: f.hasta ?? null,
     }),
 };
+
+// ── Archivos recientes ────────────────────────────────────────
+
+export interface ArchivoReciente {
+  ruta:            string;
+  nombre:          string;
+  ultima_apertura: string;
+  existe:          boolean;
+}
+
+export const archivos = {
+  listar:  ()                  => invoke<ArchivoReciente[]>('listar_archivos_recientes'),
+  abrir:   (ruta: string)      => invoke<ArchivoReciente>('abrir_archivo', { ruta }),
+  quitar:  (ruta: string)      => invoke<void>('quitar_archivo_reciente', { ruta }),
+};
+

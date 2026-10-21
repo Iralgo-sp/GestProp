@@ -20,6 +20,7 @@ pub struct BackupManifest {
     pub app:                 String,
     pub fecha_exportacion:   String,
     pub titulares_incluidos: Vec<TitularInfo>,
+    pub archivos_count:      u32,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -27,6 +28,12 @@ pub struct TitularInfo {
     pub id:     i64,
     pub codigo: String,
     pub nombre: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ExportResult {
+    pub titulares_exportados: u32,
+    pub archivos_exportados:  u32,
 }
 
 #[derive(Debug, Serialize)]
@@ -112,7 +119,7 @@ pub fn exportar_backup(
     state: State<DbState>,
     titular_ids: Vec<i64>,
     ruta_destino: String,
-) -> Result<(), AppError> {
+) -> Result<ExportResult, AppError> {
     if titular_ids.is_empty() {
         return Err("No se han seleccionado titulares".into());
     }
@@ -294,6 +301,7 @@ pub fn exportar_backup(
         .map_err(|e| AppError { codigo: "ZIP_ERROR".into(), mensaje: e.to_string() })?;
     zip.write_all(serde_json::to_string(&backup_json).unwrap().as_bytes())?;
 
+    let mut archivos_exportados = 0u32;
     for (_, ruta) in &doc_rutas {
         if let Some(r) = ruta {
             let abs = if std::path::Path::new(r).is_absolute() {
@@ -312,13 +320,17 @@ pub fn exportar_backup(
                 let mut buf = Vec::new();
                 f.read_to_end(&mut buf)?;
                 zip.write_all(&buf)?;
+                archivos_exportados += 1;
             }
         }
     }
 
     zip.finish()
         .map_err(|e| AppError { codigo: "ZIP_ERROR".into(), mensaje: e.to_string() })?;
-    Ok(())
+    Ok(ExportResult {
+        titulares_exportados: titular_ids.len() as u32,
+        archivos_exportados,
+    })
 }
 
 #[tauri::command]
@@ -352,11 +364,17 @@ pub fn leer_manifest_backup(ruta_zip: String) -> Result<BackupManifest, AppError
         })
         .collect();
 
+    let archivos_count = v["archivos"]
+        .as_array()
+        .map(|a| a.len() as u32)
+        .unwrap_or(0);
+
     Ok(BackupManifest {
         version:             v["version"].as_u64().unwrap_or(1) as u32,
         app:                 "gestprop".to_owned(),
         fecha_exportacion:   v["fecha_exportacion"].as_str().unwrap_or("").to_owned(),
         titulares_incluidos,
+        archivos_count,
     })
 }
 
@@ -481,9 +499,12 @@ pub fn importar_backup(
 
         // ── 5. Cuentas bancarias ──────────────────────────────────────────────
         for row in arr_of("cuenta_bancaria").iter().filter(|r| val_i64(r, "titular_id") == Some(old_tit_id)) {
+            // compatibilidad con backups antiguos: "nombre" → "alias", "activa" → "es_predeterminada"
+            let alias = val_str(row, "alias").or_else(|| val_str(row, "nombre")).unwrap_or_default();
+            let es_pred = val_i64(row, "es_predeterminada").or_else(|| val_i64(row, "activa")).unwrap_or(0);
             db.execute(
-                "INSERT INTO cuenta_bancaria (titular_id, nombre, iban, bic, banco, activa, notas) VALUES (?1,?2,?3,?4,?5,?6,?7)",
-                rusqlite::params![new_tit_id, val_str(row,"nombre"), val_str(row,"iban"), val_str(row,"bic"), val_str(row,"banco"), val_i64(row,"activa").unwrap_or(1), val_str(row,"notas")],
+                "INSERT INTO cuenta_bancaria (titular_id, alias, iban, es_predeterminada, notas) VALUES (?1,?2,?3,?4,?5)",
+                rusqlite::params![new_tit_id, alias, val_str(row,"iban"), es_pred, val_str(row,"notas")],
             )?;
         }
 

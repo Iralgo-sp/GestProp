@@ -9,6 +9,7 @@ import { Select, SelectOption } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/ui/dialog';
 import { confirm, message } from '@/components/ui/confirm-dialog';
 import { arrendatarios as api } from '@/api';
+import { cleanNif, formatNif } from '@/lib/utils';
 import { DocumentosBtn } from '@/components/ui/documentos-panel';
 import type { Arrendatario } from '@/types';
 
@@ -92,7 +93,7 @@ export function ArrendatariosPage() {
       const input = {
         tipo_persona: form.tipo_persona ?? 'fisica',
         nombre: form.nombre!.trim(),
-        nif: form.nif?.trim() || null,
+        nif: cleanNif(form.nif ?? '') || null,
         nombre_comercial: form.nombre_comercial?.trim() || null,
         es_empresario: form.es_empresario ?? false,
         telefono: form.telefono?.trim() || null,
@@ -193,7 +194,7 @@ export function ArrendatariosPage() {
                     </div>
                   </td>
                   <td className="px-8 py-3">
-                    <span className="font-mono text-[15px] text-[#8b949e]">{a.nif ?? '—'}</span>
+                    <span className="font-mono text-[15px] text-[#8b949e]">{a.nif ? formatNif(a.nif) : '—'}</span>
                   </td>
                   <td className="px-8 py-3">
                     <div className="flex flex-col gap-1">
@@ -239,7 +240,7 @@ export function ArrendatariosPage() {
                 <SelectOption value="fisica">Persona física</SelectOption>
                 <SelectOption value="juridica">Persona jurídica</SelectOption>
               </Select>
-              <Input label="NIF / NIE / CIF" value={form.nif ?? ''} onChange={e => setForm(f=>({...f,nif:e.target.value}))} placeholder="00000000A" className="font-mono" />
+              <Input label="NIF / NIE / CIF" value={formatNif(form.nif ?? '')} onChange={e => setForm(f=>({...f,nif:cleanNif(e.target.value)}))} placeholder="00.000.000-A" className="font-mono" />
             </div>
             <Input label="Nombre completo" required value={form.nombre ?? ''} onChange={e => setForm(f=>({...f,nombre:e.target.value}))} error={errors.nombre} placeholder="Nombre del arrendatario" />
             <div className="grid grid-cols-2 gap-4">

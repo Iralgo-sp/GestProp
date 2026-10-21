@@ -96,7 +96,7 @@ pub struct ContratoBasicoInput {
     #[serde(default)]
     pub reparto_inmuebles:  Vec<RepartoInmueble>,
     pub arrendatario_id:    i64,
-    pub renta_importe:      i64,   // céntimos
+    pub renta_importe:      i64,   // milcéntimos
     pub dia_vencimiento:    Option<i64>,
     pub plazo_pago_dias:    Option<i64>,
     pub forma_pago:         Option<String>,
@@ -140,7 +140,7 @@ fn validar_reparto(
             codigo:  "REPARTO_NO_CUADRA".into(),
             mensaje: format!(
                 "La suma del reparto ({:.2} €) no coincide con la renta total ({:.2} €).",
-                suma as f64 / 100.0, renta_importe as f64 / 100.0,
+                suma as f64 / 1000.0, renta_importe as f64 / 1000.0,
             ),
         });
     }
@@ -406,7 +406,7 @@ pub struct ContratoBasicoUpdate {
     #[serde(default)]
     pub reparto_inmuebles:  Vec<RepartoInmueble>,
     pub arrendatario_id:    i64,
-    pub renta_importe:      i64,   // céntimos
+    pub renta_importe:      i64,   // milcéntimos
     pub dia_vencimiento:    i64,
     pub plazo_pago_dias:    i64,
     pub forma_pago:         String,

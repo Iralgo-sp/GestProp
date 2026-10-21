@@ -288,7 +288,7 @@ pub fn crear_borrador_factura(
         });
     }
 
-    let base      = importe;
+    let base      = (importe + 5) / 10; // milcéntimos → céntimos (redondeo)
     let cuota_iva = base * iva_defecto / 10_000;
     let cuota_ret = base * retencion_defecto / 10_000;
     let total     = base + cuota_iva - cuota_ret;
@@ -318,7 +318,7 @@ pub fn crear_borrador_factura(
     let resto = base - base_entre_todos * n;
     for (idx, (direccion, municipio, importe_fila)) in inmuebles_contrato.iter().enumerate() {
         let base_linea = if reparto_explicito {
-            importe_fila.unwrap()
+            (importe_fila.unwrap() + 5) / 10 // milcéntimos → céntimos
         } else {
             base_entre_todos + if (idx as i64) < resto { 1 } else { 0 }
         };

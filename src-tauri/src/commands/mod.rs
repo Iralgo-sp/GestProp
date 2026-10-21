@@ -1,3 +1,4 @@
+pub mod archivos;
 pub mod titulares;
 pub mod documentos;
 pub mod backup;

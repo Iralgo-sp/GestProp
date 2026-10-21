@@ -18,7 +18,7 @@ import {
 } from '@/api';
 import type { Inmueble, Arrendatario } from '@/types';
 import { useTitular } from '@/context/TitularContext';
-import { eur, finDeMes } from '@/lib/utils';
+import { eur, eurMc, finDeMes } from '@/lib/utils';
 import { DocumentosBtn } from '@/components/ui/documentos-panel';
 
 // ── Tipos locales (del backend económico simplificado) ────────
@@ -147,7 +147,7 @@ function idsInmueblesContrato(principalId: string, adicionales: number[]): numbe
 function construirReparto(ids: number[], reparto: Record<number, string>): { inmueble_id: number; importe: number }[] {
   if (ids.length <= 1) return [];
   if (!ids.every(id => reparto[id] != null && reparto[id] !== '')) return [];
-  return ids.map(id => ({ inmueble_id: id, importe: Math.round(parseFloat(reparto[id]) * 100) }));
+  return ids.map(id => ({ inmueble_id: id, importe: Math.round(parseFloat(reparto[id]) * 1000) }));
 }
 
 function RepartoRentaField({
@@ -163,8 +163,8 @@ function RepartoRentaField({
 
   const total = parseFloat(rentaTotalEuros || '0') || 0;
   const suma = ids.reduce((s, id) => s + (parseFloat(reparto[id] || '0') || 0), 0);
-  const diferencia = Math.round((total - suma) * 100) / 100;
-  const cuadra = Math.abs(diferencia) < 0.005;
+  const diferencia = Math.round((total - suma) * 1000) / 1000;
+  const cuadra = Math.abs(diferencia) < 0.0005;
 
   return (
     <div className="flex flex-col gap-2">
@@ -274,7 +274,7 @@ export function ContratosPage() {
         inmuebles_adicionales: form.inmuebles_adicionales,
         reparto_inmuebles:  construirReparto(idsInmueblesContrato(form.inmueble_id, form.inmuebles_adicionales), form.reparto),
         arrendatario_id:    Number(form.arrendatario_id),
-        renta_importe:      Math.round(parseFloat(form.renta_euros) * 100),
+        renta_importe:      Math.round(parseFloat(form.renta_euros) * 1000),
         dia_vencimiento:    Number(form.dia_vencimiento),
         plazo_pago_dias:    Number(form.plazo_pago_dias),
         forma_pago:         form.forma_pago,
@@ -549,7 +549,7 @@ function ContratoRow({
         </div>
       </td>
       <td className="px-8 py-3 text-[#e6edf3] font-medium tabular-nums">
-        {c.renta_importe != null ? eur(c.renta_importe) + '/mes' : '—'}
+        {c.renta_importe != null ? eurMc(c.renta_importe) + '/mes' : '—'}
       </td>
       <td className="px-8 py-3">
         <Badge variant={ESTADO_VARIANT[c.estado] ?? 'muted'}>{ESTADO_LABEL[c.estado] ?? c.estado}</Badge>
@@ -630,7 +630,7 @@ function ContratoTable({
                       <div className="flex items-center gap-4">
                         <span className="text-[14px] text-[#8b949e]">
                           Total <span className="text-[#e6edf3] font-medium tabular-nums">
-                            {eur(g.contratos.reduce((s, c) => s + (c.renta_importe ?? 0), 0))}/mes
+                            {eurMc(g.contratos.reduce((s, c) => s + (c.renta_importe ?? 0), 0))}/mes
                           </span>
                         </span>
                         <FacturarGrupoBtn contratos={g.contratos} onDone={onLoad} />
@@ -734,10 +734,10 @@ function EditarContratoBtn({ item, onDone }: { item: ContratoItem; onDone: () =>
         reparto: Object.fromEntries(
           ((detalle.reparto_inmuebles ?? []) as { inmueble_id: number; importe: number | null }[])
             .filter(r => r.importe != null)
-            .map(r => [r.inmueble_id, (r.importe as number / 100).toFixed(2)]),
+            .map(r => [r.inmueble_id, String(r.importe as number / 1000)]),
         ),
         arrendatario_id:    detalle.arrendatario_id != null ? String(detalle.arrendatario_id) : '',
-        renta_euros:        detalle.renta_importe != null ? String(detalle.renta_importe / 100) : '',
+        renta_euros:        detalle.renta_importe != null ? String(detalle.renta_importe / 1000) : '',
         dia_vencimiento:    String(detalle.dia_vencimiento ?? 5),
         plazo_pago_dias:    String(detalle.plazo_pago_dias ?? 7),
         forma_pago:         detalle.forma_pago ?? 'transferencia',
@@ -765,7 +765,7 @@ function EditarContratoBtn({ item, onDone }: { item: ContratoItem; onDone: () =>
         inmuebles_adicionales: form.inmuebles_adicionales,
         reparto_inmuebles:  construirReparto(idsInmueblesContrato(form.inmueble_id, form.inmuebles_adicionales), form.reparto),
         arrendatario_id:    Number(form.arrendatario_id),
-        renta_importe:      Math.round(parseFloat(form.renta_euros || '0') * 100),
+        renta_importe:      Math.round(parseFloat(form.renta_euros || '0') * 1000),
         dia_vencimiento:    Number(form.dia_vencimiento),
         plazo_pago_dias:    Number(form.plazo_pago_dias),
         forma_pago:         form.forma_pago,
@@ -999,7 +999,7 @@ function FacturarEnBloqueBtn({ contratosActivos, onDone }: { contratosActivos: C
                     <span className="font-mono text-[#8b949e]">{c.codigo}</span>
                     <span className="text-[#e6edf3] flex-1 truncate">{c.inmueble_nombre ?? c.inmueble_direccion ?? '—'}</span>
                     <span className="text-[#8b949e] truncate">{c.arrendatario_nombre ?? '—'}</span>
-                    <span className="text-[#e6edf3] font-medium tabular-nums">{c.renta_importe != null ? eur(c.renta_importe) : '—'}</span>
+                    <span className="text-[#e6edf3] font-medium tabular-nums">{c.renta_importe != null ? eurMc(c.renta_importe) : '—'}</span>
                   </label>
                 ))}
               </div>
@@ -1080,12 +1080,12 @@ function FacturarGrupoBtn({ contratos, onDone }: { contratos: ContratoItem[]; on
             {activos.map(c => (
               <div key={c.id} className="flex items-center justify-between px-3 py-2.5 text-[15px]">
                 <span className="text-[#e6edf3]">{c.inmueble_nombre ?? c.inmueble_direccion ?? c.codigo}</span>
-                <span className="text-[#8b949e] tabular-nums">{c.renta_importe != null ? eur(c.renta_importe) + '/mes' : '—'}</span>
+                <span className="text-[#8b949e] tabular-nums">{c.renta_importe != null ? eurMc(c.renta_importe) + '/mes' : '—'}</span>
               </div>
             ))}
             <div className="flex items-center justify-between px-3 py-2.5 text-[15px] font-semibold">
               <span className="text-[#8b949e]">Total</span>
-              <span className="text-[#e6edf3] tabular-nums">{eur(activos.reduce((s, c) => s + (c.renta_importe ?? 0), 0))}/mes</span>
+              <span className="text-[#e6edf3] tabular-nums">{eurMc(activos.reduce((s, c) => s + (c.renta_importe ?? 0), 0))}/mes</span>
             </div>
           </div>
           <DialogFooter>
@@ -1568,7 +1568,7 @@ function RevisionRentaBtn({ contratoId, rentaActual, fechaReferencia }: { contra
     const { pct, periodo } = metodos[tipo];
     setNuevaForm(f => ({
       ...f,
-      importe_propuesto_euros: (importe / 100).toFixed(2),
+      importe_propuesto_euros: String(importe / 1000),
       indice_referencia: `${nombre} ${pct}%${periodo ? ` (${periodo})` : ''}`,
     }));
   }
@@ -1589,7 +1589,7 @@ function RevisionRentaBtn({ contratoId, rentaActual, fechaReferencia }: { contra
         contrato_id: contratoId,
         fecha_prevista: nuevaForm.fecha_prevista,
         indice_referencia: nuevaForm.indice_referencia || null,
-        importe_propuesto: nuevaForm.importe_propuesto_euros ? Math.round(parseFloat(nuevaForm.importe_propuesto_euros) * 100) : null,
+        importe_propuesto: nuevaForm.importe_propuesto_euros ? Math.round(parseFloat(nuevaForm.importe_propuesto_euros) * 1000) : null,
         motivo: nuevaForm.motivo || null,
       });
       setNuevaOpen(false);
@@ -1604,7 +1604,7 @@ function RevisionRentaBtn({ contratoId, rentaActual, fechaReferencia }: { contra
     setConfirmandoId(r.id);
     setConfirmarForm({
       fecha_efecto: r.fecha_prevista,
-      importe_euros: r.importe_propuesto != null ? (r.importe_propuesto / 100).toFixed(2) : '',
+      importe_euros: r.importe_propuesto != null ? String(r.importe_propuesto / 1000) : '',
     });
   }
 
@@ -1612,7 +1612,7 @@ function RevisionRentaBtn({ contratoId, rentaActual, fechaReferencia }: { contra
     if (!confirmarForm.importe_euros || Number(confirmarForm.importe_euros) <= 0) return;
     setSaving(true);
     try {
-      await apiRevisiones.confirmar(id, Math.round(parseFloat(confirmarForm.importe_euros) * 100), confirmarForm.fecha_efecto);
+      await apiRevisiones.confirmar(id, Math.round(parseFloat(confirmarForm.importe_euros) * 1000), confirmarForm.fecha_efecto);
       setConfirmandoId(null);
       await load();
     } catch (e: any) {
@@ -1633,7 +1633,7 @@ function RevisionRentaBtn({ contratoId, rentaActual, fechaReferencia }: { contra
         <Percent size={15} />
       </button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent title="Revisiones de renta" description={rentaActual != null ? `Renta vigente: ${eur(rentaActual)}/mes` : 'Historial de actualizaciones de renta'} className="max-w-xl">
+        <DialogContent title="Revisiones de renta" description={rentaActual != null ? `Renta vigente: ${eurMc(rentaActual)}/mes` : 'Historial de actualizaciones de renta'} className="max-w-xl">
           {loading ? (
             <div className="py-8 text-center text-[15px] text-[#484f58]">Cargando…</div>
           ) : (
@@ -1650,11 +1650,11 @@ function RevisionRentaBtn({ contratoId, rentaActual, fechaReferencia }: { contra
                         {r.indice_referencia && <span className="text-[#8b949e] font-normal"> · {r.indice_referencia}</span>}
                       </p>
                       <p className="text-[14px] text-[#8b949e]">
-                        {r.importe_anterior != null ? eur(r.importe_anterior) : '—'}
+                        {r.importe_anterior != null ? eurMc(r.importe_anterior) : '—'}
                         {' → '}
                         {r.estado === 'confirmada' && r.importe_confirmado != null
-                          ? eur(r.importe_confirmado)
-                          : r.importe_propuesto != null ? `${eur(r.importe_propuesto)} (propuesto)` : '—'}
+                          ? eurMc(r.importe_confirmado)
+                          : r.importe_propuesto != null ? `${eurMc(r.importe_propuesto)} (propuesto)` : '—'}
                       </p>
                     </div>
                     <Badge variant={ESTADO_REV_VARIANT[r.estado] ?? 'muted'}>{ESTADO_REV_LABEL[r.estado] ?? r.estado}</Badge>

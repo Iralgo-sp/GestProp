@@ -34,6 +34,13 @@ export function Sidebar() {
     getCurrentWindow().setTitle(title).catch(() => {});
   }, [activo]);
 
+  function titularFontSize(nombre: string): string {
+    if (nombre.length <= 18) return '17px';
+    if (nombre.length <= 26) return '15px';
+    if (nombre.length <= 34) return '13px';
+    return '12px';
+  }
+
   async function handleExit() {
     await invoke('sair_app');
   }
@@ -66,8 +73,8 @@ export function Sidebar() {
               <select
                 value={activoId ?? ''}
                 onChange={e => setActivoId(e.target.value === '' ? null : Number(e.target.value))}
-                className="w-full appearance-none rounded-md border border-[#30363d] bg-[#0d1117] pr-8 py-3 text-[17px] font-bold text-[#e6edf3] outline-none focus:border-[#58a6ff] transition-colors cursor-pointer"
-                style={{ paddingLeft: '12px' }}
+                className="w-full appearance-none rounded-md border border-[#30363d] bg-[#0d1117] pr-8 py-3 font-bold text-[#e6edf3] outline-none focus:border-[#58a6ff] transition-colors cursor-pointer"
+                style={{ paddingLeft: '12px', fontSize: titularFontSize(activo?.nombre ?? 'Todos los titulares') }}
               >
                 <option value="">Todos los titulares</option>
                 {titulares.map(t => (

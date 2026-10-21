@@ -8,7 +8,7 @@ import { message } from '@/components/ui/confirm-dialog';
 import { KpiCard } from '@/components/dashboard/KpiCard';
 import { useTitular } from '@/context/TitularContext';
 import { informes, type InformeFacturacion, type FlujoCajaMensual, type InformeGastos, type InformeIrpf, type InformeOcupacion, type InformeRevisiones } from '@/api';
-import { eur } from '@/lib/utils';
+import { eur, eurMc } from '@/lib/utils';
 
 const INFORMES = [
   {
@@ -791,8 +791,8 @@ function InformeRevisionesView() {
                           {r.arrendatario_nombre && <span className="block text-[12px] text-[#8b949e]">{r.arrendatario_nombre}</span>}
                         </td>
                         <td className="px-4 py-3 text-[#8b949e]">{r.indice_referencia ?? '—'}</td>
-                        <td className="px-4 py-3 text-right text-[#8b949e]">{r.importe_anterior != null ? eur(r.importe_anterior) : '—'}</td>
-                        <td className="px-4 py-3 text-right text-[#e6edf3] font-medium">{eur(r.importe_nuevo)}</td>
+                        <td className="px-4 py-3 text-right text-[#8b949e]">{r.importe_anterior != null ? eurMc(r.importe_anterior) : '—'}</td>
+                        <td className="px-4 py-3 text-right text-[#e6edf3] font-medium">{eurMc(r.importe_nuevo)}</td>
                         <td className={`px-4 py-3 text-right font-medium ${r.variacion_pct != null && r.variacion_pct < 0 ? 'text-[#f85149]' : 'text-[#3fb950]'}`}>
                           {r.variacion_pct != null ? `${r.variacion_pct >= 0 ? '+' : ''}${r.variacion_pct.toFixed(1)}%` : '—'}
                         </td>

@@ -13,6 +13,16 @@ export function eur(centimos: number): string {
   }).format(centimos / 100);
 }
 
+/** Formatea milcéntimos como euros con hasta 3 decimales: 833333 → "833,333 €", 83330 → "83,330 €" */
+export function eurMc(milcents: number): string {
+  return new Intl.NumberFormat('es-ES', {
+    style: 'currency',
+    currency: 'EUR',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 3,
+  }).format(milcents / 1000);
+}
+
 /** Formatea centésimas como porcentaje: 2100 → "21 %" */
 export function pct(centesimas: number): string {
   const n = centesimas / 100;
@@ -37,6 +47,19 @@ export function finDeMes(mesStr: string): string {
   const dias = [31, bisiesto ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
   const ultimo = dias[mes - 1];
   return `${mesStr}-${String(ultimo).padStart(2, '0')}`;
+}
+
+/** Limpia un NIF/CIF quitando espacios, puntos y guiones y lo pone en mayúsculas */
+export function cleanNif(v: string): string {
+  return v.replace(/[\s.\-]/g, '').toUpperCase();
+}
+
+/** Formatea un NIF completo (8 dígitos + letra) como NN.NNN.NNN-L; el resto sin cambios */
+export function formatNif(v: string): string {
+  const c = cleanNif(v);
+  if (/^\d{8}[A-Z]$/.test(c))
+    return `${c.slice(0,2)}.${c.slice(2,5)}.${c.slice(5,8)}-${c.slice(8)}`;
+  return c;
 }
 
 /** Diferencia en días entre hoy y una fecha ISO (positivo = futuro) */

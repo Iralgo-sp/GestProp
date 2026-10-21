@@ -8,7 +8,7 @@ import { save as saveDialog, open as openDialog } from '@tauri-apps/plugin-dialo
 import {
   config as api, series as apiSeries, type SerieConfigItem,
   cuentas as apiCuentas, type CuentaBancaria,
-  backup as apiBackup, type TitularBackupInfo, type BackupManifest,
+  backup as apiBackup, type TitularBackupInfo, type BackupManifest, type ExportResult,
 } from '@/api';
 import { useTitular } from '@/context/TitularContext';
 import { validarIban } from '@/lib/validaciones';
@@ -496,8 +496,11 @@ function BackupSection() {
     if (!ruta) return;
     setExportando(true);
     try {
-      await apiBackup.exportar(Array.from(selExp), ruta);
-      await message(`Backup guardado correctamente en:\n${ruta}`, { title: 'Exportación completada', kind: 'info' });
+      const res: ExportResult = await apiBackup.exportar(Array.from(selExp), ruta);
+      const docMsg = res.archivos_exportados > 0
+        ? `\n${res.archivos_exportados} documento${res.archivos_exportados !== 1 ? 's' : ''} adjunto${res.archivos_exportados !== 1 ? 's' : ''} incluido${res.archivos_exportados !== 1 ? 's' : ''}.`
+        : '';
+      await message(`Backup guardado correctamente en:\n${ruta}${docMsg}`, { title: 'Exportación completada', kind: 'info' });
     } catch (e: any) {
       setErrorMsg(e?.mensaje ?? String(e));
     } finally {
@@ -632,7 +635,11 @@ function BackupSection() {
           {manifest && (
             <>
               <p className="text-[14px] text-[#8b949e] mb-3">
-                Backup del {manifest.fecha_exportacion.slice(0, 10)} · {manifest.titulares_incluidos.length} titular{manifest.titulares_incluidos.length !== 1 ? 'es' : ''}
+                Backup del {manifest.fecha_exportacion.slice(0, 10)}
+                {' · '}{manifest.titulares_incluidos.length} titular{manifest.titulares_incluidos.length !== 1 ? 'es' : ''}
+                {manifest.archivos_count > 0 && (
+                  <> · {manifest.archivos_count} doc{manifest.archivos_count !== 1 ? 's' : ''} adjunto{manifest.archivos_count !== 1 ? 's' : ''}</>
+                )}
               </p>
               <div className="space-y-2 mb-5">
                 <label className="flex items-center gap-2 cursor-pointer text-[14px] text-[#8b949e]">

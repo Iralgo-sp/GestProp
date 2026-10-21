@@ -23,19 +23,29 @@ pub fn run() {
                 .expect("no se pudo obtener el directorio de datos");
             std::fs::create_dir_all(&data_dir)?;
 
-            let db_path = data_dir.join("gestprop.db");
+            // Abrir el último archivo usado; si no hay ninguno, usar el predeterminado
+            let db_path = commands::archivos::leer_recientes_desde(&data_dir)
+                .into_iter()
+                .find(|r| std::path::Path::new(&r.ruta).exists())
+                .map(|r| std::path::PathBuf::from(r.ruta))
+                .unwrap_or_else(|| data_dir.join("gestprop.db"));
+
             let conn = db::abrir(&db_path)
                 .expect("no se pudo abrir la base de datos");
+            commands::archivos::registrar_apertura_en(&data_dir, &db_path.to_string_lossy());
 
             app.manage(DbState(Mutex::new(conn)));
 
-            // Mostrar ventana una vez cargado
             let window = app.get_webview_window("main").unwrap();
             window.show().unwrap();
 
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            // Archivos recientes
+            commands::archivos::listar_archivos_recientes,
+            commands::archivos::abrir_archivo,
+            commands::archivos::quitar_archivo_reciente,
             // Titulares
             commands::titulares::listar_titulares,
             commands::titulares::obtener_titular,
