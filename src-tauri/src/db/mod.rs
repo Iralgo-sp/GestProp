@@ -17,6 +17,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("V10__cuentas_bancarias", include_str!("../../migrations/V10__cuentas_bancarias.sql")),
     ("V11__contrato_tipo_documento_fiscal", include_str!("../../migrations/V11__contrato_tipo_documento_fiscal.sql")),
     ("V12__titular_carpeta_documentos", include_str!("../../migrations/V12__titular_carpeta_documentos.sql")),
+    ("V13__superficie_util_y_adquisicion_extra", include_str!("../../migrations/V13__superficie_util_y_adquisicion_extra.sql")),
 ];
 
 pub fn abrir(ruta: &Path) -> Result<Connection> {

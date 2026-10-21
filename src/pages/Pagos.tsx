@@ -3,7 +3,7 @@ import { Plus, ArrowUpCircle, Search, Link2, Ban, Trash2 } from 'lucide-react';
 import { PageHeader }  from '@/components/layout/PageHeader';
 import { Button }      from '@/components/ui/button';
 import { Badge }       from '@/components/ui/badge';
-import { Input, Textarea } from '@/components/ui/input';
+import { Input, Textarea, MoneyInput } from '@/components/ui/input';
 import { Select, SelectOption } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/ui/dialog';
 import { confirm, message } from '@/components/ui/confirm-dialog';
@@ -121,35 +121,35 @@ export function PagosPage() {
       <PageHeader
         title="Pagos"
         subtitle={loading ? '' : `${items.length} pago${items.length !== 1 ? 's' : ''}${totalSinAsignar > 0 ? ` · ${eur(totalSinAsignar)} sin asignar` : ''}`}
-        actions={<Button size="sm" variant="primary" onClick={openNew} disabled={activoId === null} title={activoId === null ? 'Selecciona un titular para registrar pagos' : undefined}><Plus size={13} /> Registrar pago</Button>}
+        actions={<Button size="sm" variant="primary" onClick={openNew} disabled={activoId === null} title={activoId === null ? 'Selecciona un titular para registrar pagos' : undefined}><Plus size={15} /> Registrar pago</Button>}
       />
 
-      <div className="border-b border-[#30363d] px-8 py-2">
-        <div className="flex items-center h-8 w-72 rounded-md border border-[#30363d] bg-[#0d1117] focus-within:border-[#58a6ff]" style={{ paddingLeft: '10px', paddingRight: '10px' }}>
-          <Search size={13} className="text-[#484f58] shrink-0" style={{ marginRight: '8px' }} />
+      <div className="border-b border-[#30363d] px-8 py-2.5">
+        <div className="flex items-center h-9 w-72 rounded-md border border-[#30363d] bg-[#0d1117] focus-within:border-[#58a6ff]" style={{ paddingLeft: '10px', paddingRight: '10px' }}>
+          <Search size={15} className="text-[#484f58] shrink-0" style={{ marginRight: '8px' }} />
           <input type="text" placeholder="Buscar por código o referencia…" value={search} onChange={e => setSearch(e.target.value)} autoComplete="off"
-            className="flex-1 min-w-0 bg-transparent text-[13px] text-[#e6edf3] placeholder:text-[#484f58] outline-none" />
+            className="flex-1 min-w-0 bg-transparent text-[15px] text-[#e6edf3] placeholder:text-[#484f58] outline-none" />
         </div>
       </div>
 
       <div className="flex-1 overflow-y-auto">
         {loading ? (
-          <div className="flex items-center justify-center py-20 text-[#484f58] text-[14px]">Cargando…</div>
+          <div className="flex items-center justify-center py-20 text-[#484f58] text-[16px]">Cargando…</div>
         ) : filtered.length === 0 ? (
           <EmptyState hasItems={items.length > 0} onNew={openNew} />
         ) : (
-          <table className="w-full text-[14px]">
+          <table className="w-full text-[16px]">
             <thead>
               <tr className="border-b border-[#30363d] text-left">
                 {['Código','Fecha','Importe','Medio','Proveedor','Pendiente','Estado',''].map(h => (
-                  <th key={h} className="px-8 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">{h}</th>
+                  <th key={h} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {filtered.map(p => (
                 <tr key={p.id} className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
-                  <td className="px-8 py-3"><span className="font-mono text-[13px] text-[#8b949e]">{p.codigo}</span></td>
+                  <td className="px-8 py-3"><span className="font-mono text-[15px] text-[#8b949e]">{p.codigo}</span></td>
                   <td className="px-8 py-3 text-[#8b949e]">{p.fecha}</td>
                   <td className="px-8 py-3 tabular-nums font-medium text-[#e6edf3]">{eur(p.importe)}</td>
                   <td className="px-8 py-3"><Badge variant="muted">{MEDIO_LABEL[p.medio] ?? p.medio}</Badge></td>
@@ -166,13 +166,13 @@ export function PagosPage() {
                     </Badge>
                   </td>
                   <td className="px-8 py-3">
-                    <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <div className="flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
                       {p.estado !== 'anulado' && (
                         <>
                           <AsignarPagoBtn pago={p} onDone={load} />
                           {p.estado === 'sin_asignar' && (
-                            <button onClick={() => handleAnular(p)} title="Anular" className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
-                              <Ban size={13} />
+                            <button onClick={() => handleAnular(p)} title="Anular" className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
+                              <Ban size={15} />
                             </button>
                           )}
                         </>
@@ -193,9 +193,9 @@ export function PagosPage() {
               <Input label="Fecha" required type="date" value={form.fecha}
                 onChange={e => setForm(f => ({ ...f, fecha: e.target.value }))}
                 error={errors.fecha} />
-              <Input label="Importe (€)" required type="number" min="0" step="0.01"
+              <MoneyInput label="Importe (€)" required
                 value={form.importe_euros}
-                onChange={e => setForm(f => ({ ...f, importe_euros: e.target.value }))}
+                onChange={v => setForm(f => ({ ...f, importe_euros: v }))}
                 error={errors.importe_euros} placeholder="0,00" />
             </div>
             <div className="grid grid-cols-2 gap-4">
@@ -303,21 +303,21 @@ function AsignarPagoBtn({ pago, onDone }: { pago: PagoListItem; onDone: () => vo
 
   return (
     <>
-      <button onClick={openDialog} title="Asignar a gasto" className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#58a6ff]/10 hover:text-[#58a6ff]">
-        <Link2 size={13} />
+      <button onClick={openDialog} title="Asignar a gasto" className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#58a6ff]/10 hover:text-[#58a6ff]">
+        <Link2 size={15} />
       </button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent title={`Asignar pago ${pago.codigo}`} description={`Importe total ${eur(pago.importe)} · pendiente ${eur(pago.pendiente)}`} className="max-w-xl">
           {loading ? (
-            <div className="py-8 text-center text-[13px] text-[#484f58]">Cargando…</div>
+            <div className="py-8 text-center text-[15px] text-[#484f58]">Cargando…</div>
           ) : (
             <div className="flex flex-col gap-4">
               {asignaciones.length > 0 && (
-                <div className="flex flex-col gap-1.5">
-                  <p className="text-[12px] font-medium text-[#8b949e]">Asignaciones existentes</p>
+                <div className="flex flex-col gap-2">
+                  <p className="text-[14px] font-medium text-[#8b949e]">Asignaciones existentes</p>
                   <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d]">
                     {asignaciones.map(a => (
-                      <div key={a.id} className="flex items-center justify-between px-3 py-2 text-[13px]">
+                      <div key={a.id} className="flex items-center justify-between px-3 py-2.5 text-[15px]">
                         <div>
                           <span className="text-[#8b949e] truncate">{a.gasto_descripcion ?? '—'}</span>
                           <span className="ml-2 text-[#484f58]">{a.fecha}</span>
@@ -326,8 +326,8 @@ function AsignarPagoBtn({ pago, onDone }: { pago: PagoListItem; onDone: () => vo
                         <div className="flex items-center gap-2">
                           <span className={a.anulada ? 'text-[#484f58] line-through' : 'text-[#e6edf3] font-medium'}>{eur(a.importe)}</span>
                           {!a.anulada && (
-                            <button onClick={() => handleAnularAsignacion(a)} title="Anular asignación" className="flex h-6 w-6 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
-                              <Trash2 size={12} />
+                            <button onClick={() => handleAnularAsignacion(a)} title="Anular asignación" className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
+                              <Trash2 size={14} />
                             </button>
                           )}
                         </div>
@@ -348,8 +348,8 @@ function AsignarPagoBtn({ pago, onDone }: { pago: PagoListItem; onDone: () => vo
                     ))}
                   </Select>
                   <div className="grid grid-cols-2 gap-4">
-                    <Input label="Importe a asignar (€)" type="number" min="0" step="0.01" value={importeEuros}
-                      onChange={e => setImporteEuros(e.target.value)} />
+                    <MoneyInput label="Importe a asignar (€)" value={importeEuros}
+                      onChange={setImporteEuros} />
                     <Input label="Fecha" type="date" value={fecha} onChange={e => setFecha(e.target.value)} />
                   </div>
                   <Button size="sm" variant="primary" onClick={handleAsignar} disabled={!gastoId || saving} className="self-end">
@@ -357,11 +357,11 @@ function AsignarPagoBtn({ pago, onDone }: { pago: PagoListItem; onDone: () => vo
                   </Button>
                 </div>
               ) : (
-                <p className="text-[13px] text-[#3fb950]">Este pago ya está completamente asignado.</p>
+                <p className="text-[15px] text-[#3fb950]">Este pago ya está completamente asignado.</p>
               )}
 
               {error && (
-                <div className="rounded-md border border-[#f85149]/40 bg-[#f85149]/10 px-4 py-3 text-[13px] text-[#f85149]">
+                <div className="rounded-md border border-[#f85149]/40 bg-[#f85149]/10 px-4 py-3 text-[15px] text-[#f85149]">
                   {error}
                 </div>
               )}
@@ -381,10 +381,10 @@ function EmptyState({ hasItems, onNew }: { hasItems: boolean; onNew: () => void 
     <div className="flex flex-col items-center justify-center py-20 gap-3">
       <ArrowUpCircle size={32} className="text-[#484f58]" strokeWidth={1.5} />
       <div className="text-center">
-        <p className="text-[15px] font-medium text-[#8b949e]">{hasItems ? 'Sin resultados' : 'Sin pagos todavía'}</p>
-        <p className="text-[13px] text-[#484f58] mt-1">{hasItems ? 'Prueba a cambiar la búsqueda' : 'Registra los pagos realizados a proveedores'}</p>
+        <p className="text-[16px] font-medium text-[#8b949e]">{hasItems ? 'Sin resultados' : 'Sin pagos todavía'}</p>
+        <p className="text-[15px] text-[#484f58] mt-1">{hasItems ? 'Prueba a cambiar la búsqueda' : 'Registra los pagos realizados a proveedores'}</p>
       </div>
-      {!hasItems && <Button size="sm" variant="primary" onClick={onNew}><Plus size={13} /> Registrar pago</Button>}
+      {!hasItems && <Button size="sm" variant="primary" onClick={onNew}><Plus size={15} /> Registrar pago</Button>}
     </div>
   );
 }

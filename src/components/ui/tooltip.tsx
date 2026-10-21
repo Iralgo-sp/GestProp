@@ -19,7 +19,7 @@ export function Tooltip({ content, children, side = 'right', delayDuration = 400
           side={side}
           sideOffset={6}
           className={cn(
-            'z-50 rounded px-2 py-1 text-xs font-medium',
+            'z-50 rounded px-2 py-1.5 text-sm font-medium',
             'bg-[#21262d] text-[#e6edf3] border border-[#30363d]',
             'shadow-lg animate-in fade-in-0 zoom-in-95',
           )}

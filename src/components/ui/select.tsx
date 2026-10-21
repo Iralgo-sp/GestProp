@@ -11,9 +11,9 @@ interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
 export function Select({ label, error, className, id, children, ...props }: SelectProps) {
   const inputId = id ?? label?.toLowerCase().replace(/\s+/g, '_');
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-2">
       {label && (
-        <label htmlFor={inputId} className="text-[12px] font-medium text-[#8b949e]">
+        <label htmlFor={inputId} className="text-[14px] font-medium text-[#8b949e]">
           {label}
           {props.required && <span className="ml-0.5 text-[#f85149]">*</span>}
         </label>
@@ -23,7 +23,7 @@ export function Select({ label, error, className, id, children, ...props }: Sele
           id={inputId}
           className={cn(
             'h-9 w-full appearance-none rounded-md border border-[#484f58]',
-            'bg-[#0d1117] pl-3 pr-9 text-[14px] text-[#e6edf3] outline-none',
+            'bg-[#0d1117] pl-3 pr-9 text-[16px] text-[#e6edf3] outline-none',
             'focus:border-[#58a6ff] focus:ring-1 focus:ring-[#58a6ff]/30',
             'disabled:cursor-not-allowed disabled:opacity-50',
             error && 'border-[#f85149]',
@@ -33,9 +33,9 @@ export function Select({ label, error, className, id, children, ...props }: Sele
         >
           {children}
         </select>
-        <ChevronDown size={14} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8b949e]" />
+        <ChevronDown size={16} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8b949e]" />
       </div>
-      {error && <p className="text-[12px] text-[#f85149]">{error}</p>}
+      {error && <p className="text-[14px] text-[#f85149]">{error}</p>}
     </div>
   );
 }

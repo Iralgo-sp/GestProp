@@ -171,14 +171,14 @@ export function TitularesPage() {
         subtitle={loading ? '' : `${activos.length} activo${activos.length !== 1 ? 's' : ''}`}
         actions={
           <Button size="sm" variant="primary" onClick={openNew}>
-            <Plus size={13} /> Nuevo titular
+            <Plus size={15} /> Nuevo titular
           </Button>
         }
       />
 
       <div className="flex-1 overflow-y-auto">
         {loading ? (
-          <div className="flex items-center justify-center py-20 text-[#484f58] text-[14px]">Cargando…</div>
+          <div className="flex items-center justify-center py-20 text-[#484f58] text-[16px]">Cargando…</div>
         ) : items.length === 0 ? (
           <EmptyState onNew={openNew} />
         ) : (
@@ -188,7 +188,7 @@ export function TitularesPage() {
             )}
             {archivados.length > 0 && (
               <section className="px-8 py-4">
-                <h3 className="text-[11px] font-semibold uppercase tracking-widest text-[#484f58] mb-3">
+                <h3 className="text-[13px] font-semibold uppercase tracking-widest text-[#484f58] mb-3">
                   Archivados ({archivados.length})
                 </h3>
                 <TitularList items={archivados} onEdit={openEdit} onArchivar={() => {}} onDesarchivar={handleDesarchivar} onEliminar={handleEliminar} archived />
@@ -236,50 +236,50 @@ function TitularList({
   archived?:      boolean;
 }) {
   return (
-    <table className="w-full text-[14px]">
+    <table className="w-full text-[16px]">
       <thead>
         <tr className="border-b border-[#30363d] text-left">
-          <th className="px-8 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Código</th>
-          <th className="px-8 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Nombre</th>
-          <th className="px-8 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">NIF</th>
-          <th className="px-8 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Contacto</th>
-          <th className="px-8 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">IVA</th>
-          <th className="px-8 py-2 w-20"></th>
+          <th className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">Código</th>
+          <th className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">Nombre</th>
+          <th className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">NIF</th>
+          <th className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">Contacto</th>
+          <th className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">IVA</th>
+          <th className="px-8 py-2.5 w-20"></th>
         </tr>
       </thead>
       <tbody>
         {items.map(t => (
           <tr key={t.id} className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
             <td className="px-8 py-3">
-              <span className="font-mono text-[13px] text-[#8b949e]">{t.codigo}</span>
+              <span className="font-mono text-[15px] text-[#8b949e]">{t.codigo}</span>
             </td>
             <td className="px-8 py-3">
               <div className="flex items-center gap-2">
                 {t.tipo_persona === 'juridica'
-                  ? <Building size={13} className="text-[#484f58] shrink-0" />
-                  : <User size={13} className="text-[#484f58] shrink-0" />
+                  ? <Building size={15} className="text-[#484f58] shrink-0" />
+                  : <User size={15} className="text-[#484f58] shrink-0" />
                 }
                 <div>
                   <p className={`font-medium leading-tight ${archived ? 'text-[#8b949e]' : 'text-[#e6edf3]'}`}>{t.nombre}</p>
                   {t.nombre_comercial && (
-                    <p className="text-[12px] text-[#8b949e] mt-0.5">{t.nombre_comercial}</p>
+                    <p className="text-[14px] text-[#8b949e] mt-0.5">{t.nombre_comercial}</p>
                   )}
                 </div>
               </div>
             </td>
             <td className="px-8 py-3">
-              <span className="font-mono text-[13px] text-[#8b949e]">{t.nif ?? '—'}</span>
+              <span className="font-mono text-[15px] text-[#8b949e]">{t.nif ?? '—'}</span>
             </td>
             <td className="px-8 py-3">
-              <div className="flex flex-col gap-0.5">
+              <div className="flex flex-col gap-1">
                 {t.email && (
-                  <span className="flex items-center gap-1 text-[13px] text-[#8b949e]">
-                    <Mail size={11} className="opacity-50" />{t.email}
+                  <span className="flex items-center gap-1.5 text-[15px] text-[#8b949e]">
+                    <Mail size={13} className="opacity-50" />{t.email}
                   </span>
                 )}
                 {t.telefono && (
-                  <span className="flex items-center gap-1 text-[13px] text-[#8b949e]">
-                    <Phone size={11} className="opacity-50" />{t.telefono}
+                  <span className="flex items-center gap-1.5 text-[15px] text-[#8b949e]">
+                    <Phone size={13} className="opacity-50" />{t.telefono}
                   </span>
                 )}
                 {!t.email && !t.telefono && <span className="text-[#484f58]">—</span>}
@@ -289,26 +289,26 @@ function TitularList({
               <Badge variant="muted">{t.regimen_iva.replace('_', ' ')}</Badge>
             </td>
             <td className="px-8 py-3">
-              <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+              <div className="flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
                 {archived ? (
                   <>
-                    <button onClick={() => onDesarchivar?.(t)} className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#3fb950]/10 hover:text-[#3fb950]" title="Restaurar">
-                      <ArchiveRestore size={13} />
+                    <button onClick={() => onDesarchivar?.(t)} className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#3fb950]/10 hover:text-[#3fb950]" title="Restaurar">
+                      <ArchiveRestore size={15} />
                     </button>
-                    <button onClick={() => onEliminar(t)} className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]" title="Eliminar definitivamente">
-                      <Trash2 size={13} />
+                    <button onClick={() => onEliminar(t)} className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]" title="Eliminar definitivamente">
+                      <Trash2 size={15} />
                     </button>
                   </>
                 ) : (
                   <>
-                    <button onClick={() => onEdit(t)} className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]" title="Editar">
-                      <PencilLine size={13} />
+                    <button onClick={() => onEdit(t)} className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]" title="Editar">
+                      <PencilLine size={15} />
                     </button>
-                    <button onClick={() => onArchivar(t)} className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]" title="Archivar">
-                      <Archive size={13} />
+                    <button onClick={() => onArchivar(t)} className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]" title="Archivar">
+                      <Archive size={15} />
                     </button>
-                    <button onClick={() => onEliminar(t)} className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]" title="Eliminar definitivamente">
-                      <Trash2 size={13} />
+                    <button onClick={() => onEliminar(t)} className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]" title="Eliminar definitivamente">
+                      <Trash2 size={15} />
                     </button>
                   </>
                 )}
@@ -382,13 +382,13 @@ function TitularForm({
       </div>
 
       <div>
-        <label className="block text-[12px] font-medium text-[#8b949e] mb-1.5">Carpeta de documentos</label>
+        <label className="block text-[14px] font-medium text-[#8b949e] mb-1.5">Carpeta de documentos</label>
         <div className="flex items-center gap-2">
           <Input
             value={form.carpeta_documentos ?? ''}
             readOnly
             placeholder="Por defecto: dentro de los datos de la aplicación"
-            className="flex-1 font-mono text-[12px] cursor-default"
+            className="flex-1 font-mono text-[14px] cursor-default"
           />
           <Button
             size="sm"
@@ -398,20 +398,20 @@ function TitularForm({
               if (typeof ruta === 'string') onChange('carpeta_documentos', ruta);
             }}
           >
-            <FolderOpen size={13} /> Elegir…
+            <FolderOpen size={15} /> Elegir…
           </Button>
           {form.carpeta_documentos && (
             <button
               type="button"
               onClick={() => onChange('carpeta_documentos', null)}
-              className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]"
+              className="flex h-9 w-9 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]"
               title="Usar la carpeta por defecto"
             >
-              <X size={13} />
+              <X size={15} />
             </button>
           )}
         </div>
-        <p className="text-[11px] text-[#484f58] mt-1">
+        <p className="text-[13px] text-[#484f58] mt-1">
           Los PDF de las facturas de este titular se guardarán aquí en vez de en la carpeta por defecto.
         </p>
       </div>
@@ -428,13 +428,13 @@ function EmptyState({ onNew }: { onNew: () => void }) {
     <div className="flex flex-col items-center justify-center py-20 gap-3">
       <User size={32} className="text-[#484f58]" strokeWidth={1.5} />
       <div className="text-center">
-        <p className="text-[15px] font-medium text-[#8b949e]">Sin titulares todavía</p>
-        <p className="text-[13px] text-[#484f58] mt-1">
+        <p className="text-[16px] font-medium text-[#8b949e]">Sin titulares todavía</p>
+        <p className="text-[15px] text-[#484f58] mt-1">
           Los titulares son los propietarios que aparecen en las facturas
         </p>
       </div>
       <Button size="sm" variant="primary" onClick={onNew}>
-        <Plus size={13} /> Nuevo titular
+        <Plus size={15} /> Nuevo titular
       </Button>
     </div>
   );

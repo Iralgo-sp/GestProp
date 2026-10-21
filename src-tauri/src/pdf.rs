@@ -280,3 +280,502 @@ pub fn generar_pdf_factura(conn: &Connection, factura_id: i64, carpeta_base: &Pa
 
     Ok(ruta)
 }
+
+/// Ayuda para construir PDFs de varias páginas con `printpdf`: si queda menos
+/// de `min_y` de espacio antes del pie, añade una página nueva y resetea `y`.
+struct PaginadorPdf {
+    doc:   PdfDocumentReference,
+    layer: PdfLayerReference,
+    top:   f32,
+}
+
+impl PaginadorPdf {
+    fn nueva_pagina(doc: &PdfDocumentReference) -> PdfLayerReference {
+        let (page, layer) = doc.add_page(Mm(210.0), Mm(297.0), "Capa 1");
+        doc.get_page(page).get_layer(layer)
+    }
+
+    fn asegurar_espacio(&mut self, y: &mut f32, min_y: f32) {
+        if *y < min_y {
+            self.layer = Self::nueva_pagina(&self.doc);
+            *y = self.top;
+        }
+    }
+}
+
+/// PDF del informe de facturación: resumen global + desglose por inmueble y
+/// por arrendatario. Pensado para listas que no caben en una sola página
+/// (a diferencia de `generar_pdf_factura`, que asume una página).
+pub fn generar_pdf_informe_facturacion(
+    informe: &crate::commands::informes::InformeFacturacion,
+    titular_nombre: Option<&str>,
+    desde: Option<&str>,
+    hasta: Option<&str>,
+    carpeta_base: &Path,
+) -> Result<PathBuf, AppError> {
+    let (doc, page1, layer1) = PdfDocument::new("Informe de facturación", Mm(210.0), Mm(297.0), "Capa 1");
+    let layer1 = doc.get_page(page1).get_layer(layer1);
+    let font = doc.add_builtin_font(BuiltinFont::Helvetica).map_err(mapear_error)?;
+    let font_bold = doc.add_builtin_font(BuiltinFont::HelveticaBold).map_err(mapear_error)?;
+
+    let left: f32 = 15.0;
+    let top: f32 = 275.0;
+    let mut y: f32 = top;
+    let mut pag = PaginadorPdf { doc, layer: layer1, top };
+
+    pag.layer.use_text("Informe de facturación", 18.0, Mm(left), Mm(y), &font_bold);
+    y -= 9.0;
+    if let Some(nombre) = titular_nombre {
+        pag.layer.use_text(format!("Titular: {}", nombre), 11.0, Mm(left), Mm(y), &font);
+        y -= 6.0;
+    } else {
+        pag.layer.use_text("Todos los titulares", 11.0, Mm(left), Mm(y), &font);
+        y -= 6.0;
+    }
+    let periodo = match (desde, hasta) {
+        (Some(d), Some(h)) => format!("Período: {} – {}", formatear_fecha(d), formatear_fecha(h)),
+        (Some(d), None)    => format!("Período: desde {}", formatear_fecha(d)),
+        (None, Some(h))    => format!("Período: hasta {}", formatear_fecha(h)),
+        (None, None)       => "Período: todo el histórico".to_string(),
+    };
+    pag.layer.use_text(periodo, 11.0, Mm(left), Mm(y), &font);
+    y -= 10.0;
+
+    pag.layer.use_text("Resumen", 13.0, Mm(left), Mm(y), &font_bold);
+    y -= 7.0;
+    pag.layer.use_text(format!("Facturas incluidas: {}", informe.resumen.num_facturas), 10.0, Mm(left), Mm(y), &font);
+    y -= 6.0;
+    pag.layer.use_text(format!("Total facturado: {}", eur(informe.resumen.total_facturado)), 10.0, Mm(left), Mm(y), &font);
+    y -= 6.0;
+    pag.layer.use_text(format!("Total cobrado: {}", eur(informe.resumen.total_cobrado)), 10.0, Mm(left), Mm(y), &font);
+    y -= 6.0;
+    pag.layer.use_text(format!("Total pendiente: {}", eur(informe.resumen.total_pendiente)), 10.0, Mm(left), Mm(y), &font);
+    y -= 12.0;
+
+    pag.layer.use_text("Desglose por inmueble", 13.0, Mm(left), Mm(y), &font_bold);
+    y -= 8.0;
+    pag.layer.use_text("Inmueble", 9.0, Mm(left), Mm(y), &font_bold);
+    pag.layer.use_text("Nº", 9.0, Mm(left + 95.0), Mm(y), &font_bold);
+    pag.layer.use_text("Facturado", 9.0, Mm(left + 115.0), Mm(y), &font_bold);
+    pag.layer.use_text("Cobrado", 9.0, Mm(left + 145.0), Mm(y), &font_bold);
+    pag.layer.use_text("Pendiente", 9.0, Mm(left + 170.0), Mm(y), &font_bold);
+    y -= 5.0;
+    for fila in &informe.por_inmueble {
+        pag.asegurar_espacio(&mut y, 25.0);
+        let etiqueta = fila.direccion.clone().unwrap_or_else(|| fila.codigo.clone());
+        let etiqueta = if etiqueta.chars().count() > 42 { format!("{}…", etiqueta.chars().take(41).collect::<String>()) } else { etiqueta };
+        pag.layer.use_text(format!("{} ({})", etiqueta, fila.codigo), 9.0, Mm(left), Mm(y), &font);
+        pag.layer.use_text(fila.num_facturas.to_string(), 9.0, Mm(left + 95.0), Mm(y), &font);
+        pag.layer.use_text(eur(fila.facturado), 9.0, Mm(left + 115.0), Mm(y), &font);
+        pag.layer.use_text(eur(fila.cobrado), 9.0, Mm(left + 145.0), Mm(y), &font);
+        pag.layer.use_text(eur(fila.pendiente), 9.0, Mm(left + 170.0), Mm(y), &font);
+        y -= 5.5;
+    }
+    y -= 8.0;
+
+    pag.asegurar_espacio(&mut y, 35.0);
+    pag.layer.use_text("Desglose por arrendatario", 13.0, Mm(left), Mm(y), &font_bold);
+    y -= 8.0;
+    pag.layer.use_text("Arrendatario", 9.0, Mm(left), Mm(y), &font_bold);
+    pag.layer.use_text("Nº", 9.0, Mm(left + 95.0), Mm(y), &font_bold);
+    pag.layer.use_text("Facturado", 9.0, Mm(left + 115.0), Mm(y), &font_bold);
+    pag.layer.use_text("Cobrado", 9.0, Mm(left + 145.0), Mm(y), &font_bold);
+    pag.layer.use_text("Pendiente", 9.0, Mm(left + 170.0), Mm(y), &font_bold);
+    y -= 5.0;
+    for fila in &informe.por_arrendatario {
+        pag.asegurar_espacio(&mut y, 25.0);
+        let nombre = if fila.nombre.chars().count() > 50 { format!("{}…", fila.nombre.chars().take(49).collect::<String>()) } else { fila.nombre.clone() };
+        pag.layer.use_text(nombre, 9.0, Mm(left), Mm(y), &font);
+        pag.layer.use_text(fila.num_facturas.to_string(), 9.0, Mm(left + 95.0), Mm(y), &font);
+        pag.layer.use_text(eur(fila.facturado), 9.0, Mm(left + 115.0), Mm(y), &font);
+        pag.layer.use_text(eur(fila.cobrado), 9.0, Mm(left + 145.0), Mm(y), &font);
+        pag.layer.use_text(eur(fila.pendiente), 9.0, Mm(left + 170.0), Mm(y), &font);
+        y -= 5.5;
+    }
+
+    pag.layer.use_text("Generado por GestProp", 8.0, Mm(left), Mm(12.0), &font);
+
+    std::fs::create_dir_all(carpeta_base)?;
+    let sello = chrono::Local::now().format("%Y%m%d_%H%M%S").to_string();
+    let nombre_archivo = format!("resumen_facturacion_{}.pdf", sello);
+    let ruta = carpeta_base.join(nombre_archivo);
+    pag.doc.save(&mut BufWriter::new(File::create(&ruta)?)).map_err(mapear_error)?;
+
+    Ok(ruta)
+}
+
+/// PDF del informe de gastos por categoría: resumen global + desglose por
+/// categoría (puede tener muchas filas si hay muchas categorías activas).
+pub fn generar_pdf_informe_gastos(
+    informe: &crate::commands::informes::InformeGastos,
+    titular_nombre: Option<&str>,
+    desde: Option<&str>,
+    hasta: Option<&str>,
+    carpeta_base: &Path,
+) -> Result<PathBuf, AppError> {
+    let (doc, page1, layer1) = PdfDocument::new("Gastos por categoría", Mm(210.0), Mm(297.0), "Capa 1");
+    let layer1 = doc.get_page(page1).get_layer(layer1);
+    let font = doc.add_builtin_font(BuiltinFont::Helvetica).map_err(mapear_error)?;
+    let font_bold = doc.add_builtin_font(BuiltinFont::HelveticaBold).map_err(mapear_error)?;
+
+    let left: f32 = 15.0;
+    let top: f32 = 275.0;
+    let mut y: f32 = top;
+    let mut pag = PaginadorPdf { doc, layer: layer1, top };
+
+    pag.layer.use_text("Gastos por categoría", 18.0, Mm(left), Mm(y), &font_bold);
+    y -= 9.0;
+    pag.layer.use_text(titular_nombre.unwrap_or("Todos los titulares"), 11.0, Mm(left), Mm(y), &font);
+    y -= 6.0;
+    let periodo = match (desde, hasta) {
+        (Some(d), Some(h)) => format!("Período: {} – {}", formatear_fecha(d), formatear_fecha(h)),
+        (Some(d), None)    => format!("Período: desde {}", formatear_fecha(d)),
+        (None, Some(h))    => format!("Período: hasta {}", formatear_fecha(h)),
+        (None, None)       => "Período: todo el histórico".to_string(),
+    };
+    pag.layer.use_text(periodo, 11.0, Mm(left), Mm(y), &font);
+    y -= 10.0;
+
+    pag.layer.use_text("Resumen", 13.0, Mm(left), Mm(y), &font_bold);
+    y -= 7.0;
+    pag.layer.use_text(format!("Gastos incluidos: {}", informe.resumen.num_gastos), 10.0, Mm(left), Mm(y), &font);
+    y -= 6.0;
+    pag.layer.use_text(format!("Total gastado: {}", eur(informe.resumen.total_gastado)), 10.0, Mm(left), Mm(y), &font);
+    y -= 6.0;
+    pag.layer.use_text(format!("Total pagado: {}", eur(informe.resumen.total_pagado)), 10.0, Mm(left), Mm(y), &font);
+    y -= 6.0;
+    pag.layer.use_text(format!("Total pendiente: {}", eur(informe.resumen.total_pendiente)), 10.0, Mm(left), Mm(y), &font);
+    y -= 12.0;
+
+    pag.layer.use_text("Desglose por categoría", 13.0, Mm(left), Mm(y), &font_bold);
+    y -= 8.0;
+    pag.layer.use_text("Categoría", 9.0, Mm(left), Mm(y), &font_bold);
+    pag.layer.use_text("Nº", 9.0, Mm(left + 95.0), Mm(y), &font_bold);
+    pag.layer.use_text("Total", 9.0, Mm(left + 115.0), Mm(y), &font_bold);
+    pag.layer.use_text("Pagado", 9.0, Mm(left + 145.0), Mm(y), &font_bold);
+    pag.layer.use_text("Pendiente", 9.0, Mm(left + 170.0), Mm(y), &font_bold);
+    y -= 5.0;
+    for fila in &informe.por_categoria {
+        pag.asegurar_espacio(&mut y, 20.0);
+        let nombre = if fila.nombre.chars().count() > 42 { format!("{}…", fila.nombre.chars().take(41).collect::<String>()) } else { fila.nombre.clone() };
+        pag.layer.use_text(nombre, 9.0, Mm(left), Mm(y), &font);
+        pag.layer.use_text(fila.num_gastos.to_string(), 9.0, Mm(left + 95.0), Mm(y), &font);
+        pag.layer.use_text(eur(fila.total), 9.0, Mm(left + 115.0), Mm(y), &font);
+        pag.layer.use_text(eur(fila.pagado), 9.0, Mm(left + 145.0), Mm(y), &font);
+        pag.layer.use_text(eur(fila.pendiente), 9.0, Mm(left + 170.0), Mm(y), &font);
+        y -= 5.5;
+    }
+
+    pag.layer.use_text("Generado por GestProp", 8.0, Mm(left), Mm(12.0), &font);
+
+    std::fs::create_dir_all(carpeta_base)?;
+    let sello = chrono::Local::now().format("%Y%m%d_%H%M%S").to_string();
+    let nombre_archivo = format!("gastos_categoria_{}.pdf", sello);
+    let ruta = carpeta_base.join(nombre_archivo);
+    pag.doc.save(&mut BufWriter::new(File::create(&ruta)?)).map_err(mapear_error)?;
+
+    Ok(ruta)
+}
+
+/// PDF del informe de rendimientos (IRPF): ingresos íntegros y gastos
+/// deducibles por inmueble, con el aviso de que es solo una base orientativa
+/// (no aplica reducciones legales ni amortización) bien visible.
+pub fn generar_pdf_informe_irpf(
+    informe: &crate::commands::informes::InformeIrpf,
+    titular_nombre: Option<&str>,
+    carpeta_base: &Path,
+) -> Result<PathBuf, AppError> {
+    let (doc, page1, layer1) = PdfDocument::new("Informe de rendimientos (IRPF)", Mm(210.0), Mm(297.0), "Capa 1");
+    let layer1 = doc.get_page(page1).get_layer(layer1);
+    let font = doc.add_builtin_font(BuiltinFont::Helvetica).map_err(mapear_error)?;
+    let font_bold = doc.add_builtin_font(BuiltinFont::HelveticaBold).map_err(mapear_error)?;
+    let font_oblique = doc.add_builtin_font(BuiltinFont::HelveticaOblique).map_err(mapear_error)?;
+
+    let left: f32 = 15.0;
+    let top: f32 = 275.0;
+    let mut y: f32 = top;
+    let mut pag = PaginadorPdf { doc, layer: layer1, top };
+
+    pag.layer.use_text("Informe de rendimientos (IRPF)", 18.0, Mm(left), Mm(y), &font_bold);
+    y -= 9.0;
+    pag.layer.use_text(format!("Ejercicio {}", informe.anio), 11.0, Mm(left), Mm(y), &font);
+    y -= 6.0;
+    pag.layer.use_text(titular_nombre.unwrap_or("Todos los titulares"), 11.0, Mm(left), Mm(y), &font);
+    y -= 9.0;
+
+    // Aviso legal — intencionadamente antes que ninguna cifra.
+    for linea in [
+        "Esta es una BASE ORIENTATIVA, no una declaración lista para presentar.",
+        "No incluye reducciones legales (p. ej. vivienda habitual, art. 23 LIRPF),",
+        "amortización del inmueble ni el límite de gastos de financiación.",
+        "Revísalo con tu asesor fiscal antes de usarlo en la declaración.",
+    ] {
+        pag.layer.use_text(linea, 9.0, Mm(left), Mm(y), &font_oblique);
+        y -= 4.5;
+    }
+    y -= 8.0;
+
+    pag.layer.use_text("Resumen", 13.0, Mm(left), Mm(y), &font_bold);
+    y -= 7.0;
+    pag.layer.use_text(format!("Ingresos íntegros: {}", eur(informe.resumen.total_ingresos)), 10.0, Mm(left), Mm(y), &font);
+    y -= 6.0;
+    pag.layer.use_text(format!("Gastos deducibles (imputados a inmueble): {}", eur(informe.resumen.total_gastos)), 10.0, Mm(left), Mm(y), &font);
+    y -= 6.0;
+    pag.layer.use_text(format!("Rendimiento neto previo: {}", eur(informe.resumen.total_rendimiento)), 11.0, Mm(left), Mm(y), &font_bold);
+    y -= 6.0;
+    pag.layer.use_text(format!("Retenciones soportadas (a cuenta del IRPF): {}", eur(informe.resumen.retenciones_soportadas)), 10.0, Mm(left), Mm(y), &font);
+    y -= 6.0;
+    if informe.resumen.gastos_sin_inmueble != 0 {
+        pag.layer.use_text(format!("Gastos sin inmueble asignado (no incluidos arriba): {}", eur(informe.resumen.gastos_sin_inmueble)), 10.0, Mm(left), Mm(y), &font);
+        y -= 6.0;
+    }
+    y -= 6.0;
+
+    pag.layer.use_text("Desglose por inmueble", 13.0, Mm(left), Mm(y), &font_bold);
+    y -= 8.0;
+    pag.layer.use_text("Inmueble", 9.0, Mm(left), Mm(y), &font_bold);
+    pag.layer.use_text("Ingresos", 9.0, Mm(left + 100.0), Mm(y), &font_bold);
+    pag.layer.use_text("Gastos", 9.0, Mm(left + 135.0), Mm(y), &font_bold);
+    pag.layer.use_text("Rendim. previo", 9.0, Mm(left + 165.0), Mm(y), &font_bold);
+    y -= 5.0;
+    for fila in &informe.por_inmueble {
+        pag.asegurar_espacio(&mut y, 25.0);
+        let etiqueta = fila.direccion.clone().unwrap_or_else(|| fila.codigo.clone());
+        let etiqueta = if etiqueta.chars().count() > 46 { format!("{}…", etiqueta.chars().take(45).collect::<String>()) } else { etiqueta };
+        pag.layer.use_text(format!("{} ({})", etiqueta, fila.codigo), 9.0, Mm(left), Mm(y), &font);
+        pag.layer.use_text(eur(fila.ingresos_integros), 9.0, Mm(left + 100.0), Mm(y), &font);
+        pag.layer.use_text(eur(fila.gastos_deducibles), 9.0, Mm(left + 135.0), Mm(y), &font);
+        pag.layer.use_text(eur(fila.rendimiento_neto_previo), 9.0, Mm(left + 165.0), Mm(y), &font);
+        y -= 5.5;
+    }
+
+    pag.layer.use_text("Generado por GestProp", 8.0, Mm(left), Mm(12.0), &font);
+
+    std::fs::create_dir_all(carpeta_base)?;
+    let sello = chrono::Local::now().format("%Y%m%d_%H%M%S").to_string();
+    let nombre_archivo = format!("irpf_{}_{}.pdf", informe.anio, sello);
+    let ruta = carpeta_base.join(nombre_archivo);
+    pag.doc.save(&mut BufWriter::new(File::create(&ruta)?)).map_err(mapear_error)?;
+
+    Ok(ruta)
+}
+
+/// PDF del informe de ocupación y disponibilidad: tasa de ocupación, días
+/// vacíos y rentabilidad neta anualizada sobre el precio de adquisición,
+/// por inmueble.
+pub fn generar_pdf_informe_ocupacion(
+    informe: &crate::commands::informes::InformeOcupacion,
+    titular_nombre: Option<&str>,
+    carpeta_base: &Path,
+) -> Result<PathBuf, AppError> {
+    let (doc, page1, layer1) = PdfDocument::new("Ocupación y disponibilidad", Mm(210.0), Mm(297.0), "Capa 1");
+    let layer1 = doc.get_page(page1).get_layer(layer1);
+    let font = doc.add_builtin_font(BuiltinFont::Helvetica).map_err(mapear_error)?;
+    let font_bold = doc.add_builtin_font(BuiltinFont::HelveticaBold).map_err(mapear_error)?;
+
+    let left: f32 = 15.0;
+    let top: f32 = 275.0;
+    let mut y: f32 = top;
+    let mut pag = PaginadorPdf { doc, layer: layer1, top };
+
+    pag.layer.use_text("Ocupación y disponibilidad", 18.0, Mm(left), Mm(y), &font_bold);
+    y -= 9.0;
+    pag.layer.use_text(titular_nombre.unwrap_or("Todos los titulares"), 11.0, Mm(left), Mm(y), &font);
+    y -= 6.0;
+    pag.layer.use_text(
+        format!("Período: {} – {}", formatear_fecha(&informe.desde), formatear_fecha(&informe.hasta)),
+        11.0, Mm(left), Mm(y), &font,
+    );
+    y -= 10.0;
+
+    pag.layer.use_text("Resumen", 13.0, Mm(left), Mm(y), &font_bold);
+    y -= 7.0;
+    pag.layer.use_text(format!("Días del período: {}", informe.resumen.dias_periodo), 10.0, Mm(left), Mm(y), &font);
+    y -= 6.0;
+    pag.layer.use_text(format!("Tasa de ocupación media: {:.1}%", informe.resumen.tasa_ocupacion_media), 10.0, Mm(left), Mm(y), &font);
+    y -= 6.0;
+    pag.layer.use_text(format!("Ingresos: {}", eur(informe.resumen.total_ingresos)), 10.0, Mm(left), Mm(y), &font);
+    y -= 6.0;
+    pag.layer.use_text(format!("Gastos: {}", eur(informe.resumen.total_gastos)), 10.0, Mm(left), Mm(y), &font);
+    y -= 12.0;
+
+    pag.layer.use_text("Desglose por inmueble", 13.0, Mm(left), Mm(y), &font_bold);
+    y -= 8.0;
+    pag.layer.use_text("Inmueble", 8.5, Mm(left), Mm(y), &font_bold);
+    pag.layer.use_text("Ocupación", 8.5, Mm(left + 78.0), Mm(y), &font_bold);
+    pag.layer.use_text("Días vacíos", 8.5, Mm(left + 102.0), Mm(y), &font_bold);
+    pag.layer.use_text("Ingresos", 8.5, Mm(left + 128.0), Mm(y), &font_bold);
+    pag.layer.use_text("Gastos", 8.5, Mm(left + 153.0), Mm(y), &font_bold);
+    pag.layer.use_text("Rent. neta/año", 8.5, Mm(left + 175.0), Mm(y), &font_bold);
+    y -= 5.0;
+    for fila in &informe.por_inmueble {
+        pag.asegurar_espacio(&mut y, 20.0);
+        let etiqueta = fila.direccion.clone().unwrap_or_else(|| fila.codigo.clone());
+        let etiqueta = if etiqueta.chars().count() > 30 { format!("{}…", etiqueta.chars().take(29).collect::<String>()) } else { etiqueta };
+        pag.layer.use_text(format!("{} ({})", etiqueta, fila.codigo), 8.5, Mm(left), Mm(y), &font);
+        pag.layer.use_text(format!("{:.0}%", fila.tasa_ocupacion), 8.5, Mm(left + 78.0), Mm(y), &font);
+        pag.layer.use_text(fila.dias_vacios.to_string(), 8.5, Mm(left + 102.0), Mm(y), &font);
+        pag.layer.use_text(eur(fila.ingresos), 8.5, Mm(left + 128.0), Mm(y), &font);
+        pag.layer.use_text(eur(fila.gastos), 8.5, Mm(left + 153.0), Mm(y), &font);
+        let rent = fila.rentabilidad_neta_anual.map(|r| format!("{:.1}%", r)).unwrap_or_else(|| "—".to_string());
+        pag.layer.use_text(rent, 8.5, Mm(left + 175.0), Mm(y), &font);
+        y -= 5.5;
+    }
+
+    pag.layer.use_text("Generado por GestProp", 8.0, Mm(left), Mm(12.0), &font);
+
+    std::fs::create_dir_all(carpeta_base)?;
+    let sello = chrono::Local::now().format("%Y%m%d_%H%M%S").to_string();
+    let nombre_archivo = format!("ocupacion_{}.pdf", sello);
+    let ruta = carpeta_base.join(nombre_archivo);
+    pag.doc.save(&mut BufWriter::new(File::create(&ruta)?)).map_err(mapear_error)?;
+
+    Ok(ruta)
+}
+
+/// PDF del historial de revisiones de renta confirmadas, con el importe
+/// anterior y la variación en % frente a cada nueva renta.
+pub fn generar_pdf_informe_revisiones(
+    informe: &crate::commands::informes::InformeRevisiones,
+    titular_nombre: Option<&str>,
+    desde: Option<&str>,
+    hasta: Option<&str>,
+    carpeta_base: &Path,
+) -> Result<PathBuf, AppError> {
+    let (doc, page1, layer1) = PdfDocument::new("Revisiones de renta", Mm(210.0), Mm(297.0), "Capa 1");
+    let layer1 = doc.get_page(page1).get_layer(layer1);
+    let font = doc.add_builtin_font(BuiltinFont::Helvetica).map_err(mapear_error)?;
+    let font_bold = doc.add_builtin_font(BuiltinFont::HelveticaBold).map_err(mapear_error)?;
+
+    let left: f32 = 15.0;
+    let top: f32 = 275.0;
+    let mut y: f32 = top;
+    let mut pag = PaginadorPdf { doc, layer: layer1, top };
+
+    pag.layer.use_text("Revisiones de renta", 18.0, Mm(left), Mm(y), &font_bold);
+    y -= 9.0;
+    pag.layer.use_text(titular_nombre.unwrap_or("Todos los titulares"), 11.0, Mm(left), Mm(y), &font);
+    y -= 6.0;
+    let periodo = match (desde, hasta) {
+        (Some(d), Some(h)) => format!("Período: {} – {}", formatear_fecha(d), formatear_fecha(h)),
+        (Some(d), None)    => format!("Período: desde {}", formatear_fecha(d)),
+        (None, Some(h))    => format!("Período: hasta {}", formatear_fecha(h)),
+        (None, None)       => "Período: todo el histórico".to_string(),
+    };
+    pag.layer.use_text(periodo, 11.0, Mm(left), Mm(y), &font);
+    y -= 10.0;
+
+    pag.layer.use_text("Resumen", 13.0, Mm(left), Mm(y), &font_bold);
+    y -= 7.0;
+    pag.layer.use_text(format!("Revisiones confirmadas: {}", informe.resumen.num_revisiones), 10.0, Mm(left), Mm(y), &font);
+    y -= 6.0;
+    if let Some(pct) = informe.resumen.variacion_media_pct {
+        pag.layer.use_text(format!("Variación media: {:.1}%", pct), 10.0, Mm(left), Mm(y), &font);
+        y -= 6.0;
+    }
+    y -= 6.0;
+
+    pag.layer.use_text("Historial", 13.0, Mm(left), Mm(y), &font_bold);
+    y -= 8.0;
+    pag.layer.use_text("Fecha", 8.5, Mm(left), Mm(y), &font_bold);
+    pag.layer.use_text("Contrato / inmueble", 8.5, Mm(left + 22.0), Mm(y), &font_bold);
+    pag.layer.use_text("Índice", 8.5, Mm(left + 90.0), Mm(y), &font_bold);
+    pag.layer.use_text("Anterior", 8.5, Mm(left + 120.0), Mm(y), &font_bold);
+    pag.layer.use_text("Nuevo", 8.5, Mm(left + 148.0), Mm(y), &font_bold);
+    pag.layer.use_text("Var.", 8.5, Mm(left + 172.0), Mm(y), &font_bold);
+    y -= 5.0;
+    for fila in &informe.revisiones {
+        pag.asegurar_espacio(&mut y, 20.0);
+        pag.layer.use_text(formatear_fecha(&fila.fecha_efecto), 8.5, Mm(left), Mm(y), &font);
+        let etiqueta = fila.inmueble_direccion.clone().unwrap_or_else(|| fila.contrato_codigo.clone());
+        let etiqueta = if etiqueta.chars().count() > 26 { format!("{}…", etiqueta.chars().take(25).collect::<String>()) } else { etiqueta };
+        pag.layer.use_text(format!("{} ({})", etiqueta, fila.contrato_codigo), 8.5, Mm(left + 22.0), Mm(y), &font);
+        pag.layer.use_text(fila.indice_referencia.clone().unwrap_or_else(|| "—".to_string()), 8.5, Mm(left + 90.0), Mm(y), &font);
+        pag.layer.use_text(fila.importe_anterior.map(eur).unwrap_or_else(|| "—".to_string()), 8.5, Mm(left + 120.0), Mm(y), &font);
+        pag.layer.use_text(eur(fila.importe_nuevo), 8.5, Mm(left + 148.0), Mm(y), &font);
+        let var = fila.variacion_pct.map(|v| format!("{:+.1}%", v)).unwrap_or_else(|| "—".to_string());
+        pag.layer.use_text(var, 8.5, Mm(left + 172.0), Mm(y), &font);
+        y -= 5.5;
+    }
+
+    pag.layer.use_text("Generado por GestProp", 8.0, Mm(left), Mm(12.0), &font);
+
+    std::fs::create_dir_all(carpeta_base)?;
+    let sello = chrono::Local::now().format("%Y%m%d_%H%M%S").to_string();
+    let nombre_archivo = format!("revisiones_renta_{}.pdf", sello);
+    let ruta = carpeta_base.join(nombre_archivo);
+    pag.doc.save(&mut BufWriter::new(File::create(&ruta)?)).map_err(mapear_error)?;
+
+    Ok(ruta)
+}
+
+const NOMBRES_MES: [&str; 12] = [
+    "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+    "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
+];
+
+/// PDF del informe de flujo de caja mensual: cobros vs. pagos mes a mes con
+/// saldo neto acumulado del ejercicio. Cabe siempre en una página (12 filas).
+pub fn generar_pdf_flujo_caja(
+    informe: &crate::commands::informes::FlujoCajaMensual,
+    titular_nombre: Option<&str>,
+    carpeta_base: &Path,
+) -> Result<PathBuf, AppError> {
+    let (doc, page1, layer1) = PdfDocument::new("Flujo de caja mensual", Mm(210.0), Mm(297.0), "Capa 1");
+    let layer = doc.get_page(page1).get_layer(layer1);
+    let font = doc.add_builtin_font(BuiltinFont::Helvetica).map_err(mapear_error)?;
+    let font_bold = doc.add_builtin_font(BuiltinFont::HelveticaBold).map_err(mapear_error)?;
+
+    let left: f32 = 15.0;
+    let mut y: f32 = 275.0;
+
+    layer.use_text("Flujo de caja mensual", 18.0, Mm(left), Mm(y), &font_bold);
+    y -= 9.0;
+    layer.use_text(format!("Ejercicio {}", informe.anio), 11.0, Mm(left), Mm(y), &font);
+    y -= 6.0;
+    layer.use_text(titular_nombre.unwrap_or("Todos los titulares"), 11.0, Mm(left), Mm(y), &font);
+    y -= 10.0;
+
+    layer.use_text("Total cobrado", 10.0, Mm(left), Mm(y), &font_bold);
+    layer.use_text(eur(informe.total_cobros), 10.0, Mm(left + 40.0), Mm(y), &font);
+    layer.use_text("Total pagado", 10.0, Mm(left + 80.0), Mm(y), &font_bold);
+    layer.use_text(eur(informe.total_pagos), 10.0, Mm(left + 115.0), Mm(y), &font);
+    layer.use_text("Saldo neto", 10.0, Mm(left + 150.0), Mm(y), &font_bold);
+    layer.use_text(eur(informe.total_neto), 10.0, Mm(left + 178.0), Mm(y), &font);
+    y -= 12.0;
+
+    layer.use_text("Mes", 9.0, Mm(left), Mm(y), &font_bold);
+    layer.use_text("Cobros", 9.0, Mm(left + 50.0), Mm(y), &font_bold);
+    layer.use_text("Pagos", 9.0, Mm(left + 85.0), Mm(y), &font_bold);
+    layer.use_text("Neto", 9.0, Mm(left + 118.0), Mm(y), &font_bold);
+    layer.use_text("Saldo acumulado", 9.0, Mm(left + 150.0), Mm(y), &font_bold);
+    y -= 2.0;
+    layer.add_line(Line {
+        points: vec![
+            (Point::new(Mm(left), Mm(y)), false),
+            (Point::new(Mm(195.0), Mm(y)), false),
+        ],
+        is_closed: false,
+    });
+    y -= 6.0;
+
+    for fila in &informe.meses {
+        let nombre_mes = NOMBRES_MES[(fila.mes - 1).clamp(0, 11) as usize];
+        layer.use_text(nombre_mes, 9.0, Mm(left), Mm(y), &font);
+        layer.use_text(eur(fila.cobros), 9.0, Mm(left + 50.0), Mm(y), &font);
+        layer.use_text(eur(fila.pagos), 9.0, Mm(left + 85.0), Mm(y), &font);
+        layer.use_text(eur(fila.neto), 9.0, Mm(left + 118.0), Mm(y), &font);
+        layer.use_text(eur(fila.saldo_acumulado), 9.0, Mm(left + 150.0), Mm(y), &font);
+        y -= 6.5;
+    }
+
+    layer.use_text("Generado por GestProp", 8.0, Mm(left), Mm(12.0), &font);
+
+    std::fs::create_dir_all(carpeta_base)?;
+    let sello = chrono::Local::now().format("%Y%m%d_%H%M%S").to_string();
+    let nombre_archivo = format!("flujo_caja_{}_{}.pdf", informe.anio, sello);
+    let ruta = carpeta_base.join(nombre_archivo);
+    doc.save(&mut BufWriter::new(File::create(&ruta)?)).map_err(mapear_error)?;
+
+    Ok(ruta)
+}

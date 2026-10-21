@@ -34,8 +34,8 @@ export function AlertRow({ icon: Icon, text, count, severity = 'info', onClick }
       <span className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-full', s.badgeBg)}>
         <Icon size={17} className={s.text} strokeWidth={2} />
       </span>
-      <span className="flex-1 text-[14px] text-[#c9d1d9]">{text}</span>
-      <span className={cn('text-[18px] font-semibold tabular-nums', s.text)}>{count}</span>
+      <span className="flex-1 text-[16px] text-[#c9d1d9]">{text}</span>
+      <span className={cn('text-[19px] font-semibold tabular-nums', s.text)}>{count}</span>
     </button>
   );
 }

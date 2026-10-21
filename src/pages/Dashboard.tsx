@@ -48,15 +48,15 @@ export function DashboardPage() {
         title="Cuadro de mando"
         subtitle={loading ? '' : `${totalInmuebles} inmuebles · ${totalAlertas} alertas`}
         actions={
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
             <Button size="sm" variant="secondary" onClick={() => navigate('/cobros')}>
-              <ArrowDownToLine size={13} /> Cobro
+              <ArrowDownToLine size={15} /> Cobro
             </Button>
             <Button size="sm" variant="secondary" onClick={() => navigate('/gastos')}>
-              <ArrowUpFromLine size={13} /> Gasto
+              <ArrowUpFromLine size={15} /> Gasto
             </Button>
             <Button size="sm" variant="primary" onClick={() => navigate('/facturacion')}>
-              <Plus size={13} /> Factura
+              <Plus size={15} /> Factura
             </Button>
           </div>
         }
@@ -186,7 +186,7 @@ export function DashboardPage() {
 
 function SectionTitle({ children }: { children: React.ReactNode }) {
   return (
-    <h2 className="text-[13px] font-semibold uppercase tracking-widest text-[#484f58]">
+    <h2 className="text-[15px] font-semibold uppercase tracking-widest text-[#484f58]">
       {children}
     </h2>
   );
@@ -199,8 +199,8 @@ function EmptyState({ navigate }: { navigate: ReturnType<typeof useNavigate> }) 
     >
       <Building2 size={32} className="text-[#484f58]" strokeWidth={1.5} />
       <div className="text-center">
-        <p className="text-[15px] font-medium text-[#8b949e]">Sin datos todavía</p>
-        <p className="text-[13px] text-[#484f58] mt-1">
+        <p className="text-[16px] font-medium text-[#8b949e]">Sin datos todavía</p>
+        <p className="text-[15px] text-[#484f58] mt-1">
           Empieza añadiendo un titular y tus primeros inmuebles
         </p>
       </div>
@@ -209,7 +209,7 @@ function EmptyState({ navigate }: { navigate: ReturnType<typeof useNavigate> }) 
           Añadir titular
         </Button>
         <Button size="sm" variant="primary" onClick={() => navigate('/inmuebles')}>
-          <Plus size={13} /> Añadir inmueble
+          <Plus size={15} /> Añadir inmueble
         </Button>
       </div>
     </div>

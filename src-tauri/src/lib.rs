@@ -54,6 +54,7 @@ pub fn run() {
             commands::inmuebles::eliminar_inmueble,
             commands::inmuebles::listar_titularidades,
             commands::inmuebles::asignar_titular_inmueble,
+            commands::inmuebles::actualizar_datos_adquisicion,
             // Arrendatarios
             commands::arrendatarios::listar_arrendatarios,
             commands::arrendatarios::obtener_arrendatario,
@@ -111,6 +112,19 @@ pub fn run() {
             commands::economico::anular_asignacion_pago,
             // Dashboard
             commands::dashboard::resumen_dashboard,
+            // Informes
+            commands::informes::informe_facturacion,
+            commands::informes::exportar_informe_facturacion_pdf,
+            commands::informes::informe_flujo_caja,
+            commands::informes::exportar_informe_flujo_caja_pdf,
+            commands::informes::informe_gastos,
+            commands::informes::exportar_informe_gastos_pdf,
+            commands::informes::informe_irpf,
+            commands::informes::exportar_informe_irpf_pdf,
+            commands::informes::informe_ocupacion,
+            commands::informes::exportar_informe_ocupacion_pdf,
+            commands::informes::informe_revisiones,
+            commands::informes::exportar_informe_revisiones_pdf,
             // Previsiones
             commands::previsiones::listar_previsiones,
             commands::previsiones::crear_prevision,
@@ -124,6 +138,11 @@ pub fn run() {
             commands::fianzas::crear_fianza,
             commands::fianzas::listar_movimientos_fianza,
             commands::fianzas::registrar_movimiento_fianza,
+            // Revisiones de renta
+            commands::revisiones::listar_revisiones_contrato,
+            commands::revisiones::crear_revision,
+            commands::revisiones::confirmar_revision,
+            commands::revisiones::descartar_revision,
             // Incidencias
             commands::incidencias::listar_incidencias,
             commands::incidencias::crear_incidencia,

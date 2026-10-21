@@ -518,8 +518,8 @@ pub fn importar_backup(
             let old_inm_id = match val_i64(row, "inmueble_id") { Some(x) => x, None => continue };
             let new_inm_id = match inm_map.get(&old_inm_id) { Some(&x) => x, None => continue };
             db.execute(
-                "INSERT INTO titularidad (inmueble_id, titular_id, fecha_inicio, fecha_fin, fecha_adquisicion, precio_adquisicion, gastos_adquisicion, notas) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
-                rusqlite::params![new_inm_id, new_tit_id, val_str(row,"fecha_inicio"), val_str(row,"fecha_fin"), val_str(row,"fecha_adquisicion"), val_i64(row,"precio_adquisicion"), val_i64(row,"gastos_adquisicion"), val_str(row,"notas")],
+                "INSERT INTO titularidad (inmueble_id, titular_id, fecha_inicio, fecha_fin, fecha_adquisicion, precio_adquisicion, gastos_adquisicion, notario, promotora, notas) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+                rusqlite::params![new_inm_id, new_tit_id, val_str(row,"fecha_inicio"), val_str(row,"fecha_fin"), val_str(row,"fecha_adquisicion"), val_i64(row,"precio_adquisicion"), val_i64(row,"gastos_adquisicion"), val_str(row,"notario"), val_str(row,"promotora"), val_str(row,"notas")],
             )?;
         }
 
@@ -1031,8 +1031,8 @@ fn insert_titular(db: &Connection, row: &serde_json::Value) -> rusqlite::Result<
 fn insert_inmueble(db: &Connection, row: &serde_json::Value) -> rusqlite::Result<i64> {
     let new_codigo = crate::db::siguiente_codigo(db, "INM", "inmueble")?;
     db.execute(
-        "INSERT INTO inmueble (codigo, nombre, tipo, direccion, cp, municipio, provincia, comunidad_autonoma, ref_catastral, ref_registral, superficie_m2, descripcion, uso_fiscal, estado_manual, motivo_estado, notas)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)",
+        "INSERT INTO inmueble (codigo, nombre, tipo, direccion, cp, municipio, provincia, comunidad_autonoma, ref_catastral, ref_registral, superficie_m2, superficie_util_m2, descripcion, uso_fiscal, estado_manual, motivo_estado, notas)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)",
         rusqlite::params![
             new_codigo, val_str(row,"nombre"),
             val_str(row,"tipo").unwrap_or_else(||"vivienda".to_string()),
@@ -1040,6 +1040,7 @@ fn insert_inmueble(db: &Connection, row: &serde_json::Value) -> rusqlite::Result
             val_str(row,"cp"), val_str(row,"municipio"), val_str(row,"provincia"),
             val_str(row,"comunidad_autonoma"), val_str(row,"ref_catastral"), val_str(row,"ref_registral"),
             row.get("superficie_m2").and_then(|v: &serde_json::Value| v.as_f64()),
+            row.get("superficie_util_m2").and_then(|v: &serde_json::Value| v.as_f64()),
             val_str(row,"descripcion"),
             val_str(row,"uso_fiscal").unwrap_or_else(||"vivienda".to_string()),
             val_str(row,"estado_manual"), val_str(row,"motivo_estado"), val_str(row,"notas"),

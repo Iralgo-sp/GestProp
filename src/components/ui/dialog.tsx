@@ -35,18 +35,18 @@ export function DialogContent({
           <div className="flex items-start justify-between border-b border-[#30363d]" style={{ padding: '16px' }}>
             <div>
               {title && (
-                <RadixDialog.Title className="text-[15px] font-semibold text-[#e6edf3]">
+                <RadixDialog.Title className="text-[16px] font-semibold text-[#e6edf3]">
                   {title}
                 </RadixDialog.Title>
               )}
               {description && (
-                <RadixDialog.Description className="mt-1 text-[13px] text-[#8b949e]">
+                <RadixDialog.Description className="mt-1 text-[15px] text-[#8b949e]">
                   {description}
                 </RadixDialog.Description>
               )}
             </div>
-            <RadixDialog.Close className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]">
-              <X size={15} />
+            <RadixDialog.Close className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]">
+              <X size={16} />
             </RadixDialog.Close>
           </div>
         )}
@@ -56,9 +56,9 @@ export function DialogContent({
   );
 }
 
-export function DialogFooter({ children }: { children: React.ReactNode }) {
+export function DialogFooter({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
-    <div className="flex items-center justify-end gap-2 border-t border-[#30363d]" style={{ paddingTop: '10px', paddingBottom: '2px' }}>
+    <div className={cn('flex items-center justify-end gap-2 border-t border-[#30363d]', className)} style={{ paddingTop: '10px', paddingBottom: '2px' }}>
       {children}
     </div>
   );

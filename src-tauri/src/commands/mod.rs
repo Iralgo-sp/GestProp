@@ -13,3 +13,5 @@ pub mod fianzas;
 pub mod incidencias;
 pub mod series;
 pub mod cuentas;
+pub mod informes;
+pub mod revisiones;

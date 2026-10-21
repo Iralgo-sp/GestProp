@@ -37,7 +37,7 @@ export function Button({
   return (
     <Comp
       className={cn(
-        'inline-flex items-center justify-center gap-1.5 rounded border font-medium',
+        'inline-flex items-center justify-center gap-2 rounded border font-medium',
         'disabled:opacity-50 disabled:pointer-events-none cursor-pointer',
         variantClass[variant],
         className,

@@ -19,6 +19,7 @@ pub struct Inmueble {
     pub ref_catastral:      Option<String>,
     pub ref_registral:      Option<String>,
     pub superficie_m2:      Option<f64>,
+    pub superficie_util_m2: Option<f64>,
     pub descripcion:        Option<String>,
     pub uso_fiscal:         String,
     pub estado_manual:      Option<String>,
@@ -44,6 +45,7 @@ pub struct InmuebleInput {
     pub ref_catastral:      Option<String>,
     pub ref_registral:      Option<String>,
     pub superficie_m2:      Option<f64>,
+    pub superficie_util_m2: Option<f64>,
     pub descripcion:        Option<String>,
     pub uso_fiscal:         Option<String>,
     pub notas:              Option<String>,
@@ -63,23 +65,24 @@ fn map_inmueble(row: &rusqlite::Row) -> rusqlite::Result<Inmueble> {
         ref_catastral:      row.get(9)?,
         ref_registral:      row.get(10)?,
         superficie_m2:      row.get(11)?,
-        descripcion:        row.get(12)?,
-        uso_fiscal:         row.get(13)?,
-        estado_manual:      row.get(14)?,
-        motivo_estado:      row.get(15)?,
-        fecha_estado:       row.get(16)?,
-        notas:              row.get(17)?,
-        creado_en:          row.get(18)?,
-        modificado_en:      row.get(19)?,
-        archivado_en:       row.get(20)?,
-        estado_ocupacion:   row.get(21)?,
+        superficie_util_m2: row.get(12)?,
+        descripcion:        row.get(13)?,
+        uso_fiscal:         row.get(14)?,
+        estado_manual:      row.get(15)?,
+        motivo_estado:      row.get(16)?,
+        fecha_estado:       row.get(17)?,
+        notas:              row.get(18)?,
+        creado_en:          row.get(19)?,
+        modificado_en:      row.get(20)?,
+        archivado_en:       row.get(21)?,
+        estado_ocupacion:   row.get(22)?,
     })
 }
 
 const SELECT_SQL: &str = "
     SELECT i.id, i.codigo, i.nombre, i.tipo, i.direccion, i.cp, i.municipio,
            i.provincia, i.comunidad_autonoma, i.ref_catastral, i.ref_registral,
-           i.superficie_m2, i.descripcion, i.uso_fiscal, i.estado_manual,
+           i.superficie_m2, i.superficie_util_m2, i.descripcion, i.uso_fiscal, i.estado_manual,
            i.motivo_estado, i.fecha_estado, i.notas, i.creado_en, i.modificado_en,
            i.archivado_en,
            CASE
@@ -151,13 +154,13 @@ pub fn crear_inmueble(data: InmuebleInput, state: State<DbState>) -> Result<Inmu
 
     conn.execute(
         "INSERT INTO inmueble (codigo, nombre, tipo, direccion, cp, municipio, provincia,
-             comunidad_autonoma, ref_catastral, ref_registral, superficie_m2,
+             comunidad_autonoma, ref_catastral, ref_registral, superficie_m2, superficie_util_m2,
              descripcion, uso_fiscal, notas)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
         params![
             codigo, data.nombre, data.tipo, data.direccion, data.cp,
             data.municipio, data.provincia, data.comunidad_autonoma,
-            data.ref_catastral, data.ref_registral, data.superficie_m2,
+            data.ref_catastral, data.ref_registral, data.superficie_m2, data.superficie_util_m2,
             data.descripcion,
             data.uso_fiscal.unwrap_or_else(|| "vivienda".into()),
             data.notas,
@@ -176,13 +179,13 @@ pub fn actualizar_inmueble(id: i64, data: InmuebleInput, state: State<DbState>) 
     conn.execute(
         "UPDATE inmueble SET nombre=?1, tipo=?2, direccion=?3, cp=?4, municipio=?5,
              provincia=?6, comunidad_autonoma=?7, ref_catastral=?8, ref_registral=?9,
-             superficie_m2=?10, descripcion=?11, uso_fiscal=?12, notas=?13,
+             superficie_m2=?10, superficie_util_m2=?11, descripcion=?12, uso_fiscal=?13, notas=?14,
              modificado_en=strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         WHERE id=?14",
+         WHERE id=?15",
         params![
             data.nombre, data.tipo, data.direccion, data.cp,
             data.municipio, data.provincia, data.comunidad_autonoma,
-            data.ref_catastral, data.ref_registral, data.superficie_m2,
+            data.ref_catastral, data.ref_registral, data.superficie_m2, data.superficie_util_m2,
             data.descripcion,
             data.uso_fiscal.unwrap_or_else(|| "vivienda".into()),
             data.notas, id,
@@ -231,6 +234,8 @@ pub struct Titularidad {
     pub fecha_adquisicion:  Option<String>,
     pub precio_adquisicion: Option<i64>,
     pub gastos_adquisicion: Option<i64>,
+    pub notario:            Option<String>,
+    pub promotora:          Option<String>,
     pub notas:              Option<String>,
 }
 
@@ -243,6 +248,8 @@ pub struct TitularidadInput {
     pub fecha_adquisicion:  Option<String>,
     pub precio_adquisicion: Option<i64>,
     pub gastos_adquisicion: Option<i64>,
+    pub notario:            Option<String>,
+    pub promotora:          Option<String>,
     pub notas:              Option<String>,
 }
 
@@ -256,13 +263,15 @@ fn map_titularidad(row: &rusqlite::Row) -> rusqlite::Result<Titularidad> {
         fecha_adquisicion:  row.get(5)?,
         precio_adquisicion: row.get(6)?,
         gastos_adquisicion: row.get(7)?,
-        notas:              row.get(8)?,
+        notario:            row.get(8)?,
+        promotora:          row.get(9)?,
+        notas:              row.get(10)?,
     })
 }
 
 const SELECT_TITULARIDAD: &str =
     "SELECT id, inmueble_id, titular_id, fecha_inicio, fecha_fin,
-            fecha_adquisicion, precio_adquisicion, gastos_adquisicion, notas
+            fecha_adquisicion, precio_adquisicion, gastos_adquisicion, notario, promotora, notas
      FROM titularidad";
 
 #[tauri::command]
@@ -279,16 +288,43 @@ pub fn asignar_titular_inmueble(data: TitularidadInput, state: State<DbState>) -
     let conn = state.0.lock().unwrap();
     conn.execute(
         "INSERT INTO titularidad (inmueble_id, titular_id, fecha_inicio, fecha_fin,
-             fecha_adquisicion, precio_adquisicion, gastos_adquisicion, notas)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+             fecha_adquisicion, precio_adquisicion, gastos_adquisicion, notario, promotora, notas)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
         params![
             data.inmueble_id, data.titular_id, data.fecha_inicio, data.fecha_fin,
             data.fecha_adquisicion, data.precio_adquisicion, data.gastos_adquisicion,
-            data.notas,
+            data.notario, data.promotora, data.notas,
         ],
     )?;
     let id = conn.last_insert_rowid();
     let sql = format!("{} WHERE id = ?1", SELECT_TITULARIDAD);
     let t = conn.query_row(&sql, params![id], map_titularidad)?;
+    Ok(t)
+}
+
+/// Datos de adquisición de una titularidad ya existente (fecha, precio de
+/// compra, gastos de adquisición). Se separan de `asignar_titular_inmueble`
+/// porque esos datos normalmente se conocen/corrigen después de dar de alta
+/// el inmueble, no en el momento de crearlo — y sirven de base para el
+/// informe de Ocupación y rentabilidad (Informes).
+#[tauri::command]
+pub fn actualizar_datos_adquisicion(
+    titularidad_id: i64,
+    fecha_adquisicion: Option<String>,
+    precio_adquisicion: Option<i64>,
+    gastos_adquisicion: Option<i64>,
+    notario: Option<String>,
+    promotora: Option<String>,
+    state: State<DbState>,
+) -> Result<Titularidad, AppError> {
+    let conn = state.0.lock().unwrap();
+    conn.execute(
+        "UPDATE titularidad SET fecha_adquisicion = ?2, precio_adquisicion = ?3, gastos_adquisicion = ?4,
+             notario = ?5, promotora = ?6
+         WHERE id = ?1",
+        params![titularidad_id, fecha_adquisicion, precio_adquisicion, gastos_adquisicion, notario, promotora],
+    )?;
+    let sql = format!("{} WHERE id = ?1", SELECT_TITULARIDAD);
+    let t = conn.query_row(&sql, params![titularidad_id], map_titularidad)?;
     Ok(t)
 }

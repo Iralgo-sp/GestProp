@@ -85,6 +85,7 @@ export interface Inmueble {
   ref_catastral:      string | null;
   ref_registral:      string | null;
   superficie_m2:      number | null;
+  superficie_util_m2: number | null;
   descripcion:        string | null;
   uso_fiscal:         UsoFiscal;
   estado_manual:      EstadoManualInmueble | null;
@@ -110,6 +111,8 @@ export interface Titularidad {
   fecha_adquisicion:    string | null;
   precio_adquisicion:   number | null; // céntimos
   gastos_adquisicion:   number | null; // céntimos
+  notario:              string | null;
+  promotora:            string | null;
   notas:                string | null;
   // joins
   titular?:             Pick<Titular, 'id' | 'codigo' | 'nombre'>;

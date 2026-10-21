@@ -30,9 +30,9 @@ export function KpiCard({ label, value, sub, icon: Icon, variant = 'default', cl
         <Icon size={22} strokeWidth={2} />
       </div>
       <div className="min-w-0">
-        <p className="text-[13px] text-[#8b949e]" style={{ marginBottom: '10px' }}>{label}</p>
+        <p className="text-[15px] text-[#8b949e]" style={{ marginBottom: '10px' }}>{label}</p>
         <p className="text-[24px] font-semibold leading-none text-[#e6edf3]">{value}</p>
-        {sub && <p className="text-[13px] text-[#8b949e]" style={{ marginTop: '10px' }}>{sub}</p>}
+        {sub && <p className="text-[15px] text-[#8b949e]" style={{ marginTop: '10px' }}>{sub}</p>}
       </div>
     </div>
   );

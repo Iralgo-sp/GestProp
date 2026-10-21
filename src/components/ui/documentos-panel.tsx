@@ -102,7 +102,7 @@ export function DocumentosBtn({ entidadTipo, entidadId }: Props) {
     <>
       <button
         onClick={() => setOpen(true)}
-        className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-medium transition-colors"
+        className="inline-flex items-center gap-1.5 px-2 py-1.5 rounded text-sm font-medium transition-colors"
         style={{
           background: count > 0 ? 'rgba(88,166,255,0.12)' : 'transparent',
           color: count > 0 ? '#58a6ff' : '#8b949e',
@@ -110,7 +110,7 @@ export function DocumentosBtn({ entidadTipo, entidadId }: Props) {
         }}
         title="Documentos adjuntos"
       >
-        <Paperclip size={12} />
+        <Paperclip size={14} />
         {count > 0 && <span>{count}</span>}
       </button>
 
@@ -126,15 +126,15 @@ export function DocumentosBtn({ entidadTipo, entidadId }: Props) {
           >
             {/* Header */}
             <div className="flex items-center justify-between px-5 py-3" style={{ borderBottom: '1px solid #30363d' }}>
-              <h2 className="text-sm font-semibold" style={{ color: '#e6edf3' }}>Documentos adjuntos</h2>
-              <button onClick={() => setOpen(false)} className="text-xs px-2 py-1 rounded" style={{ color: '#8b949e' }}>✕</button>
+              <h2 className="text-base font-semibold" style={{ color: '#e6edf3' }}>Documentos adjuntos</h2>
+              <button onClick={() => setOpen(false)} className="text-sm px-2 py-1.5 rounded" style={{ color: '#8b949e' }}>✕</button>
             </div>
 
             {/* Listado */}
             <div className="flex-1 overflow-y-auto px-5 py-3 space-y-2">
-              {loading && <p className="text-xs" style={{ color: '#8b949e' }}>Cargando…</p>}
+              {loading && <p className="text-sm" style={{ color: '#8b949e' }}>Cargando…</p>}
               {!loading && docs.length === 0 && (
-                <p className="text-xs text-center py-4" style={{ color: '#8b949e' }}>Sin documentos adjuntos</p>
+                <p className="text-sm text-center py-4" style={{ color: '#8b949e' }}>Sin documentos adjuntos</p>
               )}
               {docs.map(doc => (
                 <div
@@ -142,29 +142,29 @@ export function DocumentosBtn({ entidadTipo, entidadId }: Props) {
                   className="flex items-start gap-3 p-3 rounded"
                   style={{ background: '#0d1117', border: '1px solid #30363d' }}
                 >
-                  <FileText size={16} style={{ color: '#58a6ff', flexShrink: 0, marginTop: 1 }} />
+                  <FileText size={17} style={{ color: '#58a6ff', flexShrink: 0, marginTop: 1 }} />
                   <div className="flex-1 min-w-0">
-                    <p className="text-xs font-medium truncate" style={{ color: '#e6edf3' }}>{doc.nombre}</p>
-                    <p className="text-xs" style={{ color: '#8b949e' }}>
+                    <p className="text-sm font-medium truncate" style={{ color: '#e6edf3' }}>{doc.nombre}</p>
+                    <p className="text-sm" style={{ color: '#8b949e' }}>
                       {TIPOS_DOC.find(t => t.value === doc.tipo)?.label ?? doc.tipo}
                       {doc.fecha_documento && ` · ${doc.fecha_documento}`}
                     </p>
-                    {doc.notas && <p className="text-xs mt-0.5 truncate" style={{ color: '#8b949e' }}>{doc.notas}</p>}
+                    {doc.notas && <p className="text-sm mt-0.5 truncate" style={{ color: '#8b949e' }}>{doc.notas}</p>}
                   </div>
-                  <div className="flex gap-1 flex-shrink-0">
+                  <div className="flex gap-1.5 flex-shrink-0">
                     <button
                       onClick={() => abrir(doc.documento_id)}
                       className="p-1 rounded hover:bg-white/5"
                       title="Abrir"
                     >
-                      <ExternalLink size={13} style={{ color: '#58a6ff' }} />
+                      <ExternalLink size={15} style={{ color: '#58a6ff' }} />
                     </button>
                     <button
                       onClick={() => eliminar(doc.documento_id)}
                       className="p-1 rounded hover:bg-red-900/20"
                       title="Eliminar"
                     >
-                      <Trash2 size={13} style={{ color: '#f85149' }} />
+                      <Trash2 size={15} style={{ color: '#f85149' }} />
                     </button>
                   </div>
                 </div>
@@ -180,15 +180,15 @@ export function DocumentosBtn({ entidadTipo, entidadId }: Props) {
                     readOnly
                     value={rutaOrigen}
                     placeholder="Selecciona un archivo…"
-                    className="flex-1 text-xs px-2 py-1.5 rounded"
+                    className="flex-1 text-sm px-2 py-2 rounded"
                     style={{ background: '#0d1117', border: '1px solid #30363d', color: '#e6edf3' }}
                   />
                   <button
                     onClick={elegirArchivo}
-                    className="px-3 py-1.5 rounded text-xs font-medium flex items-center gap-1"
+                    className="px-3 py-2 rounded text-sm font-medium flex items-center gap-1.5"
                     style={{ background: '#21262d', border: '1px solid #30363d', color: '#e6edf3' }}
                   >
-                    <Upload size={12} /> Examinar
+                    <Upload size={14} /> Examinar
                   </button>
                 </div>
                 {/* Nombre */}
@@ -196,7 +196,7 @@ export function DocumentosBtn({ entidadTipo, entidadId }: Props) {
                   value={nombre}
                   onChange={e => setNombre(e.target.value)}
                   placeholder="Nombre del documento"
-                  className="w-full text-xs px-2 py-1.5 rounded"
+                  className="w-full text-sm px-2 py-2 rounded"
                   style={{ background: '#0d1117', border: '1px solid #30363d', color: '#e6edf3' }}
                 />
                 {/* Tipo + fecha */}
@@ -204,7 +204,7 @@ export function DocumentosBtn({ entidadTipo, entidadId }: Props) {
                   <select
                     value={tipo}
                     onChange={e => setTipo(e.target.value)}
-                    className="flex-1 text-xs px-2 py-1.5 rounded"
+                    className="flex-1 text-sm px-2 py-2 rounded"
                     style={{ background: '#0d1117', border: '1px solid #30363d', color: '#e6edf3' }}
                   >
                     {TIPOS_DOC.map(t => (
@@ -215,7 +215,7 @@ export function DocumentosBtn({ entidadTipo, entidadId }: Props) {
                     type="date"
                     value={fechaDoc}
                     onChange={e => setFechaDoc(e.target.value)}
-                    className="w-36 text-xs px-2 py-1.5 rounded"
+                    className="w-36 text-sm px-2 py-2 rounded"
                     style={{ background: '#0d1117', border: '1px solid #30363d', color: '#e6edf3' }}
                   />
                 </div>
@@ -224,14 +224,14 @@ export function DocumentosBtn({ entidadTipo, entidadId }: Props) {
                   value={notas}
                   onChange={e => setNotas(e.target.value)}
                   placeholder="Notas (opcional)"
-                  className="w-full text-xs px-2 py-1.5 rounded"
+                  className="w-full text-sm px-2 py-2 rounded"
                   style={{ background: '#0d1117', border: '1px solid #30363d', color: '#e6edf3' }}
                 />
                 {/* Botones */}
                 <div className="flex gap-2 justify-end">
                   <button
                     onClick={() => { setMostrarForm(false); setError(null); }}
-                    className="px-3 py-1.5 rounded text-xs"
+                    className="px-3 py-2 rounded text-sm"
                     style={{ background: '#21262d', border: '1px solid #30363d', color: '#8b949e' }}
                   >
                     Cancelar
@@ -239,7 +239,7 @@ export function DocumentosBtn({ entidadTipo, entidadId }: Props) {
                   <button
                     onClick={adjuntar}
                     disabled={!rutaOrigen || !nombre || guardando}
-                    className="px-3 py-1.5 rounded text-xs font-medium"
+                    className="px-3 py-2 rounded text-sm font-medium"
                     style={{
                       background: (!rutaOrigen || !nombre || guardando) ? '#21262d' : '#1f6feb',
                       border: '1px solid transparent',
@@ -252,13 +252,13 @@ export function DocumentosBtn({ entidadTipo, entidadId }: Props) {
               </div>
             ) : (
               <div className="px-5 py-3" style={{ borderTop: '1px solid #30363d' }}>
-                {error && <p className="text-xs mb-2" style={{ color: '#f85149' }}>{error}</p>}
+                {error && <p className="text-sm mb-2" style={{ color: '#f85149' }}>{error}</p>}
                 <button
                   onClick={() => { setMostrarForm(true); setError(null); }}
-                  className="flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded w-full justify-center"
+                  className="flex items-center gap-2 text-sm font-medium px-3 py-2 rounded w-full justify-center"
                   style={{ background: '#21262d', border: '1px solid #30363d', color: '#e6edf3' }}
                 >
-                  <Upload size={13} /> Adjuntar documento
+                  <Upload size={15} /> Adjuntar documento
                 </button>
               </div>
             )}

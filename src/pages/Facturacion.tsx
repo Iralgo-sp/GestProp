@@ -3,7 +3,7 @@ import { FileText, Search, Trash2, Copy, Check } from 'lucide-react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Badge }      from '@/components/ui/badge';
 import { Button }     from '@/components/ui/button';
-import { Input }      from '@/components/ui/input';
+import { Input, MoneyInput } from '@/components/ui/input';
 import { Select, SelectOption } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/ui/dialog';
 import { confirm, message } from '@/components/ui/confirm-dialog';
@@ -120,16 +120,16 @@ export function FacturacionPage() {
         subtitle={loading ? '' : `${filtered.length} factura${filtered.length !== 1 ? 's' : ''}`}
       />
 
-      <div className="border-b border-[#30363d] px-8 py-2 flex items-center gap-3">
-        <div className="flex items-center h-8 w-72 rounded-md border border-[#30363d] bg-[#0d1117] focus-within:border-[#58a6ff]" style={{ paddingLeft: '10px', paddingRight: '10px' }}>
-          <Search size={13} className="text-[#484f58] shrink-0" style={{ marginRight: '8px' }} />
+      <div className="border-b border-[#30363d] px-8 py-2.5 flex items-center gap-3">
+        <div className="flex items-center h-9 w-72 rounded-md border border-[#30363d] bg-[#0d1117] focus-within:border-[#58a6ff]" style={{ paddingLeft: '10px', paddingRight: '10px' }}>
+          <Search size={15} className="text-[#484f58] shrink-0" style={{ marginRight: '8px' }} />
           <input type="text" placeholder="Buscar factura, arrendatario…" value={search} onChange={e => setSearch(e.target.value)} autoComplete="off"
-            className="flex-1 min-w-0 bg-transparent text-[13px] text-[#e6edf3] placeholder:text-[#484f58] outline-none" />
+            className="flex-1 min-w-0 bg-transparent text-[15px] text-[#e6edf3] placeholder:text-[#484f58] outline-none" />
         </div>
-        <div className="flex gap-1">
+        <div className="flex gap-1.5">
           {ESTADOS.map(e => (
             <button key={e.key} onClick={() => setFiltroEstado(e.key)}
-              className={`h-7 rounded px-2.5 text-[12px] font-medium transition-colors
+              className={`h-7 rounded px-2.5 text-[14px] font-medium transition-colors
                 ${filtroEstado === e.key
                   ? 'bg-[#1f6feb] text-white'
                   : 'text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]'
@@ -143,15 +143,15 @@ export function FacturacionPage() {
 
       <div className="flex-1 overflow-y-auto">
         {loading ? (
-          <div className="flex items-center justify-center py-20 text-[#484f58] text-[14px]">Cargando…</div>
+          <div className="flex items-center justify-center py-20 text-[#484f58] text-[16px]">Cargando…</div>
         ) : filtered.length === 0 ? (
           <EmptyState />
         ) : (
-          <table className="w-full text-[14px]">
+          <table className="w-full text-[16px]">
             <thead>
               <tr className="border-b border-[#30363d] text-left">
                 {['Número','Fecha emisión','Período','Inmueble / Arrendatario','Importe','Pendiente','Estado',''].map(h => (
-                  <th key={h} className="px-8 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">{h}</th>
+                  <th key={h} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">{h}</th>
                 ))}
               </tr>
             </thead>
@@ -162,18 +162,18 @@ export function FacturacionPage() {
                   <tr key={f.id} onClick={() => setSelectedId(f.id)}
                     className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors cursor-pointer">
                     <td className="px-8 py-3">
-                      <span className="font-mono text-[13px] text-[#e6edf3] font-medium">
+                      <span className="font-mono text-[15px] text-[#e6edf3] font-medium">
                         {f.numero_completo ?? f.codigo}
                       </span>
                     </td>
                     <td className="px-8 py-3 text-[#8b949e]">{f.fecha_emision ?? '—'}</td>
-                    <td className="px-8 py-3 text-[13px] text-[#8b949e]">
+                    <td className="px-8 py-3 text-[15px] text-[#8b949e]">
                       {f.periodo_desde && f.periodo_hasta
                         ? `${f.periodo_desde} – ${f.periodo_hasta}`
                         : '—'}
                     </td>
                     <td className="px-8 py-3">
-                      {f.inmueble_codigo && <p className="text-[12px] text-[#484f58]">{f.inmueble_codigo}</p>}
+                      {f.inmueble_codigo && <p className="text-[14px] text-[#484f58]">{f.inmueble_codigo}</p>}
                       <p className="text-[#e6edf3]">{f.arrendatario_nombre ?? '—'}</p>
                     </td>
                     <td className="px-8 py-3 tabular-nums text-right font-medium text-[#e6edf3]">
@@ -192,8 +192,8 @@ export function FacturacionPage() {
                     <td className="px-8 py-3">
                       {['emitida', 'cobro_parcial', 'cobrada'].includes(f.estado) && (
                         <div className="flex items-center opacity-0 group-hover:opacity-100 transition-opacity">
-                          <button onClick={e => handleEliminarRow(e, f)} title="Eliminar factura" className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
-                            <Trash2 size={13} />
+                          <button onClick={e => handleEliminarRow(e, f)} title="Eliminar factura" className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
+                            <Trash2 size={15} />
                           </button>
                         </div>
                       )}
@@ -350,22 +350,22 @@ function FacturaDetailDialog({ facturaId, onClose, onNavigate, onChanged }: {
         className="max-w-2xl"
       >
         {loading || !detalle ? (
-          <div className="py-8 text-center text-[13px] text-[#484f58]">Cargando…</div>
+          <div className="py-8 text-center text-[15px] text-[#484f58]">Cargando…</div>
         ) : (
           <div className="flex flex-col gap-4">
-            <div className="grid grid-cols-2 gap-4 text-[13px]">
+            <div className="grid grid-cols-2 gap-4 text-[15px]">
               <div><p className="text-[#484f58]">Arrendatario</p><p className="text-[#e6edf3]">{detalle.arrendatario_nombre ?? '—'}</p></div>
               <div><p className="text-[#484f58]">Inmueble</p><p className="text-[#e6edf3]">{detalle.inmueble_direccion ?? '—'}</p></div>
             </div>
 
             {detalle.es_rectificativa && detalle.factura_rectificada_id != null && (
-              <div className="rounded-md border border-[#58a6ff]/40 bg-[#58a6ff]/10 px-3 py-2 text-[13px] text-[#58a6ff]">
+              <div className="rounded-md border border-[#58a6ff]/40 bg-[#58a6ff]/10 px-3 py-2.5 text-[15px] text-[#58a6ff]">
                 Rectificativa de <button onClick={() => onNavigate(detalle.factura_rectificada_id!)} className="underline hover:no-underline">{detalle.factura_rectificada_codigo}</button>
                 {detalle.motivo_rectificacion && <> · {detalle.motivo_rectificacion}</>}
               </div>
             )}
             {detalle.factura_rectificativa_id != null && (
-              <div className="rounded-md border border-[#d29922]/40 bg-[#d29922]/10 px-3 py-2 text-[13px] text-[#d29922]">
+              <div className="rounded-md border border-[#d29922]/40 bg-[#d29922]/10 px-3 py-2.5 text-[15px] text-[#d29922]">
                 Esta factura ha sido rectificada — ver la{' '}
                 <button onClick={() => onNavigate(detalle.factura_rectificativa_id!)} className="underline hover:no-underline">factura rectificativa</button>.
               </div>
@@ -381,7 +381,7 @@ function FacturaDetailDialog({ facturaId, onClose, onNavigate, onChanged }: {
                   onBlur={() => guardarCabecera({ notas: notas || null })} />
               </div>
             ) : (
-              <div className="grid grid-cols-2 gap-4 text-[13px]">
+              <div className="grid grid-cols-2 gap-4 text-[15px]">
                 <div><p className="text-[#484f58]">Fecha de emisión</p><p className="text-[#e6edf3]">{detalle.fecha_emision ?? '—'}</p></div>
                 <div><p className="text-[#484f58]">Vencimiento</p><p className="text-[#e6edf3]">{detalle.fecha_vencimiento ?? '—'}</p></div>
               </div>
@@ -389,32 +389,32 @@ function FacturaDetailDialog({ facturaId, onClose, onNavigate, onChanged }: {
 
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <p className="text-[12px] font-medium text-[#8b949e]">Líneas</p>
+                <p className="text-[14px] font-medium text-[#8b949e]">Líneas</p>
                 {esBorrador && (
-                  <button onClick={() => setNuevaLineaOpen(v => !v)} className="text-[12px] text-[#58a6ff] hover:underline">
+                  <button onClick={() => setNuevaLineaOpen(v => !v)} className="text-[14px] text-[#58a6ff] hover:underline">
                     + Añadir línea
                   </button>
                 )}
               </div>
               <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d]">
                 {lineas.map(l => (
-                  <div key={l.id} className="flex items-center justify-between gap-3 px-3 py-2 text-[13px]">
+                  <div key={l.id} className="flex items-center justify-between gap-3 px-3 py-2.5 text-[15px]">
                     <div className="flex-1 min-w-0">
                       <span className="text-[#e6edf3]">{l.descripcion ?? conceptoLabel(l)}</span>
-                      <span className="ml-2 text-[12px] text-[#484f58]">
+                      <span className="ml-2 text-[14px] text-[#484f58]">
                         {conceptoLabel(l)}{l.tipo_iva > 0 ? ` · IVA ${l.tipo_iva / 100}%` : ''}
                       </span>
                     </div>
                     <span className="text-[#e6edf3] font-medium tabular-nums shrink-0">{eur(l.base)}</span>
                     {esBorrador && (
-                      <button onClick={() => handleEliminarLinea(l.id)} title="Eliminar línea" className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
-                        <Trash2 size={12} />
+                      <button onClick={() => handleEliminarLinea(l.id)} title="Eliminar línea" className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
+                        <Trash2 size={14} />
                       </button>
                     )}
                   </div>
                 ))}
                 {lineas.length === 0 && (
-                  <p className="px-3 py-3 text-[13px] text-[#484f58]">Sin líneas</p>
+                  <p className="px-3 py-3 text-[15px] text-[#484f58]">Sin líneas</p>
                 )}
               </div>
 
@@ -428,8 +428,8 @@ function FacturaDetailDialog({ facturaId, onClose, onNavigate, onChanged }: {
                       <SelectOption value="descuento">Descuento</SelectOption>
                       <SelectOption value="otro">Otro</SelectOption>
                     </Select>
-                    <Input label="Importe (€)" type="number" step="0.01" value={lineaForm.importe_euros}
-                      onChange={e => setLineaForm(f => ({ ...f, importe_euros: e.target.value }))}
+                    <MoneyInput label="Importe (€)" value={lineaForm.importe_euros}
+                      onChange={v => setLineaForm(f => ({ ...f, importe_euros: v }))}
                       placeholder={lineaForm.concepto === 'descuento' ? '-50,00' : '0,00'} />
                   </div>
                   <Input label="Descripción" value={lineaForm.descripcion}
@@ -450,7 +450,7 @@ function FacturaDetailDialog({ facturaId, onClose, onNavigate, onChanged }: {
               )}
             </div>
 
-            <div className="flex items-center justify-between rounded-md bg-[#161b22] border border-[#30363d] px-3 py-2 text-[13px]">
+            <div className="flex items-center justify-between rounded-md bg-[#161b22] border border-[#30363d] px-3 py-2.5 text-[15px]">
               <span className="text-[#484f58]">
                 {eur(detalle.base_total)} base
                 {detalle.cuota_iva_total !== 0 && ` + ${eur(detalle.cuota_iva_total)} IVA`}
@@ -460,7 +460,7 @@ function FacturaDetailDialog({ facturaId, onClose, onNavigate, onChanged }: {
             </div>
 
             {!esBorrador && (
-              <div className="flex items-center justify-between text-[13px]">
+              <div className="flex items-center justify-between text-[15px]">
                 <span className="text-[#8b949e]">Pendiente de cobro</span>
                 <span className={detalle.pendiente > 0 ? 'text-[#d29922] font-medium' : 'text-[#3fb950]'}>
                   {detalle.pendiente > 0 ? eur(detalle.pendiente) : 'Cobrada'}
@@ -469,7 +469,7 @@ function FacturaDetailDialog({ facturaId, onClose, onNavigate, onChanged }: {
             )}
 
             {!esBorrador && (
-              <div className="flex items-center justify-between text-[13px]">
+              <div className="flex items-center justify-between text-[15px]">
                 <span className="text-[#8b949e]">Documento</span>
                 {detalle.pdf_ruta ? (
                   <button onClick={() => api.abrir_pdf(facturaId).catch(async (e: any) => message(e?.mensaje ?? String(e), { title: 'No se pudo abrir el PDF', kind: 'error' }))}
@@ -483,32 +483,32 @@ function FacturaDetailDialog({ facturaId, onClose, onNavigate, onChanged }: {
             )}
 
             {!esBorrador && detalle.hash_registro && (
-              <div className="flex items-center justify-between gap-3 text-[13px]">
+              <div className="flex items-center justify-between gap-3 text-[15px]">
                 <span className="text-[#8b949e] shrink-0" title="Hash de los datos de la factura (cabecera + líneas), impreso también en el PDF">
                   Huella de los datos
                 </span>
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="font-mono text-[11px] text-[#484f58] truncate" title={detalle.hash_registro}>
+                  <span className="font-mono text-[13px] text-[#484f58] truncate" title={detalle.hash_registro}>
                     {detalle.hash_registro}
                   </span>
-                  <button onClick={() => handleCopiarHash(detalle.hash_registro!, 'datos')} title="Copiar huella completa" className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]">
-                    {hashCopiado === 'datos' ? <Check size={12} className="text-[#3fb950]" /> : <Copy size={12} />}
+                  <button onClick={() => handleCopiarHash(detalle.hash_registro!, 'datos')} title="Copiar huella completa" className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]">
+                    {hashCopiado === 'datos' ? <Check size={14} className="text-[#3fb950]" /> : <Copy size={14} />}
                   </button>
                 </div>
               </div>
             )}
 
             {!esBorrador && detalle.pdf_hash && (
-              <div className="flex items-center justify-between gap-3 text-[13px]">
+              <div className="flex items-center justify-between gap-3 text-[15px]">
                 <span className="text-[#8b949e] shrink-0" title="Hash del propio archivo PDF generado; no aparece dentro del PDF porque cambiaría el archivo al imprimirlo">
                   Huella del archivo PDF
                 </span>
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="font-mono text-[11px] text-[#484f58] truncate" title={detalle.pdf_hash}>
+                  <span className="font-mono text-[13px] text-[#484f58] truncate" title={detalle.pdf_hash}>
                     {detalle.pdf_hash}
                   </span>
-                  <button onClick={() => handleCopiarHash(detalle.pdf_hash!, 'pdf')} title="Copiar huella completa" className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]">
-                    {hashCopiado === 'pdf' ? <Check size={12} className="text-[#3fb950]" /> : <Copy size={12} />}
+                  <button onClick={() => handleCopiarHash(detalle.pdf_hash!, 'pdf')} title="Copiar huella completa" className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]">
+                    {hashCopiado === 'pdf' ? <Check size={14} className="text-[#3fb950]" /> : <Copy size={14} />}
                   </button>
                 </div>
               </div>
@@ -531,7 +531,7 @@ function FacturaDetailDialog({ facturaId, onClose, onNavigate, onChanged }: {
                 <Input label="Motivo de la rectificación" required value={motivoRectificacion}
                   onChange={e => setMotivoRectificacion(e.target.value)}
                   placeholder="Error en el importe, cambio de renta con efecto retroactivo…" />
-                <p className="text-[12px] text-[#8b949e]">
+                <p className="text-[14px] text-[#8b949e]">
                   Se creará un borrador que anula esta factura (líneas en negativo); podrás corregir el importe antes de emitirlo.
                 </p>
                 <div className="flex items-center justify-end gap-2">
@@ -566,8 +566,8 @@ function EmptyState() {
     <div className="flex flex-col items-center justify-center py-20 gap-3">
       <FileText size={32} className="text-[#484f58]" strokeWidth={1.5} />
       <div className="text-center">
-        <p className="text-[15px] font-medium text-[#8b949e]">Sin facturas todavía</p>
-        <p className="text-[13px] text-[#484f58] mt-1">Las facturas se generan desde los contratos activos</p>
+        <p className="text-[16px] font-medium text-[#8b949e]">Sin facturas todavía</p>
+        <p className="text-[15px] text-[#484f58] mt-1">Las facturas se generan desde los contratos activos</p>
       </div>
     </div>
   );

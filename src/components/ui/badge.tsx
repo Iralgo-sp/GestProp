@@ -19,7 +19,7 @@ const variantClass: Record<Variant, string> = {
 export function Badge({ variant = 'default', className, children }: BadgeProps) {
   return (
     <span className={cn(
-      'inline-flex items-center gap-1 rounded px-2 py-1 text-[12px] font-medium border',
+      'inline-flex items-center gap-1.5 rounded px-2 py-1.5 text-[14px] font-medium border',
       variantClass[variant],
       className,
     )}>

@@ -110,53 +110,53 @@ export function ProveedoresPage() {
       <PageHeader
         title="Proveedores"
         subtitle={loading ? '' : `${items.length} proveedor${items.length !== 1 ? 'es' : ''}`}
-        actions={<Button size="sm" variant="primary" onClick={openNew}><Plus size={13} /> Nuevo proveedor</Button>}
+        actions={<Button size="sm" variant="primary" onClick={openNew}><Plus size={15} /> Nuevo proveedor</Button>}
       />
 
-      <div className="border-b border-[#30363d] px-8 py-2">
-        <div className="flex items-center h-8 w-72 rounded-md border border-[#30363d] bg-[#0d1117] focus-within:border-[#58a6ff]" style={{ paddingLeft: '10px', paddingRight: '10px' }}>
-          <Search size={13} className="text-[#484f58] shrink-0" style={{ marginRight: '8px' }} />
+      <div className="border-b border-[#30363d] px-8 py-2.5">
+        <div className="flex items-center h-9 w-72 rounded-md border border-[#30363d] bg-[#0d1117] focus-within:border-[#58a6ff]" style={{ paddingLeft: '10px', paddingRight: '10px' }}>
+          <Search size={15} className="text-[#484f58] shrink-0" style={{ marginRight: '8px' }} />
           <input type="text" placeholder="Buscar por nombre, NIF…" value={search} onChange={e => setSearch(e.target.value)} autoComplete="off"
-            className="flex-1 min-w-0 bg-transparent text-[13px] text-[#e6edf3] placeholder:text-[#484f58] outline-none" />
+            className="flex-1 min-w-0 bg-transparent text-[15px] text-[#e6edf3] placeholder:text-[#484f58] outline-none" />
         </div>
       </div>
 
       <div className="flex-1 overflow-y-auto">
         {loading ? (
-          <div className="flex items-center justify-center py-20 text-[#484f58] text-[14px]">Cargando…</div>
+          <div className="flex items-center justify-center py-20 text-[#484f58] text-[16px]">Cargando…</div>
         ) : filtered.length === 0 ? (
           <EmptyState hasItems={items.length > 0} onNew={openNew} />
         ) : (
-          <table className="w-full text-[14px]">
+          <table className="w-full text-[16px]">
             <thead>
               <tr className="border-b border-[#30363d] text-left">
                 {['Código','Nombre','NIF','Contacto','IBAN','Plazo',''].map(h => (
-                  <th key={h} className="px-8 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">{h}</th>
+                  <th key={h} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {filtered.map(p => (
                 <tr key={p.id} className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
-                  <td className="px-8 py-3"><span className="font-mono text-[13px] text-[#8b949e]">{p.codigo}</span></td>
+                  <td className="px-8 py-3"><span className="font-mono text-[15px] text-[#8b949e]">{p.codigo}</span></td>
                   <td className="px-8 py-3">
                     <p className="font-medium text-[#e6edf3] leading-tight">{p.nombre}</p>
-                    {p.nombre_comercial && <p className="text-[12px] text-[#8b949e]">{p.nombre_comercial}</p>}
+                    {p.nombre_comercial && <p className="text-[14px] text-[#8b949e]">{p.nombre_comercial}</p>}
                   </td>
-                  <td className="px-8 py-3"><span className="font-mono text-[13px] text-[#8b949e]">{p.nif ?? '—'}</span></td>
+                  <td className="px-8 py-3"><span className="font-mono text-[15px] text-[#8b949e]">{p.nif ?? '—'}</span></td>
                   <td className="px-8 py-3">
-                    <div className="flex flex-col gap-0.5">
-                      {p.email && <span className="flex items-center gap-1 text-[13px] text-[#8b949e]"><Mail size={11} className="opacity-50" />{p.email}</span>}
-                      {p.telefono && <span className="flex items-center gap-1 text-[13px] text-[#8b949e]"><Phone size={11} className="opacity-50" />{p.telefono}</span>}
+                    <div className="flex flex-col gap-1">
+                      {p.email && <span className="flex items-center gap-1.5 text-[15px] text-[#8b949e]"><Mail size={13} className="opacity-50" />{p.email}</span>}
+                      {p.telefono && <span className="flex items-center gap-1.5 text-[15px] text-[#8b949e]"><Phone size={13} className="opacity-50" />{p.telefono}</span>}
                       {!p.email && !p.telefono && <span className="text-[#484f58]">—</span>}
                     </div>
                   </td>
-                  <td className="px-8 py-3"><span className="font-mono text-[12px] text-[#8b949e]">{p.iban ?? '—'}</span></td>
+                  <td className="px-8 py-3"><span className="font-mono text-[14px] text-[#8b949e]">{p.iban ?? '—'}</span></td>
                   <td className="px-8 py-3 text-[#8b949e]">{p.plazo_pago_dias}d</td>
                   <td className="px-8 py-3">
-                    <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <button onClick={() => openEdit(p)} className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]"><PencilLine size={13} /></button>
-                      <button onClick={() => handleArchivar(p)} className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]"><Archive size={13} /></button>
+                    <div className="flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <button onClick={() => openEdit(p)} className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]"><PencilLine size={15} /></button>
+                      <button onClick={() => handleArchivar(p)} className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]"><Archive size={15} /></button>
                     </div>
                   </td>
                 </tr>
@@ -208,10 +208,10 @@ function EmptyState({ hasItems, onNew }: { hasItems: boolean; onNew: () => void 
     <div className="flex flex-col items-center justify-center py-20 gap-3">
       <Truck size={32} className="text-[#484f58]" strokeWidth={1.5} />
       <div className="text-center">
-        <p className="text-[15px] font-medium text-[#8b949e]">{hasItems ? 'Sin resultados' : 'Sin proveedores todavía'}</p>
-        <p className="text-[13px] text-[#484f58] mt-1">{hasItems ? 'Prueba a cambiar la búsqueda' : 'Añade los proveedores que emiten facturas'}</p>
+        <p className="text-[16px] font-medium text-[#8b949e]">{hasItems ? 'Sin resultados' : 'Sin proveedores todavía'}</p>
+        <p className="text-[15px] text-[#484f58] mt-1">{hasItems ? 'Prueba a cambiar la búsqueda' : 'Añade los proveedores que emiten facturas'}</p>
       </div>
-      {!hasItems && <Button size="sm" variant="primary" onClick={onNew}><Plus size={13} /> Nuevo proveedor</Button>}
+      {!hasItems && <Button size="sm" variant="primary" onClick={onNew}><Plus size={15} /> Nuevo proveedor</Button>}
     </div>
   );
 }

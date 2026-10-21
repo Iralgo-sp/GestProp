@@ -4,7 +4,7 @@ import type {
   Inmueble, InmuebleInput, Titularidad,
   Arrendatario, ArrendatarioInput, Contacto,
   Contrato, ContratoInput, ContratoInmueble, ContratoCondicion,
-  ContratoParticipante, RevisionRenta,
+  ContratoParticipante,
   Factura, FacturaLinea,
   Cobro, CobroAsignacion,
   Proveedor, ProveedorInput,
@@ -45,6 +45,18 @@ export const inmuebles = {
   eliminar: (id: number)                                          => invoke<void>('eliminar_inmueble', { id }),
   titularidades: (id: number)                                     => invoke<Titularidad[]>('listar_titularidades', { inmuebleId: id }),
   asignar_titular: (data: Omit<Titularidad,'id'|'titular'>)       => invoke<Titularidad>('asignar_titular_inmueble', { data }),
+  actualizarAdquisicion: (titularidadId: number, data: {
+    fechaAdquisicion: string | null; precioAdquisicion: number | null; gastosAdquisicion: number | null;
+    notario: string | null; promotora: string | null;
+  }) =>
+    invoke<Titularidad>('actualizar_datos_adquisicion', {
+      titularidadId,
+      fechaAdquisicion: data.fechaAdquisicion,
+      precioAdquisicion: data.precioAdquisicion,
+      gastosAdquisicion: data.gastosAdquisicion,
+      notario: data.notario,
+      promotora: data.promotora,
+    }),
 };
 
 // ── Arrendatarios ─────────────────────────────────────────────
@@ -107,9 +119,37 @@ export const contratos = {
   inmuebles:    (id: number)    => invoke<ContratoInmueble[]>('listar_contrato_inmuebles', { contratoId: id }),
   participantes:(id: number)    => invoke<ContratoParticipante[]>('listar_participantes', { contratoId: id }),
   condiciones:  (id: number)    => invoke<ContratoCondicion[]>('listar_condiciones', { contratoId: id }),
-  revisiones:   (id: number)    => invoke<RevisionRenta[]>('listar_revisiones_renta', { contratoId: id }),
-  confirmar_revision: (id: number, importeConfirmado: number) =>
-    invoke<RevisionRenta>('confirmar_revision_renta', { id, importeConfirmado }),
+};
+
+// ── Revisiones de renta ──────────────────────────────────────────
+
+export interface RevisionRentaItem {
+  id:                 number;
+  contrato_id:        number;
+  fecha_prevista:     string;
+  fecha_efecto:       string | null;
+  indice_referencia:  string | null;
+  importe_propuesto:  number | null;  // céntimos
+  importe_confirmado: number | null;  // céntimos
+  estado:             'pendiente' | 'confirmada' | 'descartada';
+  motivo:             string | null;
+  importe_anterior:   number | null;  // céntimos
+}
+
+export interface RevisionRentaInput {
+  contrato_id:        number;
+  fecha_prevista:     string;
+  indice_referencia:  string | null;
+  importe_propuesto:  number | null;  // céntimos
+  motivo:             string | null;
+}
+
+export const revisiones = {
+  listar:    (contratoId: number) => invoke<RevisionRentaItem[]>('listar_revisiones_contrato', { contratoId }),
+  crear:     (data: RevisionRentaInput) => invoke<void>('crear_revision', { data }),
+  confirmar: (id: number, importeConfirmado: number, fechaEfecto: string) =>
+    invoke<void>('confirmar_revision', { data: { id, importeConfirmado, fechaEfecto } }),
+  descartar: (id: number, motivo?: string | null) => invoke<void>('descartar_revision', { id, motivo: motivo ?? null }),
 };
 
 // ── Facturación ───────────────────────────────────────────────
@@ -664,4 +704,198 @@ export const cuentas = {
 
 export const dashboard = {
   resumen: (titularId?: number | null) => invoke<ResumenDashboard>('resumen_dashboard', { titularId: titularId ?? null }),
+};
+
+// ── Informes ──────────────────────────────────────────────────
+
+export interface InformeFacturacionResumen {
+  num_facturas:    number;
+  total_facturado: number; // céntimos
+  total_cobrado:   number; // céntimos
+  total_pendiente: number; // céntimos
+}
+
+export interface InformeFacturacionInmueble {
+  inmueble_id:  number;
+  codigo:       string;
+  direccion:    string | null;
+  num_facturas: number;
+  facturado:    number; // céntimos
+  cobrado:      number; // céntimos
+  pendiente:    number; // céntimos
+}
+
+export interface InformeFacturacionArrendatario {
+  arrendatario_id: number;
+  nombre:          string;
+  num_facturas:    number;
+  facturado:       number; // céntimos
+  cobrado:         number; // céntimos
+  pendiente:       number; // céntimos
+}
+
+export interface InformeFacturacion {
+  resumen:          InformeFacturacionResumen;
+  por_inmueble:     InformeFacturacionInmueble[];
+  por_arrendatario: InformeFacturacionArrendatario[];
+}
+
+export interface InformeFiltro {
+  titularId?: number | null;
+  desde?:     string | null;
+  hasta?:     string | null;
+}
+
+export interface FlujoCajaMes {
+  mes:             number; // 1-12
+  cobros:          number; // céntimos
+  pagos:           number; // céntimos
+  neto:            number; // céntimos
+  saldo_acumulado: number; // céntimos
+}
+
+export interface FlujoCajaMensual {
+  anio:         number;
+  total_cobros: number; // céntimos
+  total_pagos:  number; // céntimos
+  total_neto:   number; // céntimos
+  meses:        FlujoCajaMes[];
+}
+
+export interface InformeGastosResumen {
+  num_gastos:      number;
+  total_gastado:   number; // céntimos
+  total_pagado:    number; // céntimos
+  total_pendiente: number; // céntimos
+}
+
+export interface InformeGastosCategoria {
+  categoria_id: number | null;
+  nombre:       string;
+  num_gastos:   number;
+  total:        number; // céntimos
+  pagado:       number; // céntimos
+  pendiente:    number; // céntimos
+}
+
+export interface InformeGastos {
+  resumen:       InformeGastosResumen;
+  por_categoria: InformeGastosCategoria[];
+}
+
+export interface InformeIrpfInmueble {
+  inmueble_id:             number;
+  codigo:                  string;
+  direccion:               string | null;
+  ingresos_integros:       number; // céntimos
+  gastos_deducibles:       number; // céntimos
+  rendimiento_neto_previo: number; // céntimos
+}
+
+export interface InformeIrpfResumen {
+  total_ingresos:         number; // céntimos
+  total_gastos:           number; // céntimos
+  total_rendimiento:      number; // céntimos
+  retenciones_soportadas: number; // céntimos
+  gastos_sin_inmueble:    number; // céntimos
+}
+
+export interface InformeIrpf {
+  anio:         number;
+  resumen:      InformeIrpfResumen;
+  por_inmueble: InformeIrpfInmueble[];
+}
+
+export interface InformeOcupacionInmueble {
+  inmueble_id:             number;
+  codigo:                  string;
+  direccion:               string | null;
+  dias_ocupados:           number;
+  dias_vacios:             number;
+  tasa_ocupacion:          number; // 0-100
+  ingresos:                number; // céntimos
+  gastos:                  number; // céntimos
+  precio_adquisicion:      number | null; // céntimos
+  rentabilidad_neta_anual: number | null; // %
+}
+
+export interface InformeOcupacionResumen {
+  dias_periodo:         number;
+  tasa_ocupacion_media: number; // 0-100
+  total_ingresos:       number; // céntimos
+  total_gastos:         number; // céntimos
+}
+
+export interface InformeOcupacion {
+  desde:        string;
+  hasta:        string;
+  resumen:      InformeOcupacionResumen;
+  por_inmueble: InformeOcupacionInmueble[];
+}
+
+export interface InformeRevisionItem {
+  revision_id:         number;
+  contrato_id:         number;
+  contrato_codigo:     string;
+  inmueble_codigo:     string | null;
+  inmueble_direccion:  string | null;
+  arrendatario_nombre: string | null;
+  fecha_efecto:        string;
+  indice_referencia:   string | null;
+  importe_anterior:    number | null; // céntimos
+  importe_nuevo:       number;        // céntimos
+  variacion_pct:       number | null;
+}
+
+export interface InformeRevisionesResumen {
+  num_revisiones:      number;
+  variacion_media_pct: number | null;
+}
+
+export interface InformeRevisiones {
+  resumen:     InformeRevisionesResumen;
+  revisiones:  InformeRevisionItem[];
+}
+
+export const informes = {
+  facturacion: (f: InformeFiltro) =>
+    invoke<InformeFacturacion>('informe_facturacion', {
+      titularId: f.titularId ?? null, desde: f.desde ?? null, hasta: f.hasta ?? null,
+    }),
+  facturacionPdf: (f: InformeFiltro) =>
+    invoke<void>('exportar_informe_facturacion_pdf', {
+      titularId: f.titularId ?? null, desde: f.desde ?? null, hasta: f.hasta ?? null,
+    }),
+  flujoCaja: (titularId: number | null | undefined, anio: number) =>
+    invoke<FlujoCajaMensual>('informe_flujo_caja', { titularId: titularId ?? null, anio }),
+  flujoCajaPdf: (titularId: number | null | undefined, anio: number) =>
+    invoke<void>('exportar_informe_flujo_caja_pdf', { titularId: titularId ?? null, anio }),
+  gastos: (f: InformeFiltro) =>
+    invoke<InformeGastos>('informe_gastos', {
+      titularId: f.titularId ?? null, desde: f.desde ?? null, hasta: f.hasta ?? null,
+    }),
+  gastosPdf: (f: InformeFiltro) =>
+    invoke<void>('exportar_informe_gastos_pdf', {
+      titularId: f.titularId ?? null, desde: f.desde ?? null, hasta: f.hasta ?? null,
+    }),
+  irpf: (titularId: number | null | undefined, anio: number) =>
+    invoke<InformeIrpf>('informe_irpf', { titularId: titularId ?? null, anio }),
+  irpfPdf: (titularId: number | null | undefined, anio: number) =>
+    invoke<void>('exportar_informe_irpf_pdf', { titularId: titularId ?? null, anio }),
+  ocupacion: (f: InformeFiltro) =>
+    invoke<InformeOcupacion>('informe_ocupacion', {
+      titularId: f.titularId ?? null, desde: f.desde, hasta: f.hasta,
+    }),
+  ocupacionPdf: (f: InformeFiltro) =>
+    invoke<void>('exportar_informe_ocupacion_pdf', {
+      titularId: f.titularId ?? null, desde: f.desde, hasta: f.hasta,
+    }),
+  revisiones: (f: InformeFiltro) =>
+    invoke<InformeRevisiones>('informe_revisiones', {
+      titularId: f.titularId ?? null, desde: f.desde ?? null, hasta: f.hasta ?? null,
+    }),
+  revisionesPdf: (f: InformeFiltro) =>
+    invoke<void>('exportar_informe_revisiones_pdf', {
+      titularId: f.titularId ?? null, desde: f.desde ?? null, hasta: f.hasta ?? null,
+    }),
 };

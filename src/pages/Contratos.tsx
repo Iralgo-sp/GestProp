@@ -1,19 +1,20 @@
 ﻿import React, { useEffect, useState, useCallback } from 'react';
 import {
   Plus, FileText, Calendar, ArrowRight,
-  PlayCircle, XCircle, Search, Trash2, PencilLine, Receipt, Shield, ChevronDown, ChevronUp,
+  PlayCircle, XCircle, Search, Trash2, PencilLine, Receipt, Shield, ChevronDown, ChevronUp, Percent, Check, X,
 } from 'lucide-react';
 import { PageHeader }  from '@/components/layout/PageHeader';
 import { Button }      from '@/components/ui/button';
 import { Badge }       from '@/components/ui/badge';
-import { Input, Textarea } from '@/components/ui/input';
+import { Input, Textarea, MoneyInput } from '@/components/ui/input';
 import { Select, SelectOption } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/ui/dialog';
 import { confirm, message } from '@/components/ui/confirm-dialog';
 import {
-  contratos as api, facturas as apiFac, fianzas as apiFianzas,
+  contratos as api, facturas as apiFac, fianzas as apiFianzas, revisiones as apiRevisiones,
   inmuebles as apiInm, arrendatarios as apiArr, cuentas as apiCuentas,
   type ContratoBasicoInput, type FianzaListItem, type FianzaMovimientoItem, type CuentaBancaria,
+  type RevisionRentaItem,
 } from '@/api';
 import type { Inmueble, Arrendatario } from '@/types';
 import { useTitular } from '@/context/TitularContext';
@@ -190,28 +191,28 @@ export function ContratosPage() {
         actions={
           <>
             <FacturarEnBloqueBtn contratosActivos={activosTodos} onDone={load} />
-            <Button size="sm" variant="primary" onClick={openNew}><Plus size={13} /> Nuevo contrato</Button>
+            <Button size="sm" variant="primary" onClick={openNew}><Plus size={15} /> Nuevo contrato</Button>
           </>
         }
       />
 
-      <div className="border-b border-[#30363d] px-8 py-2">
-        <div className="flex items-center h-8 w-72 rounded-md border border-[#30363d] bg-[#0d1117] focus-within:border-[#58a6ff]" style={{ paddingLeft: '10px', paddingRight: '10px' }}>
-          <Search size={13} className="text-[#484f58] shrink-0" style={{ marginRight: '8px' }} />
+      <div className="border-b border-[#30363d] px-8 py-2.5">
+        <div className="flex items-center h-9 w-72 rounded-md border border-[#30363d] bg-[#0d1117] focus-within:border-[#58a6ff]" style={{ paddingLeft: '10px', paddingRight: '10px' }}>
+          <Search size={15} className="text-[#484f58] shrink-0" style={{ marginRight: '8px' }} />
           <input
             type="text"
             placeholder="Buscar contrato, arrendatario…"
             value={search}
             onChange={e => setSearch(e.target.value)}
             autoComplete="off"
-            className="flex-1 min-w-0 bg-transparent text-[13px] text-[#e6edf3] placeholder:text-[#484f58] outline-none"
+            className="flex-1 min-w-0 bg-transparent text-[15px] text-[#e6edf3] placeholder:text-[#484f58] outline-none"
           />
         </div>
       </div>
 
       <div className="flex-1 overflow-y-auto">
         {loading ? (
-          <div className="flex items-center justify-center py-20 text-[#484f58] text-[14px]">Cargando…</div>
+          <div className="flex items-center justify-center py-20 text-[#484f58] text-[16px]">Cargando…</div>
         ) : filtered.length === 0 ? (
           <EmptyState hasItems={items.length > 0} onNew={openNew} />
         ) : (
@@ -282,9 +283,9 @@ export function ContratosPage() {
             </div>
 
             <div className="grid grid-cols-2 gap-4">
-              <Input label="Renta mensual (€)" required type="number" min="0" step="0.01"
+              <MoneyInput label="Renta mensual (€)" required
                 value={form.renta_euros}
-                onChange={e => setForm(f => ({ ...f, renta_euros: e.target.value }))}
+                onChange={v => setForm(f => ({ ...f, renta_euros: v }))}
                 error={errors.renta_euros} placeholder="800,00" />
               <Select label="Tipo de documento" value={form.tipo_documento_fiscal}
                 onChange={e => setForm(f => ({ ...f, tipo_documento_fiscal: e.target.value }))}>
@@ -313,7 +314,7 @@ export function ContratosPage() {
             <Textarea label="Notas" value={form.notas} onChange={e => setForm(f => ({ ...f, notas: e.target.value }))} rows={2} />
           </div>
           {saveError && (
-            <div className="rounded-md border border-[#f85149]/40 bg-[#f85149]/10 px-4 py-3 text-[13px] text-[#f85149]">
+            <div className="rounded-md border border-[#f85149]/40 bg-[#f85149]/10 px-4 py-3 text-[15px] text-[#f85149]">
               {saveError}
             </div>
           )}
@@ -343,20 +344,20 @@ function ContratoRow({
   return (
     <tr className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
       <td className={indent ? 'pl-12 pr-8 py-3' : 'px-8 py-3'}>
-        <span className="font-mono text-[13px] text-[#8b949e]">{c.codigo}</span>
+        <span className="font-mono text-[15px] text-[#8b949e]">{c.codigo}</span>
       </td>
       <td className="px-8 py-3"><Badge variant="muted">{TIPO_LABEL[c.tipo] ?? c.tipo}</Badge></td>
       <td className="px-8 py-3 max-w-[160px]">
-        {c.inmueble_codigo && <p className="text-[12px] text-[#484f58]">{c.inmueble_codigo}</p>}
+        {c.inmueble_codigo && <p className="text-[14px] text-[#484f58]">{c.inmueble_codigo}</p>}
         <p className="text-[#e6edf3] truncate">{c.inmueble_nombre ?? c.inmueble_direccion ?? '—'}</p>
       </td>
       <td className="px-8 py-3 text-[#e6edf3]">{c.arrendatario_nombre ?? '—'}</td>
       <td className="px-8 py-3">
-        <div className="flex items-center gap-1 text-[13px] text-[#8b949e]">
-          <Calendar size={11} className="opacity-50" />
+        <div className="flex items-center gap-1.5 text-[15px] text-[#8b949e]">
+          <Calendar size={13} className="opacity-50" />
           {c.fecha_inicio}
           {(c.fecha_fin_prevista || c.fecha_fin_real) && (
-            <><ArrowRight size={10} />{c.fecha_fin_real ?? c.fecha_fin_prevista}</>
+            <><ArrowRight size={12} />{c.fecha_fin_real ?? c.fecha_fin_prevista}</>
           )}
         </div>
       </td>
@@ -367,13 +368,14 @@ function ContratoRow({
         <Badge variant={ESTADO_VARIANT[c.estado] ?? 'muted'}>{ESTADO_LABEL[c.estado] ?? c.estado}</Badge>
       </td>
       <td className="px-8 py-3">
-        <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+        <div className="flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
           <DocumentosBtn entidadTipo="contrato" entidadId={c.id} />
           <EditarContratoBtn item={c} onDone={onLoad} />
           <FianzaBtn contratoId={c.id} />
+          <RevisionRentaBtn contratoId={c.id} rentaActual={c.renta_importe} />
           {c.estado === 'pendiente_inicio' && (
-            <button onClick={() => onActivar(c.id)} title="Activar" className="flex h-7 w-7 items-center justify-center rounded text-[#3fb950] hover:bg-[#3fb950]/10">
-              <PlayCircle size={14} />
+            <button onClick={() => onActivar(c.id)} title="Activar" className="flex h-8 w-8 items-center justify-center rounded text-[#3fb950] hover:bg-[#3fb950]/10">
+              <PlayCircle size={16} />
             </button>
           )}
           {c.estado === 'activo' && (
@@ -382,8 +384,8 @@ function ContratoRow({
               <FinalizarBtn id={c.id} onDone={onLoad} />
             </>
           )}
-          <button onClick={() => onEliminar(c)} title="Eliminar definitivamente" className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
-            <Trash2 size={13} />
+          <button onClick={() => onEliminar(c)} title="Eliminar definitivamente" className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
+            <Trash2 size={15} />
           </button>
         </div>
       </td>
@@ -416,14 +418,14 @@ function ContratoTable({
 
   return (
     <section>
-      <h3 className="px-8 py-2 text-[11px] font-semibold uppercase tracking-widest text-[#484f58] border-b border-[#21262d]">
+      <h3 className="px-8 py-2.5 text-[13px] font-semibold uppercase tracking-widest text-[#484f58] border-b border-[#21262d]">
         {title} ({items.length})
       </h3>
-      <table className="w-full text-[14px]">
+      <table className="w-full text-[16px]">
         <thead>
           <tr className="text-left">
             {['Código','Tipo','Inmueble','Arrendatario','Período','Renta','Estado',''].map(h => (
-              <th key={h} className="px-8 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">{h}</th>
+              <th key={h} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">{h}</th>
             ))}
           </tr>
         </thead>
@@ -432,14 +434,14 @@ function ContratoTable({
             <React.Fragment key={g.key}>
               {g.contratos.length > 1 && (
                 <tr className="border-b border-[#30363d] bg-[#0d1117]">
-                  <td colSpan={8} className="px-8 py-2">
+                  <td colSpan={8} className="px-8 py-2.5">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-3">
-                        <span className="text-[13px] font-semibold text-[#e6edf3]">{g.nombre}</span>
-                        <span className="text-[12px] text-[#484f58]">{g.contratos.length} contratos</span>
+                        <span className="text-[15px] font-semibold text-[#e6edf3]">{g.nombre}</span>
+                        <span className="text-[14px] text-[#484f58]">{g.contratos.length} contratos</span>
                       </div>
                       <div className="flex items-center gap-4">
-                        <span className="text-[12px] text-[#8b949e]">
+                        <span className="text-[14px] text-[#8b949e]">
                           Total <span className="text-[#e6edf3] font-medium tabular-nums">
                             {eur(g.contratos.reduce((s, c) => s + (c.renta_importe ?? 0), 0))}/mes
                           </span>
@@ -476,8 +478,8 @@ function FinalizarBtn({ id, onDone }: { id: number; onDone: () => void }) {
 
   return (
     <>
-      <button onClick={() => setOpen(true)} title="Finalizar" className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
-        <XCircle size={14} />
+      <button onClick={() => setOpen(true)} title="Finalizar" className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
+        <XCircle size={16} />
       </button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent title="Finalizar contrato" description="El contrato pasará a estado Finalizado">
@@ -583,17 +585,17 @@ function EditarContratoBtn({ item, onDone }: { item: ContratoItem; onDone: () =>
 
   return (
     <>
-      <button onClick={openDialog} title="Editar" className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]">
-        <PencilLine size={13} />
+      <button onClick={openDialog} title="Editar" className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]">
+        <PencilLine size={15} />
       </button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent title={`Editar ${item.codigo}`} description="Mientras no haya facturas emitidas se puede corregir todo, como en el alta" className="max-w-xl">
           {!loaded ? (
-            <div className="py-8 text-center text-[13px] text-[#484f58]">Cargando…</div>
+            <div className="py-8 text-center text-[15px] text-[#484f58]">Cargando…</div>
           ) : (
             <div className="flex flex-col gap-4">
               {!editableCompleto && (
-                <div className="rounded-md border border-[#d29922]/40 bg-[#d29922]/10 px-3 py-2 text-[13px] text-[#d29922]">
+                <div className="rounded-md border border-[#d29922]/40 bg-[#d29922]/10 px-3 py-2.5 text-[15px] text-[#d29922]">
                   Este contrato ya tiene facturas emitidas. El tipo, el inmueble, el arrendatario, la fecha de inicio, la renta, el tipo de documento, el IVA y la retención quedan bloqueados para no afectar a los documentos ya creados.
                 </div>
               )}
@@ -639,8 +641,8 @@ function EditarContratoBtn({ item, onDone }: { item: ContratoItem; onDone: () =>
               </div>
 
               <div className="grid grid-cols-2 gap-4">
-                <Input label="Renta mensual (€)" type="number" min="0" step="0.01" value={form.renta_euros} disabled={!editableCompleto}
-                  onChange={e => setForm(f => ({ ...f, renta_euros: e.target.value }))} />
+                <MoneyInput label="Renta mensual (€)" value={form.renta_euros} disabled={!editableCompleto}
+                  onChange={v => setForm(f => ({ ...f, renta_euros: v }))} />
                 <Select label="Tipo de documento" value={form.tipo_documento_fiscal} disabled={!editableCompleto}
                   onChange={e => setForm(f => ({ ...f, tipo_documento_fiscal: e.target.value }))}>
                   <SelectOption value="recibo">Recibo (sin IVA)</SelectOption>
@@ -731,7 +733,7 @@ function FacturarEnBloqueBtn({ contratosActivos, onDone }: { contratosActivos: C
   return (
     <>
       <Button size="sm" variant="secondary" onClick={openDialog} disabled={contratosActivos.length === 0}>
-        <Receipt size={13} /> Facturar en bloque
+        <Receipt size={15} /> Facturar en bloque
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent title="Facturar en bloque" description="Crea un borrador por cada contrato para el mismo período. Revísalos, añade líneas si hace falta y emítelos desde Facturación." className="max-w-xl">
@@ -739,16 +741,16 @@ function FacturarEnBloqueBtn({ contratosActivos, onDone }: { contratosActivos: C
             <div className="flex flex-col gap-4">
               <Input label="Mes a facturar" type="month" value={mes} onChange={e => setMes(e.target.value)} />
               <div className="flex items-center justify-between">
-                <p className="text-[12px] font-medium text-[#8b949e]">
+                <p className="text-[14px] font-medium text-[#8b949e]">
                   Contratos activos ({seleccion.size}/{contratosActivos.length})
                 </p>
-                <button onClick={toggleAll} className="text-[12px] text-[#58a6ff] hover:underline">
+                <button onClick={toggleAll} className="text-[14px] text-[#58a6ff] hover:underline">
                   {seleccion.size === contratosActivos.length ? 'Deseleccionar todos' : 'Seleccionar todos'}
                 </button>
               </div>
               <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d] max-h-80 overflow-y-auto">
                 {contratosActivos.map(c => (
-                  <label key={c.id} className="flex items-center gap-3 px-3 py-2 text-[13px] cursor-pointer hover:bg-[#161b22]">
+                  <label key={c.id} className="flex items-center gap-3 px-3 py-2.5 text-[15px] cursor-pointer hover:bg-[#161b22]">
                     <input type="checkbox" checked={seleccion.has(c.id)} onChange={() => toggle(c.id)} className="accent-[#58a6ff]" />
                     <span className="font-mono text-[#8b949e]">{c.codigo}</span>
                     <span className="text-[#e6edf3] flex-1 truncate">{c.inmueble_nombre ?? c.inmueble_direccion ?? '—'}</span>
@@ -760,12 +762,12 @@ function FacturarEnBloqueBtn({ contratosActivos, onDone }: { contratosActivos: C
             </div>
           ) : (
             <div className="flex flex-col gap-2">
-              <p className="text-[13px] text-[#8b949e]">
+              <p className="text-[15px] text-[#8b949e]">
                 {resultados.filter(r => r.ok).length} de {resultados.length} borradores creados. Ábrelos en Facturación para revisarlos y emitirlos.
               </p>
               <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d] max-h-80 overflow-y-auto">
                 {resultados.map(r => (
-                  <div key={r.id} className="flex items-center justify-between gap-3 px-3 py-2 text-[13px]">
+                  <div key={r.id} className="flex items-center justify-between gap-3 px-3 py-2.5 text-[15px]">
                     <span className="font-mono text-[#8b949e] shrink-0">{r.codigo}</span>
                     <span className={`text-right ${r.ok ? 'text-[#3fb950]' : 'text-[#f85149]'}`}>{r.mensaje}</span>
                   </div>
@@ -819,9 +821,9 @@ function FacturarGrupoBtn({ contratos, onDone }: { contratos: ContratoItem[]; on
       <button
         onClick={e => { e.stopPropagation(); setOpen(true); }}
         title={`Facturar los ${activos.length} contratos juntos`}
-        className="flex items-center gap-1 rounded px-2 h-6 text-[12px] font-medium text-[#58a6ff] hover:bg-[#58a6ff]/10 border border-[#58a6ff]/30"
+        className="flex items-center gap-1.5 rounded px-2 h-6 text-[14px] font-medium text-[#58a6ff] hover:bg-[#58a6ff]/10 border border-[#58a6ff]/30"
       >
-        <Receipt size={12} /> Facturar grupo
+        <Receipt size={14} /> Facturar grupo
       </button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
@@ -832,12 +834,12 @@ function FacturarGrupoBtn({ contratos, onDone }: { contratos: ContratoItem[]; on
           <Input label="Mes a facturar" type="month" value={mes} onChange={e => setMes(e.target.value)} />
           <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d]">
             {activos.map(c => (
-              <div key={c.id} className="flex items-center justify-between px-3 py-2 text-[13px]">
+              <div key={c.id} className="flex items-center justify-between px-3 py-2.5 text-[15px]">
                 <span className="text-[#e6edf3]">{c.inmueble_nombre ?? c.inmueble_direccion ?? c.codigo}</span>
                 <span className="text-[#8b949e] tabular-nums">{c.renta_importe != null ? eur(c.renta_importe) + '/mes' : '—'}</span>
               </div>
             ))}
-            <div className="flex items-center justify-between px-3 py-2 text-[13px] font-semibold">
+            <div className="flex items-center justify-between px-3 py-2.5 text-[15px] font-semibold">
               <span className="text-[#8b949e]">Total</span>
               <span className="text-[#e6edf3] tabular-nums">{eur(activos.reduce((s, c) => s + (c.renta_importe ?? 0), 0))}/mes</span>
             </div>
@@ -875,8 +877,8 @@ function GenerarFacturaBtn({ contratoId, onDone }: { contratoId: number; onDone:
 
   return (
     <>
-      <button onClick={() => setOpen(true)} title="Generar borrador de factura" className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#58a6ff]/10 hover:text-[#58a6ff]">
-        <Receipt size={14} />
+      <button onClick={() => setOpen(true)} title="Generar borrador de factura" className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#58a6ff]/10 hover:text-[#58a6ff]">
+        <Receipt size={16} />
       </button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent title="Generar borrador de factura" description="Se creará un borrador de la renta para el período elegido; la fecha de emisión y las líneas se ajustan al emitirlo, desde Facturación">
@@ -999,40 +1001,40 @@ function FianzaBtn({ contratoId }: { contratoId: number }) {
 
   return (
     <>
-      <button onClick={openDialog} title="Fianza y garantías" className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]">
-        <Shield size={13} />
+      <button onClick={openDialog} title="Fianza y garantías" className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]">
+        <Shield size={15} />
       </button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent title="Fianza y garantías" description="Separada de la renta ordinaria y de las facturas periódicas" className="max-w-xl">
           {loading ? (
-            <div className="py-8 text-center text-[13px] text-[#484f58]">Cargando…</div>
+            <div className="py-8 text-center text-[15px] text-[#484f58]">Cargando…</div>
           ) : (
             <div className="flex flex-col gap-3">
               {fianzasList.map(f => (
                 <div key={f.id} className="rounded-md border border-[#30363d]">
-                  <button onClick={() => toggleExpand(f)} className="flex w-full items-center justify-between px-3 py-2.5 text-left">
+                  <button onClick={() => toggleExpand(f)} className="flex w-full items-center justify-between px-3 py-3 text-left">
                     <div>
-                      <p className="text-[13px] font-medium text-[#e6edf3]">{TIPO_FIANZA_LABEL[f.tipo] ?? f.tipo}</p>
-                      <p className="text-[12px] text-[#8b949e]">
+                      <p className="text-[15px] font-medium text-[#e6edf3]">{TIPO_FIANZA_LABEL[f.tipo] ?? f.tipo}</p>
+                      <p className="text-[14px] text-[#8b949e]">
                         Pactado {eur(f.importe_pactado)}
                         {f.organismo_nombre && ` · ${f.organismo_nombre}`}
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
                       <Badge variant={ESTADO_FIANZA_VARIANT[f.estado] ?? 'muted'}>{ESTADO_FIANZA_LABEL[f.estado] ?? f.estado}</Badge>
-                      {expandedId === f.id ? <ChevronUp size={14} className="text-[#8b949e]" /> : <ChevronDown size={14} className="text-[#8b949e]" />}
+                      {expandedId === f.id ? <ChevronUp size={16} className="text-[#8b949e]" /> : <ChevronDown size={16} className="text-[#8b949e]" />}
                     </div>
                   </button>
                   {expandedId === f.id && (
                     <div className="border-t border-[#21262d] px-3 py-3 flex flex-col gap-3">
-                      <div className="flex items-center justify-between text-[12px] text-[#8b949e]">
+                      <div className="flex items-center justify-between text-[14px] text-[#8b949e]">
                         <span>Saldo con inquilino: <span className="text-[#e6edf3] font-medium">{eur(f.saldo_inquilino)}</span></span>
                         <span>Saldo en organismo: <span className="text-[#e6edf3] font-medium">{eur(f.saldo_organismo)}</span></span>
                       </div>
                       {movimientos.length > 0 && (
                         <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d]">
                           {movimientos.map(m => (
-                            <div key={m.id} className="flex items-center justify-between px-3 py-1.5 text-[12px]">
+                            <div key={m.id} className="flex items-center justify-between px-3 py-2 text-[14px]">
                               <span className="text-[#8b949e]">{TIPO_MOV_LABEL[m.tipo] ?? m.tipo} · {m.fecha}</span>
                               <span className="text-[#e6edf3] font-medium">{eur(m.importe)}</span>
                             </div>
@@ -1050,8 +1052,8 @@ function FianzaBtn({ contratoId }: { contratoId: number }) {
                         <Input label="Fecha" type="date" value={movForm.fecha} onChange={e => setMovForm(f2 => ({ ...f2, fecha: e.target.value }))} />
                       </div>
                       <div className="grid grid-cols-2 gap-2">
-                        <Input label="Importe (€)" type="number" min="0" step="0.01" value={movForm.importe_euros}
-                          onChange={e => setMovForm(f2 => ({ ...f2, importe_euros: e.target.value }))} />
+                        <MoneyInput label="Importe (€)" value={movForm.importe_euros}
+                          onChange={v => setMovForm(f2 => ({ ...f2, importe_euros: v }))} />
                         <Input label="Motivo (opcional)" value={movForm.motivo} onChange={e => setMovForm(f2 => ({ ...f2, motivo: e.target.value }))} />
                       </div>
                       <Button size="sm" variant="primary" onClick={() => handleRegistrarMovimiento(f.id)} disabled={saving} className="self-end">
@@ -1072,8 +1074,8 @@ function FianzaBtn({ contratoId }: { contratoId: number }) {
                       <SelectOption value="seguro_impago">Seguro de impago</SelectOption>
                       <SelectOption value="otro">Otro</SelectOption>
                     </Select>
-                    <Input label="Importe pactado (€)" type="number" min="0" step="0.01" value={nuevaForm.importe_euros}
-                      onChange={e => setNuevaForm(f => ({ ...f, importe_euros: e.target.value }))} />
+                    <MoneyInput label="Importe pactado (€)" value={nuevaForm.importe_euros}
+                      onChange={v => setNuevaForm(f => ({ ...f, importe_euros: v }))} />
                   </div>
                   <Input label="Mensualidades (opcional)" type="number" min="0" step="0.5" value={nuevaForm.mensualidades}
                     onChange={e => setNuevaForm(f => ({ ...f, mensualidades: e.target.value }))} placeholder="1" />
@@ -1086,7 +1088,185 @@ function FianzaBtn({ contratoId }: { contratoId: number }) {
                 </div>
               ) : (
                 <Button size="sm" variant="secondary" onClick={() => setNuevaOpen(true)} className="self-start">
-                  <Plus size={13} /> Añadir garantía
+                  <Plus size={15} /> Añadir garantía
+                </Button>
+              )}
+            </div>
+          )}
+          <DialogFooter>
+            <DialogClose asChild><Button size="sm" variant="secondary">Cerrar</Button></DialogClose>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+// ── Revisiones de renta ──────────────────────────────────────────
+
+const ESTADO_REV_LABEL: Record<string, string> = {
+  pendiente: 'Pendiente', confirmada: 'Confirmada', descartada: 'Descartada',
+};
+const ESTADO_REV_VARIANT: Record<string, 'ok'|'warn'|'default'|'muted'|'danger'> = {
+  pendiente: 'warn', confirmada: 'ok', descartada: 'muted',
+};
+
+function RevisionRentaBtn({ contratoId, rentaActual }: { contratoId: number; rentaActual: number | null }) {
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [lista, setLista] = useState<RevisionRentaItem[]>([]);
+  const [nuevaOpen, setNuevaOpen] = useState(false);
+  const [nuevaForm, setNuevaForm] = useState({
+    fecha_prevista: new Date().toISOString().slice(0, 10),
+    indice_referencia: '',
+    importe_propuesto_euros: '',
+    motivo: '',
+  });
+  const [confirmandoId, setConfirmandoId] = useState<number | null>(null);
+  const [confirmarForm, setConfirmarForm] = useState({ fecha_efecto: '', importe_euros: '' });
+  const [saving, setSaving] = useState(false);
+
+  async function load() {
+    setLoading(true);
+    try { setLista(await apiRevisiones.listar(contratoId)); }
+    catch (e) { console.error(e); }
+    finally { setLoading(false); }
+  }
+
+  function openDialog() { setOpen(true); setConfirmandoId(null); load(); }
+
+  async function handleCrear() {
+    setSaving(true);
+    try {
+      await apiRevisiones.crear({
+        contrato_id: contratoId,
+        fecha_prevista: nuevaForm.fecha_prevista,
+        indice_referencia: nuevaForm.indice_referencia || null,
+        importe_propuesto: nuevaForm.importe_propuesto_euros ? Math.round(parseFloat(nuevaForm.importe_propuesto_euros) * 100) : null,
+        motivo: nuevaForm.motivo || null,
+      });
+      setNuevaOpen(false);
+      setNuevaForm({ fecha_prevista: new Date().toISOString().slice(0, 10), indice_referencia: '', importe_propuesto_euros: '', motivo: '' });
+      await load();
+    } catch (e: any) {
+      await message(e?.mensaje ?? String(e), { title: 'No se pudo crear la revisión', kind: 'error' });
+    } finally { setSaving(false); }
+  }
+
+  function abrirConfirmar(r: RevisionRentaItem) {
+    setConfirmandoId(r.id);
+    setConfirmarForm({
+      fecha_efecto: r.fecha_prevista,
+      importe_euros: r.importe_propuesto != null ? (r.importe_propuesto / 100).toFixed(2) : '',
+    });
+  }
+
+  async function handleConfirmar(id: number) {
+    if (!confirmarForm.importe_euros || Number(confirmarForm.importe_euros) <= 0) return;
+    setSaving(true);
+    try {
+      await apiRevisiones.confirmar(id, Math.round(parseFloat(confirmarForm.importe_euros) * 100), confirmarForm.fecha_efecto);
+      setConfirmandoId(null);
+      await load();
+    } catch (e: any) {
+      await message(e?.mensaje ?? String(e), { title: 'No se pudo confirmar la revisión', kind: 'error' });
+    } finally { setSaving(false); }
+  }
+
+  async function handleDescartar(r: RevisionRentaItem) {
+    const ok = await confirm(`¿Descartar la revisión prevista para ${r.fecha_prevista}?`, { title: 'Descartar revisión', kind: 'warning' });
+    if (!ok) return;
+    try { await apiRevisiones.descartar(r.id); await load(); }
+    catch (e: any) { await message(e?.mensaje ?? String(e), { title: 'No se pudo descartar', kind: 'error' }); }
+  }
+
+  return (
+    <>
+      <button onClick={openDialog} title="Revisiones de renta" className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]">
+        <Percent size={15} />
+      </button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent title="Revisiones de renta" description={rentaActual != null ? `Renta vigente: ${eur(rentaActual)}/mes` : 'Historial de actualizaciones de renta'} className="max-w-xl">
+          {loading ? (
+            <div className="py-8 text-center text-[15px] text-[#484f58]">Cargando…</div>
+          ) : (
+            <div className="flex flex-col gap-3">
+              {lista.length === 0 && !nuevaOpen && (
+                <p className="text-[14px] text-[#484f58]">Sin revisiones registradas todavía.</p>
+              )}
+              {lista.map(r => (
+                <div key={r.id} className="rounded-md border border-[#30363d] p-3 flex flex-col gap-2">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="text-[15px] font-medium text-[#e6edf3]">
+                        {r.fecha_efecto ?? r.fecha_prevista}
+                        {r.indice_referencia && <span className="text-[#8b949e] font-normal"> · {r.indice_referencia}</span>}
+                      </p>
+                      <p className="text-[14px] text-[#8b949e]">
+                        {r.importe_anterior != null ? eur(r.importe_anterior) : '—'}
+                        {' → '}
+                        {r.estado === 'confirmada' && r.importe_confirmado != null
+                          ? eur(r.importe_confirmado)
+                          : r.importe_propuesto != null ? `${eur(r.importe_propuesto)} (propuesto)` : '—'}
+                      </p>
+                    </div>
+                    <Badge variant={ESTADO_REV_VARIANT[r.estado] ?? 'muted'}>{ESTADO_REV_LABEL[r.estado] ?? r.estado}</Badge>
+                  </div>
+
+                  {r.estado === 'pendiente' && confirmandoId !== r.id && (
+                    <div className="flex items-center gap-2">
+                      <Button size="sm" variant="primary" onClick={() => abrirConfirmar(r)}>
+                        <Check size={13} /> Confirmar
+                      </Button>
+                      <Button size="sm" variant="secondary" onClick={() => handleDescartar(r)}>
+                        <X size={13} /> Descartar
+                      </Button>
+                    </div>
+                  )}
+
+                  {confirmandoId === r.id && (
+                    <div className="flex flex-col gap-2 border-t border-[#21262d] pt-2">
+                      <div className="grid grid-cols-2 gap-2">
+                        <MoneyInput label="Importe confirmado (€)"
+                          value={confirmarForm.importe_euros}
+                          onChange={v => setConfirmarForm(f => ({ ...f, importe_euros: v }))} />
+                        <Input label="Fecha de efecto" type="date"
+                          value={confirmarForm.fecha_efecto}
+                          onChange={e => setConfirmarForm(f => ({ ...f, fecha_efecto: e.target.value }))} />
+                      </div>
+                      <div className="flex items-center justify-end gap-2">
+                        <Button size="sm" variant="secondary" onClick={() => setConfirmandoId(null)}>Cancelar</Button>
+                        <Button size="sm" variant="primary" onClick={() => handleConfirmar(r.id)} disabled={saving}>
+                          {saving ? 'Guardando…' : 'Confirmar revisión'}
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ))}
+
+              {nuevaOpen ? (
+                <div className="rounded-md border border-[#30363d] p-3 flex flex-col gap-3">
+                  <div className="grid grid-cols-2 gap-2">
+                    <Input label="Fecha prevista" type="date" value={nuevaForm.fecha_prevista}
+                      onChange={e => setNuevaForm(f => ({ ...f, fecha_prevista: e.target.value }))} />
+                    <Input label="Índice de referencia" value={nuevaForm.indice_referencia}
+                      onChange={e => setNuevaForm(f => ({ ...f, indice_referencia: e.target.value }))} placeholder="IPC agosto 2026" />
+                  </div>
+                  <MoneyInput label="Importe propuesto (€, opcional)" value={nuevaForm.importe_propuesto_euros}
+                    onChange={v => setNuevaForm(f => ({ ...f, importe_propuesto_euros: v }))} />
+                  <Input label="Motivo (opcional)" value={nuevaForm.motivo}
+                    onChange={e => setNuevaForm(f => ({ ...f, motivo: e.target.value }))} />
+                  <div className="flex items-center justify-end gap-2">
+                    <Button size="sm" variant="secondary" onClick={() => setNuevaOpen(false)}>Cancelar</Button>
+                    <Button size="sm" variant="primary" onClick={handleCrear} disabled={saving}>
+                      {saving ? 'Creando…' : 'Proponer revisión'}
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <Button size="sm" variant="secondary" onClick={() => setNuevaOpen(true)} className="self-start">
+                  <Plus size={15} /> Proponer revisión
                 </Button>
               )}
             </div>
@@ -1105,10 +1285,10 @@ function EmptyState({ hasItems, onNew }: { hasItems: boolean; onNew: () => void 
     <div className="flex flex-col items-center justify-center py-20 gap-3">
       <FileText size={32} className="text-[#484f58]" strokeWidth={1.5} />
       <div className="text-center">
-        <p className="text-[15px] font-medium text-[#8b949e]">{hasItems ? 'Sin resultados' : 'Sin contratos todavía'}</p>
-        <p className="text-[13px] text-[#484f58] mt-1">{hasItems ? 'Prueba a cambiar la búsqueda' : 'Crea el primer contrato de arrendamiento'}</p>
+        <p className="text-[16px] font-medium text-[#8b949e]">{hasItems ? 'Sin resultados' : 'Sin contratos todavía'}</p>
+        <p className="text-[15px] text-[#484f58] mt-1">{hasItems ? 'Prueba a cambiar la búsqueda' : 'Crea el primer contrato de arrendamiento'}</p>
       </div>
-      {!hasItems && <Button size="sm" variant="primary" onClick={onNew}><Plus size={13} /> Nuevo contrato</Button>}
+      {!hasItems && <Button size="sm" variant="primary" onClick={onNew}><Plus size={15} /> Nuevo contrato</Button>}
     </div>
   );
 }

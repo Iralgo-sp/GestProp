@@ -106,9 +106,9 @@ export function ConfirmDialogHost() {
           </div>
           <div className="flex-1 pt-0.5">
             {current.opts.title && (
-              <p className="text-[14px] font-semibold text-[#e6edf3]">{current.opts.title}</p>
+              <p className="text-[16px] font-semibold text-[#e6edf3]">{current.opts.title}</p>
             )}
-            <p className="mt-1 text-[13px] leading-relaxed text-[#8b949e]">{current.text}</p>
+            <p className="mt-1 text-[15px] leading-relaxed text-[#8b949e]">{current.text}</p>
           </div>
         </div>
         <DialogFooter>

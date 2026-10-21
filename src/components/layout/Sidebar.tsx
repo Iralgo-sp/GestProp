@@ -46,10 +46,10 @@ export function Sidebar() {
       >
         {/* Logo */}
         <div className="flex items-center gap-3 px-4 h-14 border-b border-[#30363d] shrink-0">
-          <div className="flex items-center justify-center w-8 h-8 rounded-md bg-[#1f6feb]">
+          <div className="flex items-center justify-center w-9 h-9 rounded-md bg-[#1f6feb]">
             <Building2 size={17} className="text-white" />
           </div>
-          <span className="font-semibold text-[15px] tracking-tight text-[#e6edf3]">GestProp</span>
+          <span className="font-semibold text-[16px] tracking-tight text-[#e6edf3]">GestProp</span>
         </div>
 
         {/* Titular switcher */}
@@ -58,15 +58,15 @@ export function Sidebar() {
             className="rounded-lg p-3"
             style={{ background: 'rgba(88, 166, 255, 0.10)', border: '1px solid rgba(88, 166, 255, 0.35)' }}
           >
-            <p className="text-[15px] font-bold uppercase tracking-widest text-[#58a6ff] mb-2.5 flex items-center justify-center gap-1.5">
-              <Users size={16} />
+            <p className="text-[16px] font-bold uppercase tracking-widest text-[#58a6ff] mb-2.5 flex items-center justify-center gap-2">
+              <Users size={17} />
               Titular activo
             </p>
             <div className="relative">
               <select
                 value={activoId ?? ''}
                 onChange={e => setActivoId(e.target.value === '' ? null : Number(e.target.value))}
-                className="w-full appearance-none rounded-md border border-[#30363d] bg-[#0d1117] pl-3 pr-8 py-2.5 text-[16px] font-bold text-[#e6edf3] outline-none focus:border-[#58a6ff] transition-colors cursor-pointer"
+                className="w-full appearance-none rounded-md border border-[#30363d] bg-[#0d1117] pl-3 pr-8 py-3 text-[17px] font-bold text-[#e6edf3] outline-none focus:border-[#58a6ff] transition-colors cursor-pointer"
               >
                 <option value="">Todos los titulares</option>
                 {titulares.map(t => (
@@ -75,10 +75,10 @@ export function Sidebar() {
                   </option>
                 ))}
               </select>
-              <ChevronDown size={14} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8b949e]" />
+              <ChevronDown size={16} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8b949e]" />
             </div>
             {activo && (
-              <p className="mt-2 text-[13px] font-semibold text-[#8b949e] text-center truncate">
+              <p className="mt-2 text-[15px] font-semibold text-[#8b949e] text-center truncate">
                 {activo.codigo} · {activo.tipo_persona === 'juridica' ? 'Empresa' : 'Persona física'}
               </p>
             )}
@@ -97,7 +97,7 @@ export function Sidebar() {
             return (
               <div key={groupKey} style={gi > 0 ? { marginTop: '24px' } : undefined}>
                 {gi > 0 && <Separator className="mb-1" />}
-                <p className="px-2 mb-2.5 text-[11px] font-semibold uppercase tracking-widest text-[#484f58]">
+                <p className="px-2 mb-2.5 text-[13px] font-semibold uppercase tracking-widest text-[#484f58]">
                   {GROUP_LABELS[groupKey]}
                 </p>
                 {items.map((item) => {
@@ -108,7 +108,7 @@ export function Sidebar() {
                       key={item.path}
                       to={item.path}
                       className={cn(
-                        'flex items-center gap-3 px-2 py-2.5 rounded text-[15px] font-medium mb-1',
+                        'flex items-center gap-3 px-2 py-3 rounded text-[16px] font-medium mb-1',
                         'transition-colors duration-100',
                         isActive
                           ? 'bg-[#1f6feb]/15 text-[#58a6ff]'
@@ -133,13 +133,13 @@ export function Sidebar() {
         <div className="shrink-0 border-t border-[#30363d]">
           <button
             onClick={handleExit}
-            className="flex items-center gap-3 w-full px-4 py-3 text-[14px] font-medium text-[#8b949e] hover:text-[#f85149] hover:bg-[#f85149]/10 transition-colors"
+            className="flex items-center gap-3 w-full px-4 py-3 text-[16px] font-medium text-[#8b949e] hover:text-[#f85149] hover:bg-[#f85149]/10 transition-colors"
           >
-            <LogOut size={16} strokeWidth={1.8} />
+            <LogOut size={17} strokeWidth={1.8} />
             Salir de GestProp
           </button>
           <div className="px-4 pb-3 pt-0.5">
-            <p className="text-[11px] text-[#484f58]">v0.1.0</p>
+            <p className="text-[13px] text-[#484f58]">v0.1.0</p>
           </div>
         </div>
       </aside>

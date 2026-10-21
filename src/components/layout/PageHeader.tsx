@@ -15,9 +15,9 @@ export function PageHeader({ title, subtitle, actions, className }: PageHeaderPr
       className,
     )}>
       <div className="flex items-baseline gap-3">
-        <h1 className="text-[17px] font-semibold text-[#e6edf3]">{title}</h1>
+        <h1 className="text-[18px] font-semibold text-[#e6edf3]">{title}</h1>
         {subtitle && (
-          <span className="text-[14px] text-[#8b949e]">{subtitle}</span>
+          <span className="text-[16px] text-[#8b949e]">{subtitle}</span>
         )}
       </div>
       {actions && (
