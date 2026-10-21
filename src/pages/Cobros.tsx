@@ -126,7 +126,7 @@ export function CobrosPage() {
                           <td className="px-8 py-3 tabular-nums text-[#8b949e]">{eur(f.total)}</td>
                           <td className="px-8 py-3 tabular-nums font-medium text-[#d29922]">{eur(f.pendiente)}</td>
                           <td className="px-8 py-3">
-                            <div className="flex items-center opacity-0 group-hover:opacity-100 transition-opacity">
+                            <div className="flex items-center ">
                               <CobrarFacturaBtn factura={f} onDone={load} />
                             </div>
                           </td>
@@ -179,7 +179,7 @@ export function CobrosPage() {
                           </Badge>
                         </td>
                         <td className="px-8 py-3">
-                          <div className="flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <div className="flex items-center gap-1.5 ">
                             {c.estado !== 'anulado' && (
                               <>
                                 <AsignarCobroBtn cobro={c} onDone={load} />

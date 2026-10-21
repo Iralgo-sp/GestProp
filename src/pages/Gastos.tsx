@@ -466,7 +466,7 @@ function PrevisionesPanel() {
                     <Badge variant={p.estado === 'activa' ? 'ok' : p.estado === 'pausada' ? 'warn' : 'muted'}>{p.estado}</Badge>
                   </td>
                   <td className="px-8 py-3">
-                    <div className="flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <div className="flex items-center gap-1.5 ">
                       {p.estado === 'activa' && (
                         <button onClick={() => handleEstado(p, 'pausada')} title="Pausar" className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]"><Pause size={15} /></button>
                       )}

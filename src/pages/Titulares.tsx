@@ -291,7 +291,7 @@ function TitularList({
               <Badge variant="muted">{t.regimen_iva.replace('_', ' ')}</Badge>
             </td>
             <td className="px-8 py-3">
-              <div className="flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
+              <div className="flex items-center gap-1.5 ">
                 {archived ? (
                   <>
                     <button onClick={() => onDesarchivar?.(t)} className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#3fb950]/10 hover:text-[#3fb950]" title="Restaurar">

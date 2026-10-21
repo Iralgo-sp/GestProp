@@ -268,7 +268,7 @@ export function DashboardPage() {
       </div>
 
       <Dialog open={drill !== null} onOpenChange={open => !open && setDrill(null)}>
-        <DialogContent title={drill?.titulo ?? ''} description="Documentos que justifican esta cifra" className="max-w-lg">
+        <DialogContent title={drill?.titulo ?? ''} description=""className="max-w-lg">
           {drillLoading ? (
             <div className="py-8 text-center text-[15px] text-[#484f58]">Cargando…</div>
           ) : !drill || drill.rows.length === 0 ? (

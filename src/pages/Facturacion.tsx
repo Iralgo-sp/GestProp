@@ -193,7 +193,7 @@ export function FacturacionPage() {
                     </td>
                     <td className="px-8 py-3">
                       {['emitida', 'cobro_parcial', 'cobrada'].includes(f.estado) && (
-                        <div className="flex items-center opacity-0 group-hover:opacity-100 transition-opacity">
+                        <div className="flex items-center ">
                           <button onClick={e => handleEliminarRow(e, f)} title="Eliminar factura" className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
                             <Trash2 size={15} />
                           </button>

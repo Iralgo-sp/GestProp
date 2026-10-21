@@ -9,7 +9,8 @@ import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/u
 import { confirm, message } from '@/components/ui/confirm-dialog';
 import { proveedores as api } from '@/api';
 import type { Proveedor, ProveedorInput } from '@/types';
-import { validarIban } from '@/lib/validaciones';
+import { validarIban, tipoDocumento, validarNif, validarCif } from '@/lib/validaciones';
+import { cleanNif, formatNif } from '@/lib/utils';
 
 const BLANK: Partial<ProveedorInput> = {
   tipo: 'empresa',
@@ -69,6 +70,17 @@ export function ProveedoresPage() {
   async function handleSave() {
     const e: Record<string, string> = {};
     if (!form.nombre?.trim()) e.nombre = 'El nombre es obligatorio';
+    const nif = cleanNif(form.nif ?? '');
+    if (nif) {
+      const tipo = tipoDocumento(nif);
+      if (tipo === 'desconocido') {
+        e.nif = 'Formato de NIF/NIE/CIF no reconocido';
+      } else if (tipo === 'nif' && !validarNif(nif)) {
+        e.nif = 'NIF/NIE inválido: la letra de control no coincide';
+      } else if (tipo === 'cif' && !validarCif(nif)) {
+        e.nif = 'CIF inválido: el carácter de control no coincide';
+      }
+    }
     if (form.iban?.trim() && !validarIban(form.iban)) e.iban = 'Este IBAN no es válido — revisa que esté bien escrito.';
     if (Object.keys(e).length > 0) { setErrors(e); return; }
     setSaving(true);
@@ -76,7 +88,7 @@ export function ProveedoresPage() {
       const input: ProveedorInput = {
         tipo:             (form.tipo ?? 'empresa') as ProveedorInput['tipo'],
         nombre:           form.nombre!.trim(),
-        nif:              form.nif?.trim() || null,
+        nif:              cleanNif(form.nif ?? '') || null,
         nombre_comercial: form.nombre_comercial?.trim() || null,
         telefono:         form.telefono?.trim() || null,
         email:            form.email?.trim() || null,
@@ -143,7 +155,7 @@ export function ProveedoresPage() {
                     <p className="font-medium text-[#e6edf3] leading-tight">{p.nombre}</p>
                     {p.nombre_comercial && <p className="text-[14px] text-[#8b949e]">{p.nombre_comercial}</p>}
                   </td>
-                  <td className="px-8 py-3"><span className="font-mono text-[15px] text-[#8b949e]">{p.nif ?? '—'}</span></td>
+                  <td className="px-8 py-3"><span className="font-mono text-[15px] text-[#8b949e]">{p.nif ? formatNif(p.nif) : '—'}</span></td>
                   <td className="px-8 py-3">
                     <div className="flex flex-col gap-1">
                       {p.email && <span className="flex items-center gap-1.5 text-[15px] text-[#8b949e]"><Mail size={13} className="opacity-50" />{p.email}</span>}
@@ -154,7 +166,7 @@ export function ProveedoresPage() {
                   <td className="px-8 py-3"><span className="font-mono text-[14px] text-[#8b949e]">{p.iban ?? '—'}</span></td>
                   <td className="px-8 py-3 text-[#8b949e]">{p.plazo_pago_dias}d</td>
                   <td className="px-8 py-3">
-                    <div className="flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <div className="flex items-center gap-1.5 ">
                       <button onClick={() => openEdit(p)} className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]"><PencilLine size={15} /></button>
                       <button onClick={() => handleArchivar(p)} className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]"><Archive size={15} /></button>
                     </div>
@@ -176,7 +188,7 @@ export function ProveedoresPage() {
                 <SelectOption value="particular">Particular</SelectOption>
                 <SelectOption value="otro">Otro</SelectOption>
               </Select>
-              <Input label="NIF / CIF" value={form.nif ?? ''} onChange={e => setForm(f => ({ ...f, nif: e.target.value }))} placeholder="00000000A" className="font-mono" />
+              <Input label="NIF / CIF" value={formatNif(form.nif ?? '')} onChange={e => setForm(f => ({ ...f, nif: cleanNif(e.target.value) }))} placeholder="00.000.000-A" className="font-mono" error={errors.nif} />
             </div>
             <Input label="Nombre / razón social" required value={form.nombre ?? ''} onChange={e => setForm(f => ({ ...f, nombre: e.target.value }))} error={errors.nombre} />
             <Input label="Nombre comercial" value={form.nombre_comercial ?? ''} onChange={e => setForm(f => ({ ...f, nombre_comercial: e.target.value }))} />

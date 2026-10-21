@@ -551,11 +551,11 @@ function ContratoRow({
       <td className="px-8 py-3 text-[#e6edf3] font-medium tabular-nums">
         {c.renta_importe != null ? eurMc(c.renta_importe) + '/mes' : '—'}
       </td>
-      <td className="px-8 py-3">
+      <td className="px-8 py-3 text-center w-28">
         <Badge variant={ESTADO_VARIANT[c.estado] ?? 'muted'}>{ESTADO_LABEL[c.estado] ?? c.estado}</Badge>
       </td>
-      <td className="px-8 py-3">
-        <div className="flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
+      <td className="pl-10 pr-6 py-3">
+        <div className="flex items-center gap-1.5">
           <DocumentosBtn entidadTipo="contrato" entidadId={c.id} />
           <EditarContratoBtn item={c} onDone={onLoad} />
           <FianzaBtn contratoId={c.id} />
@@ -612,7 +612,10 @@ function ContratoTable({
         <thead>
           <tr className="text-left">
             {['Código','Tipo','Inmueble','Arrendatario','Período','Renta','Estado',''].map((h, i) => (
-              <th key={h} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" style={i === 0 ? { paddingLeft: '32px' } : undefined}>{h}</th>
+              <th key={h}
+                className={`px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]${i === 6 ? ' text-center w-28' : ''}${i === 7 ? ' pl-10' : ''}`}
+                style={i === 0 ? { paddingLeft: '32px' } : undefined}
+              >{h}</th>
             ))}
           </tr>
         </thead>

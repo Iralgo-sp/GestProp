@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/u
 import { confirm, message } from '@/components/ui/confirm-dialog';
 import { arrendatarios as api } from '@/api';
 import { cleanNif, formatNif } from '@/lib/utils';
+import { tipoDocumento, validarNif, validarCif } from '@/lib/validaciones';
 import { DocumentosBtn } from '@/components/ui/documentos-panel';
 import type { Arrendatario } from '@/types';
 
@@ -82,6 +83,21 @@ export function ArrendatariosPage() {
   function validate() {
     const e: Record<string,string> = {};
     if (!form.nombre?.trim()) e.nombre = 'El nombre es obligatorio';
+    const nif = cleanNif(form.nif ?? '');
+    if (nif) {
+      const tipo = tipoDocumento(nif);
+      if (tipo === 'desconocido') {
+        e.nif = 'Formato de NIF/NIE/CIF no reconocido';
+      } else if (tipo === 'nif' && form.tipo_persona === 'juridica') {
+        e.nif = 'Una empresa debe identificarse con CIF, no con NIF/NIE';
+      } else if (tipo === 'cif' && form.tipo_persona === 'fisica') {
+        e.nif = 'Una persona física debe identificarse con NIF/NIE, no con CIF';
+      } else if (tipo === 'nif' && !validarNif(nif)) {
+        e.nif = 'NIF/NIE inválido: la letra de control no coincide';
+      } else if (tipo === 'cif' && !validarCif(nif)) {
+        e.nif = 'CIF inválido: el carácter de control no coincide';
+      }
+    }
     return e;
   }
 
@@ -172,10 +188,10 @@ export function ArrendatariosPage() {
               <tr className="border-b border-[#30363d] text-left">
                 <th className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" style={{ paddingLeft: '32px' }}>Código</th>
                 <th className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">Nombre</th>
-                <th className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">NIF</th>
-                <th className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">Contacto</th>
-                <th className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">Tipo</th>
-                <th className="px-8 py-2.5 w-20"></th>
+                <th className="pl-4 pr-6 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">NIF</th>
+                <th className="pl-4 pr-6 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">Contacto</th>
+                <th className="pl-4 pr-2 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58] text-center w-28">Tipo</th>
+                <th className="pl-4 pr-6 py-2.5 w-36"></th>
               </tr>
             </thead>
             <tbody>
@@ -193,24 +209,24 @@ export function ArrendatariosPage() {
                       </div>
                     </div>
                   </td>
-                  <td className="px-8 py-3">
+                  <td className="pl-4 pr-6 py-3">
                     <span className="font-mono text-[15px] text-[#8b949e]">{a.nif ? formatNif(a.nif) : '—'}</span>
                   </td>
-                  <td className="px-8 py-3">
+                  <td className="pl-4 pr-6 py-3">
                     <div className="flex flex-col gap-1">
                       {a.email && <span className="flex items-center gap-1.5 text-[15px] text-[#8b949e]"><Mail size={13} className="opacity-50" />{a.email}</span>}
                       {a.telefono && <span className="flex items-center gap-1.5 text-[15px] text-[#8b949e]"><Phone size={13} className="opacity-50" />{a.telefono}</span>}
                       {!a.email && !a.telefono && <span className="text-[#484f58]">—</span>}
                     </div>
                   </td>
-                  <td className="px-8 py-3">
-                    <div className="flex flex-col gap-1.5">
+                  <td className="pl-4 pr-2 py-3 text-center w-28">
+                    <div className="flex flex-col items-center gap-1.5">
                       <Badge variant="muted">{a.tipo_persona === 'juridica' ? 'Jurídica' : 'Física'}</Badge>
                       {a.es_empresario && <Badge variant="default">Empresario</Badge>}
                     </div>
                   </td>
-                  <td className="px-8 py-3">
-                    <div className="flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <td className="pl-4 pr-6 py-3">
+                    <div className="flex items-center gap-1.5">
                       <DocumentosBtn entidadTipo="arrendatario" entidadId={a.id} />
                       {a.estado !== 'archivado' && (
                         <>
@@ -240,7 +256,7 @@ export function ArrendatariosPage() {
                 <SelectOption value="fisica">Persona física</SelectOption>
                 <SelectOption value="juridica">Persona jurídica</SelectOption>
               </Select>
-              <Input label="NIF / NIE / CIF" value={formatNif(form.nif ?? '')} onChange={e => setForm(f=>({...f,nif:cleanNif(e.target.value)}))} placeholder="00.000.000-A" className="font-mono" />
+              <Input label="NIF / NIE / CIF" value={formatNif(form.nif ?? '')} onChange={e => setForm(f=>({...f,nif:cleanNif(e.target.value)}))} placeholder="00.000.000-A" className="font-mono" error={errors.nif} />
             </div>
             <Input label="Nombre completo" required value={form.nombre ?? ''} onChange={e => setForm(f=>({...f,nombre:e.target.value}))} error={errors.nombre} placeholder="Nombre del arrendatario" />
             <div className="grid grid-cols-2 gap-4">

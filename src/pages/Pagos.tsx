@@ -166,7 +166,7 @@ export function PagosPage() {
                     </Badge>
                   </td>
                   <td className="px-8 py-3">
-                    <div className="flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <div className="flex items-center gap-1.5 ">
                       {p.estado !== 'anulado' && (
                         <>
                           <AsignarPagoBtn pago={p} onDone={load} />
