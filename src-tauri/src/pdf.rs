@@ -106,6 +106,26 @@ fn envolver_texto(texto: &str, ancho_max_mm: f32, tamano_pt: f32) -> Vec<String>
     lineas
 }
 
+/// Quita espacios, puntos y guiones del NIF/CIF y lo pasa a mayúsculas.
+fn clean_nif(s: &str) -> String {
+    s.chars()
+        .filter(|c| !matches!(c, ' ' | '.' | '-'))
+        .map(|c| c.to_ascii_uppercase())
+        .collect()
+}
+
+/// DNI (8 dígitos + letra) → NN.NNN.NNN-L; el resto, sin cambios salvo limpiar.
+fn formatear_nif(s: &str) -> String {
+    let c = clean_nif(s);
+    if c.len() == 9 {
+        let (nums, letra) = c.split_at(8);
+        if nums.chars().all(|ch| ch.is_ascii_digit()) && letra.chars().all(|ch| ch.is_ascii_alphabetic()) {
+            return format!("{}.{}.{}-{}", &nums[..2], &nums[2..5], &nums[5..8], letra);
+        }
+    }
+    c
+}
+
 /// "ES7620770024003102575766" → "ES76 2077 0024 0031 0257 5766" — en grupos
 /// de 4 para que se pueda leer y copiar sin errores.
 fn formatear_iban(iban: &str) -> String {
@@ -180,7 +200,7 @@ fn escribir_bloque(layer: &PdfLayerReference, left: f32, mut y: f32, entidad: &E
         y -= 5.0;
     }
     if let Some(nif) = no_vacio(&entidad.nif) {
-        layer.use_text(format!("NIF: {}", nif), 10.0, Mm(left), Mm(y), font);
+        layer.use_text(format!("NIF: {}", formatear_nif(&nif)), 10.0, Mm(left), Mm(y), font);
         y -= 5.0;
     }
     y
