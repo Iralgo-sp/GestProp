@@ -84,7 +84,7 @@ export function CobrosPage() {
         subtitle={loading ? '' : `${facturasFiltradas.length} factura${facturasFiltradas.length !== 1 ? 's' : ''} pendiente${facturasFiltradas.length !== 1 ? 's' : ''}${totalPendiente > 0 ? ` · ${eur(totalPendiente)}` : ''}`}
       />
 
-      <div className="border-b border-[#30363d] px-8 py-2.5">
+      <div className="border-b border-[#30363d] py-2.5" style={{ paddingLeft: '32px', paddingRight: '27px' }}>
         <div className="flex items-center h-9 w-72 rounded-md border border-[#30363d] bg-[#0d1117] focus-within:border-[#58a6ff]" style={{ paddingLeft: '10px', paddingRight: '10px' }}>
           <Search size={15} className="text-[#484f58] shrink-0" style={{ marginRight: '8px' }} />
           <input type="text" placeholder="Buscar factura, cobro, arrendatario…" value={search} onChange={e => setSearch(e.target.value)} autoComplete="off"
@@ -98,7 +98,7 @@ export function CobrosPage() {
         ) : (
           <>
             <section>
-              <h3 className="px-8 py-2.5 text-[13px] font-semibold uppercase tracking-widest text-[#484f58] border-b border-[#21262d]">
+              <h3 className="py-2.5 text-[13px] font-semibold uppercase tracking-widest text-[#484f58] border-b border-[#21262d]" style={{ paddingLeft: '32px' }}>
                 Facturas pendientes de cobro ({facturasFiltradas.length})
               </h3>
               {facturasFiltradas.length === 0 ? (
@@ -107,8 +107,8 @@ export function CobrosPage() {
                 <table className="w-full text-[16px]">
                   <thead>
                     <tr className="border-b border-[#30363d] text-left">
-                      {['Número','Vencimiento','Inmueble / Arrendatario','Importe','Pendiente',''].map(h => (
-                        <th key={h} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">{h}</th>
+                      {['Número','Vencimiento','Inmueble / Arrendatario','Importe','Pendiente',''].map((h, i) => (
+                        <th key={h} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" style={i === 0 ? { paddingLeft: '32px' } : undefined}>{h}</th>
                       ))}
                     </tr>
                   </thead>
@@ -117,7 +117,7 @@ export function CobrosPage() {
                       const vencida = f.fecha_vencimiento && f.fecha_vencimiento < new Date().toISOString().slice(0, 10);
                       return (
                         <tr key={f.id} className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
-                          <td className="px-8 py-3"><span className="font-mono text-[15px] text-[#e6edf3] font-medium">{f.numero_completo ?? f.codigo}</span></td>
+                          <td className="px-8 py-3" style={{ paddingLeft: '32px' }}><span className="font-mono text-[15px] text-[#e6edf3] font-medium">{f.numero_completo ?? f.codigo}</span></td>
                           <td className={`px-8 py-3 ${vencida ? 'text-[#f85149]' : 'text-[#8b949e]'}`}>{f.fecha_vencimiento ?? '—'}</td>
                           <td className="px-8 py-3">
                             {f.inmueble_direccion && <p className="text-[14px] text-[#484f58]">{f.inmueble_direccion}</p>}
@@ -139,24 +139,24 @@ export function CobrosPage() {
             </section>
 
             <section>
-              <h3 className="px-8 py-2.5 text-[13px] font-semibold uppercase tracking-widest text-[#484f58] border-b border-[#21262d]">
+              <h3 className="py-2.5 text-[13px] font-semibold uppercase tracking-widest text-[#484f58] border-b border-[#21262d]" style={{ paddingLeft: '32px' }}>
                 Historial de cobros ({cobrosFiltrados.length})
               </h3>
               {cobrosFiltrados.length === 0 ? (
-                <p className="px-8 py-6 text-[15px] text-[#484f58]">Todavía no se ha registrado ningún cobro</p>
+                <p className="py-6 text-[15px] text-[#484f58]" style={{ paddingLeft: '32px' }}>Todavía no se ha registrado ningún cobro</p>
               ) : (
                 <table className="w-full text-[16px]">
                   <thead>
                     <tr className="border-b border-[#30363d] text-left">
-                      {['Código','Fecha','Importe','Medio','Referencia','Factura','Pendiente','Estado',''].map(h => (
-                        <th key={h} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">{h}</th>
+                      {['Código','Fecha','Importe','Medio','Referencia','Factura','Pendiente','Estado',''].map((h, i) => (
+                        <th key={h} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" style={i === 0 ? { paddingLeft: '32px' } : undefined}>{h}</th>
                       ))}
                     </tr>
                   </thead>
                   <tbody>
                     {cobrosFiltrados.map(c => (
                       <tr key={c.id} className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
-                        <td className="px-8 py-3"><span className="font-mono text-[15px] text-[#8b949e]">{c.codigo}</span></td>
+                        <td className="px-8 py-3" style={{ paddingLeft: '32px' }}><span className="font-mono text-[15px] text-[#8b949e]">{c.codigo}</span></td>
                         <td className="px-8 py-3 text-[#8b949e]">{c.fecha}</td>
                         <td className="px-8 py-3 tabular-nums font-medium text-[#e6edf3]">{eur(c.importe)}</td>
                         <td className="px-8 py-3"><Badge variant="muted">{MEDIO_LABEL[c.medio] ?? c.medio}</Badge></td>
@@ -281,7 +281,7 @@ function CobrarFacturaBtn({ factura, onDone }: { factura: FacturaListItem; onDon
               </p>
             )}
           </div>
-          <DialogFooter>
+          <DialogFooter className="border-t-0">
             <DialogClose asChild><Button size="sm" variant="secondary">Cancelar</Button></DialogClose>
             <Button size="sm" variant="primary" onClick={handleCobrar} disabled={saving}>
               {saving ? 'Registrando…' : 'Registrar cobro'}
@@ -379,7 +379,7 @@ function AsignarCobroBtn({ cobro, onDone }: { cobro: CobroListItem; onDone: () =
               {asignaciones.length > 0 && (
                 <div className="flex flex-col gap-2">
                   <p className="text-[14px] font-medium text-[#8b949e]">Asignaciones existentes</p>
-                  <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d]">
+                  <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d]" style={{ padding: '8px 0' }}>
                     {asignaciones.map(a => (
                       <div key={a.id} className="flex items-center justify-between px-3 py-2.5 text-[15px]">
                         <div>

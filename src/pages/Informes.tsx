@@ -73,7 +73,7 @@ export function InformesPage() {
         subtitle="Análisis y exportaciones"
       />
 
-      <div className="flex-1 overflow-y-auto px-8 py-5 space-y-8">
+      <div className="flex-1 overflow-y-auto py-5 space-y-8" style={{ paddingLeft: '32px', paddingRight: '27px' }}>
         {CATEGORIAS.map(cat => {
           const lista = INFORMES.filter(i => i.categoria === cat);
           if (lista.length === 0) return null;
@@ -89,9 +89,10 @@ export function InformesPage() {
                   return (
                     <div key={inf.titulo}
                       onClick={disponible ? () => setAbierto(inf.id) : undefined}
-                      className={`flex gap-3 rounded-lg border border-[#30363d] bg-[#161b22] p-4 select-none ${
+                      className={`flex gap-3 rounded-lg border border-[#30363d] bg-[#161b22] select-none ${
                         disponible ? 'cursor-pointer hover:border-[#58a6ff]/50 transition-colors' : 'opacity-60 cursor-not-allowed'
                       }`}
+                      style={{ padding: '16px' }}
                       title={disponible ? 'Ver informe' : 'Próximamente'}
                     >
                       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[#21262d]">
@@ -113,7 +114,7 @@ export function InformesPage() {
         })}
 
         <section className="max-w-3xl">
-          <div className="rounded-lg border border-dashed border-[#30363d] p-5 text-center">
+          <div className="rounded-lg border border-dashed border-[#30363d] text-center" style={{ padding: '20px' }}>
             <p className="text-[16px] text-[#484f58]">
               Los informes se generarán a partir de los datos de contratos, facturas, cobros y gastos registrados.
             </p>
@@ -221,25 +222,25 @@ function InformeFacturacionView() {
             {data.por_inmueble.length === 0 ? (
               <p className="text-[14px] text-[#484f58]">Sin facturas en este período.</p>
             ) : (
-              <div className="rounded-lg border border-[#30363d] overflow-hidden">
+              <div className="rounded-lg border border-[#30363d]" style={{ padding: '10px 0' }}>
                 <table className="w-full text-[14px]">
                   <thead>
                     <tr className="border-b border-[#30363d] text-left bg-[#161b22]">
-                      <th className="px-3 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Inmueble</th>
-                      <th className="px-3 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Nº</th>
-                      <th className="px-3 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Facturado</th>
-                      <th className="px-3 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Cobrado</th>
-                      <th className="px-3 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Pendiente</th>
+                      <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Inmueble</th>
+                      <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Nº</th>
+                      <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Facturado</th>
+                      <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Cobrado</th>
+                      <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Pendiente</th>
                     </tr>
                   </thead>
                   <tbody>
                     {data.por_inmueble.map(fila => (
                       <tr key={fila.inmueble_id} className="border-b border-[#21262d] last:border-b-0">
-                        <td className="px-3 py-2 text-[#e6edf3]">{fila.direccion ?? fila.codigo} <span className="text-[#484f58]">({fila.codigo})</span></td>
-                        <td className="px-3 py-2 text-right text-[#8b949e]">{fila.num_facturas}</td>
-                        <td className="px-3 py-2 text-right text-[#e6edf3]">{eur(fila.facturado)}</td>
-                        <td className="px-3 py-2 text-right text-[#3fb950]">{eur(fila.cobrado)}</td>
-                        <td className="px-3 py-2 text-right text-[#d29922]">{eur(fila.pendiente)}</td>
+                        <td className="px-4 py-3 text-[#e6edf3]">{fila.direccion ?? fila.codigo} <span className="text-[#484f58]">({fila.codigo})</span></td>
+                        <td className="px-4 py-3 text-right text-[#8b949e]">{fila.num_facturas}</td>
+                        <td className="px-4 py-3 text-right text-[#e6edf3]">{eur(fila.facturado)}</td>
+                        <td className="px-4 py-3 text-right text-[#3fb950]">{eur(fila.cobrado)}</td>
+                        <td className="px-4 py-3 text-right text-[#d29922]">{eur(fila.pendiente)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -255,25 +256,25 @@ function InformeFacturacionView() {
             {data.por_arrendatario.length === 0 ? (
               <p className="text-[14px] text-[#484f58]">Sin facturas en este período.</p>
             ) : (
-              <div className="rounded-lg border border-[#30363d] overflow-hidden">
+              <div className="rounded-lg border border-[#30363d]" style={{ padding: '10px 0' }}>
                 <table className="w-full text-[14px]">
                   <thead>
                     <tr className="border-b border-[#30363d] text-left bg-[#161b22]">
-                      <th className="px-3 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Arrendatario</th>
-                      <th className="px-3 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Nº</th>
-                      <th className="px-3 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Facturado</th>
-                      <th className="px-3 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Cobrado</th>
-                      <th className="px-3 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Pendiente</th>
+                      <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Arrendatario</th>
+                      <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Nº</th>
+                      <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Facturado</th>
+                      <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Cobrado</th>
+                      <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Pendiente</th>
                     </tr>
                   </thead>
                   <tbody>
                     {data.por_arrendatario.map(fila => (
                       <tr key={fila.arrendatario_id} className="border-b border-[#21262d] last:border-b-0">
-                        <td className="px-3 py-2 text-[#e6edf3]">{fila.nombre}</td>
-                        <td className="px-3 py-2 text-right text-[#8b949e]">{fila.num_facturas}</td>
-                        <td className="px-3 py-2 text-right text-[#e6edf3]">{eur(fila.facturado)}</td>
-                        <td className="px-3 py-2 text-right text-[#3fb950]">{eur(fila.cobrado)}</td>
-                        <td className="px-3 py-2 text-right text-[#d29922]">{eur(fila.pendiente)}</td>
+                        <td className="px-4 py-3 text-[#e6edf3]">{fila.nombre}</td>
+                        <td className="px-4 py-3 text-right text-[#8b949e]">{fila.num_facturas}</td>
+                        <td className="px-4 py-3 text-right text-[#e6edf3]">{eur(fila.facturado)}</td>
+                        <td className="px-4 py-3 text-right text-[#3fb950]">{eur(fila.cobrado)}</td>
+                        <td className="px-4 py-3 text-right text-[#d29922]">{eur(fila.pendiente)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -371,25 +372,25 @@ function InformeFlujoCajaView() {
 
           <section>
             <h3 className="text-[13px] font-semibold uppercase tracking-widest text-[#484f58] mb-2">Detalle mensual</h3>
-            <div className="rounded-lg border border-[#30363d] overflow-hidden">
+            <div className="rounded-lg border border-[#30363d]" style={{ padding: '10px 0' }}>
               <table className="w-full text-[14px]">
                 <thead>
                   <tr className="border-b border-[#30363d] text-left bg-[#161b22]">
-                    <th className="px-3 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Mes</th>
-                    <th className="px-3 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Cobros</th>
-                    <th className="px-3 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Pagos</th>
-                    <th className="px-3 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Neto</th>
-                    <th className="px-3 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Saldo acumulado</th>
+                    <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Mes</th>
+                    <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Cobros</th>
+                    <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Pagos</th>
+                    <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Neto</th>
+                    <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Saldo acumulado</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.meses.map(m => (
                     <tr key={m.mes} className="border-b border-[#21262d] last:border-b-0">
-                      <td className="px-3 py-2 text-[#e6edf3]">{MESES_ABR[m.mes - 1]}</td>
-                      <td className="px-3 py-2 text-right text-[#3fb950]">{eur(m.cobros)}</td>
-                      <td className="px-3 py-2 text-right text-[#f85149]">{eur(m.pagos)}</td>
-                      <td className={`px-3 py-2 text-right ${m.neto >= 0 ? 'text-[#e6edf3]' : 'text-[#f85149]'}`}>{eur(m.neto)}</td>
-                      <td className={`px-3 py-2 text-right font-medium ${m.saldo_acumulado >= 0 ? 'text-[#e6edf3]' : 'text-[#f85149]'}`}>{eur(m.saldo_acumulado)}</td>
+                      <td className="px-4 py-3 text-[#e6edf3]">{MESES_ABR[m.mes - 1]}</td>
+                      <td className="px-4 py-3 text-right text-[#3fb950]">{eur(m.cobros)}</td>
+                      <td className="px-4 py-3 text-right text-[#f85149]">{eur(m.pagos)}</td>
+                      <td className={`px-4 py-3 text-right ${m.neto >= 0 ? 'text-[#e6edf3]' : 'text-[#f85149]'}`}>{eur(m.neto)}</td>
+                      <td className={`px-4 py-3 text-right font-medium ${m.saldo_acumulado >= 0 ? 'text-[#e6edf3]' : 'text-[#f85149]'}`}>{eur(m.saldo_acumulado)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -532,7 +533,7 @@ function InformeIrpfView() {
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex items-start gap-2.5 rounded-lg border border-[#d29922]/40 bg-[#d29922]/10 p-3">
+      <div className="flex items-start gap-2.5 rounded-lg border border-[#d29922]/40 bg-[#d29922]/10" style={{ padding: '16px' }}>
         <AlertTriangle size={16} className="text-[#d29922] shrink-0 mt-0.5" />
         <p className="text-[13px] text-[#d29922] leading-snug">
           Base orientativa, no una declaración lista para presentar. No incluye reducciones legales
@@ -568,23 +569,23 @@ function InformeIrpfView() {
             {data.por_inmueble.length === 0 ? (
               <p className="text-[14px] text-[#484f58]">Sin ingresos ni gastos imputados a inmuebles en este ejercicio.</p>
             ) : (
-              <div className="rounded-lg border border-[#30363d] overflow-hidden">
+              <div className="rounded-lg border border-[#30363d]" style={{ padding: '10px 0' }}>
                 <table className="w-full text-[14px]">
                   <thead>
                     <tr className="border-b border-[#30363d] text-left bg-[#161b22]">
-                      <th className="px-3 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Inmueble</th>
-                      <th className="px-3 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Ingresos</th>
-                      <th className="px-3 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Gastos</th>
-                      <th className="px-3 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Rendim. previo</th>
+                      <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Inmueble</th>
+                      <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Ingresos</th>
+                      <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Gastos</th>
+                      <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Rendim. previo</th>
                     </tr>
                   </thead>
                   <tbody>
                     {data.por_inmueble.map(fila => (
                       <tr key={fila.inmueble_id} className="border-b border-[#21262d] last:border-b-0">
-                        <td className="px-3 py-2 text-[#e6edf3]">{fila.direccion ?? fila.codigo} <span className="text-[#484f58]">({fila.codigo})</span></td>
-                        <td className="px-3 py-2 text-right text-[#e6edf3]">{eur(fila.ingresos_integros)}</td>
-                        <td className="px-3 py-2 text-right text-[#e6edf3]">{eur(fila.gastos_deducibles)}</td>
-                        <td className={`px-3 py-2 text-right font-medium ${fila.rendimiento_neto_previo >= 0 ? 'text-[#3fb950]' : 'text-[#f85149]'}`}>{eur(fila.rendimiento_neto_previo)}</td>
+                        <td className="px-4 py-3 text-[#e6edf3]">{fila.direccion ?? fila.codigo} <span className="text-[#484f58]">({fila.codigo})</span></td>
+                        <td className="px-4 py-3 text-right text-[#e6edf3]">{eur(fila.ingresos_integros)}</td>
+                        <td className="px-4 py-3 text-right text-[#e6edf3]">{eur(fila.gastos_deducibles)}</td>
+                        <td className={`px-4 py-3 text-right font-medium ${fila.rendimiento_neto_previo >= 0 ? 'text-[#3fb950]' : 'text-[#f85149]'}`}>{eur(fila.rendimiento_neto_previo)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -662,23 +663,23 @@ function InformeOcupacionView() {
             {data.por_inmueble.length === 0 ? (
               <p className="text-[14px] text-[#484f58]">No hay inmuebles activos para este titular.</p>
             ) : (
-              <div className="rounded-lg border border-[#30363d] overflow-hidden">
+              <div className="rounded-lg border border-[#30363d]" style={{ padding: '10px 0' }}>
                 <table className="w-full text-[13px]">
                   <thead>
                     <tr className="border-b border-[#30363d] text-left bg-[#161b22]">
-                      <th className="px-3 py-2 text-[11px] font-semibold uppercase tracking-widest text-[#484f58]">Inmueble</th>
-                      <th className="px-3 py-2 text-[11px] font-semibold uppercase tracking-widest text-[#484f58]">Ocupación</th>
-                      <th className="px-3 py-2 text-[11px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Días vacíos</th>
-                      <th className="px-3 py-2 text-[11px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Ingresos</th>
-                      <th className="px-3 py-2 text-[11px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Gastos</th>
-                      <th className="px-3 py-2 text-[11px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Rent. neta/año</th>
+                      <th className="px-4 py-3 text-[11px] font-semibold uppercase tracking-widest text-[#484f58]">Inmueble</th>
+                      <th className="px-4 py-3 text-[11px] font-semibold uppercase tracking-widest text-[#484f58]">Ocupación</th>
+                      <th className="px-4 py-3 text-[11px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Días vacíos</th>
+                      <th className="px-4 py-3 text-[11px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Ingresos</th>
+                      <th className="px-4 py-3 text-[11px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Gastos</th>
+                      <th className="px-4 py-3 text-[11px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Rent. neta/año</th>
                     </tr>
                   </thead>
                   <tbody>
                     {data.por_inmueble.map(fila => (
                       <tr key={fila.inmueble_id} className="border-b border-[#21262d] last:border-b-0">
-                        <td className="px-3 py-2 text-[#e6edf3]">{fila.direccion ?? fila.codigo} <span className="text-[#484f58]">({fila.codigo})</span></td>
-                        <td className="px-3 py-2">
+                        <td className="px-4 py-3 text-[#e6edf3]">{fila.direccion ?? fila.codigo} <span className="text-[#484f58]">({fila.codigo})</span></td>
+                        <td className="px-4 py-3">
                           <div className="flex items-center gap-2">
                             <div className="h-1.5 w-16 rounded-full bg-[#21262d] overflow-hidden shrink-0">
                               <div className="h-full rounded-full bg-[#3fb950]" style={{ width: `${fila.tasa_ocupacion}%` }} />
@@ -686,10 +687,10 @@ function InformeOcupacionView() {
                             <span className="text-[#8b949e]">{fila.tasa_ocupacion.toFixed(0)}%</span>
                           </div>
                         </td>
-                        <td className="px-3 py-2 text-right text-[#8b949e]">{fila.dias_vacios}</td>
-                        <td className="px-3 py-2 text-right text-[#e6edf3]">{eur(fila.ingresos)}</td>
-                        <td className="px-3 py-2 text-right text-[#e6edf3]">{eur(fila.gastos)}</td>
-                        <td className="px-3 py-2 text-right text-[#8b949e]">
+                        <td className="px-4 py-3 text-right text-[#8b949e]">{fila.dias_vacios}</td>
+                        <td className="px-4 py-3 text-right text-[#e6edf3]">{eur(fila.ingresos)}</td>
+                        <td className="px-4 py-3 text-right text-[#e6edf3]">{eur(fila.gastos)}</td>
+                        <td className="px-4 py-3 text-right text-[#8b949e]">
                           {fila.rentabilidad_neta_anual !== null ? `${fila.rentabilidad_neta_anual.toFixed(1)}%` : '—'}
                         </td>
                       </tr>
@@ -773,30 +774,30 @@ function InformeRevisionesView() {
                 (botón <Percent size={12} className="inline" />).
               </p>
             ) : (
-              <div className="rounded-lg border border-[#30363d] overflow-hidden">
+              <div className="rounded-lg border border-[#30363d]" style={{ padding: '10px 0' }}>
                 <table className="w-full text-[14px]">
                   <thead>
                     <tr className="border-b border-[#30363d] text-left bg-[#161b22]">
-                      <th className="px-3 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Fecha</th>
-                      <th className="px-3 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Contrato</th>
-                      <th className="px-3 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Índice</th>
-                      <th className="px-3 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Anterior</th>
-                      <th className="px-3 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Nuevo</th>
-                      <th className="px-3 py-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Var.</th>
+                      <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Fecha</th>
+                      <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Contrato</th>
+                      <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Índice</th>
+                      <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Anterior</th>
+                      <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Nuevo</th>
+                      <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Var.</th>
                     </tr>
                   </thead>
                   <tbody>
                     {data.revisiones.map(r => (
                       <tr key={r.revision_id} className="border-b border-[#21262d] last:border-b-0">
-                        <td className="px-3 py-2 text-[#e6edf3]">{r.fecha_efecto}</td>
-                        <td className="px-3 py-2 text-[#e6edf3]">
+                        <td className="px-4 py-3 text-[#e6edf3]">{r.fecha_efecto}</td>
+                        <td className="px-4 py-3 text-[#e6edf3]">
                           {r.inmueble_direccion ?? r.contrato_codigo} <span className="text-[#484f58]">({r.contrato_codigo})</span>
                           {r.arrendatario_nombre && <span className="block text-[12px] text-[#8b949e]">{r.arrendatario_nombre}</span>}
                         </td>
-                        <td className="px-3 py-2 text-[#8b949e]">{r.indice_referencia ?? '—'}</td>
-                        <td className="px-3 py-2 text-right text-[#8b949e]">{r.importe_anterior != null ? eur(r.importe_anterior) : '—'}</td>
-                        <td className="px-3 py-2 text-right text-[#e6edf3] font-medium">{eur(r.importe_nuevo)}</td>
-                        <td className={`px-3 py-2 text-right font-medium ${r.variacion_pct != null && r.variacion_pct < 0 ? 'text-[#f85149]' : 'text-[#3fb950]'}`}>
+                        <td className="px-4 py-3 text-[#8b949e]">{r.indice_referencia ?? '—'}</td>
+                        <td className="px-4 py-3 text-right text-[#8b949e]">{r.importe_anterior != null ? eur(r.importe_anterior) : '—'}</td>
+                        <td className="px-4 py-3 text-right text-[#e6edf3] font-medium">{eur(r.importe_nuevo)}</td>
+                        <td className={`px-4 py-3 text-right font-medium ${r.variacion_pct != null && r.variacion_pct < 0 ? 'text-[#f85149]' : 'text-[#3fb950]'}`}>
                           {r.variacion_pct != null ? `${r.variacion_pct >= 0 ? '+' : ''}${r.variacion_pct.toFixed(1)}%` : '—'}
                         </td>
                       </tr>

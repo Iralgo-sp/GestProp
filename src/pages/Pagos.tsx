@@ -124,7 +124,7 @@ export function PagosPage() {
         actions={<Button size="sm" variant="primary" onClick={openNew} disabled={activoId === null} title={activoId === null ? 'Selecciona un titular para registrar pagos' : undefined}><Plus size={15} /> Registrar pago</Button>}
       />
 
-      <div className="border-b border-[#30363d] px-8 py-2.5">
+      <div className="border-b border-[#30363d] py-2.5" style={{ paddingLeft: '32px', paddingRight: '27px' }}>
         <div className="flex items-center h-9 w-72 rounded-md border border-[#30363d] bg-[#0d1117] focus-within:border-[#58a6ff]" style={{ paddingLeft: '10px', paddingRight: '10px' }}>
           <Search size={15} className="text-[#484f58] shrink-0" style={{ marginRight: '8px' }} />
           <input type="text" placeholder="Buscar por código o referencia…" value={search} onChange={e => setSearch(e.target.value)} autoComplete="off"
@@ -141,15 +141,15 @@ export function PagosPage() {
           <table className="w-full text-[16px]">
             <thead>
               <tr className="border-b border-[#30363d] text-left">
-                {['Código','Fecha','Importe','Medio','Proveedor','Pendiente','Estado',''].map(h => (
-                  <th key={h} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">{h}</th>
+                {['Código','Fecha','Importe','Medio','Proveedor','Pendiente','Estado',''].map((h, i) => (
+                  <th key={h} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" style={i === 0 ? { paddingLeft: '32px' } : undefined}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {filtered.map(p => (
                 <tr key={p.id} className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
-                  <td className="px-8 py-3"><span className="font-mono text-[15px] text-[#8b949e]">{p.codigo}</span></td>
+                  <td className="px-8 py-3" style={{ paddingLeft: '32px' }}><span className="font-mono text-[15px] text-[#8b949e]">{p.codigo}</span></td>
                   <td className="px-8 py-3 text-[#8b949e]">{p.fecha}</td>
                   <td className="px-8 py-3 tabular-nums font-medium text-[#e6edf3]">{eur(p.importe)}</td>
                   <td className="px-8 py-3"><Badge variant="muted">{MEDIO_LABEL[p.medio] ?? p.medio}</Badge></td>
@@ -315,7 +315,7 @@ function AsignarPagoBtn({ pago, onDone }: { pago: PagoListItem; onDone: () => vo
               {asignaciones.length > 0 && (
                 <div className="flex flex-col gap-2">
                   <p className="text-[14px] font-medium text-[#8b949e]">Asignaciones existentes</p>
-                  <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d]">
+                  <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d]" style={{ padding: '8px 0' }}>
                     {asignaciones.map(a => (
                       <div key={a.id} className="flex items-center justify-between px-3 py-2.5 text-[15px]">
                         <div>

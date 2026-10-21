@@ -187,7 +187,7 @@ export function TitularesPage() {
               <TitularList items={activos} onEdit={openEdit} onArchivar={handleArchivar} onEliminar={handleEliminar} />
             )}
             {archivados.length > 0 && (
-              <section className="px-8 py-4">
+              <section className="py-4" style={{ paddingLeft: '32px', paddingRight: '27px' }}>
                 <h3 className="text-[13px] font-semibold uppercase tracking-widest text-[#484f58] mb-3">
                   Archivados ({archivados.length})
                 </h3>
@@ -239,7 +239,7 @@ function TitularList({
     <table className="w-full text-[16px]">
       <thead>
         <tr className="border-b border-[#30363d] text-left">
-          <th className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">Código</th>
+          <th className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" style={{ paddingLeft: '32px' }}>Código</th>
           <th className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">Nombre</th>
           <th className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">NIF</th>
           <th className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">Contacto</th>
@@ -250,7 +250,7 @@ function TitularList({
       <tbody>
         {items.map(t => (
           <tr key={t.id} className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
-            <td className="px-8 py-3">
+            <td className="px-8 py-3" style={{ paddingLeft: '32px' }}>
               <span className="font-mono text-[15px] text-[#8b949e]">{t.codigo}</span>
             </td>
             <td className="px-8 py-3">

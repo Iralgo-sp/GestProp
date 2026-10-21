@@ -208,17 +208,31 @@ pub fn crear_borrador_factura(
 ) -> Result<FacturaBorrador, AppError> {
     let conn = state.0.lock().unwrap();
 
-    let (inmueble_id, plazo_pago_dias, iva_defecto, retencion_defecto): (i64, i64, i64, i64) = conn.query_row(
-        "SELECT ci.inmueble_id, c.plazo_pago_dias, c.iva_defecto, c.retencion_defecto
+    let (inmueble_id, plazo_pago_dias, iva_defecto, retencion_defecto, inmueble_direccion, inmueble_municipio):
+        (i64, i64, i64, i64, Option<String>, Option<String>) = conn.query_row(
+        "SELECT ci.inmueble_id, c.plazo_pago_dias, c.iva_defecto, c.retencion_defecto, i.direccion, i.municipio
          FROM contrato c
          JOIN contrato_inmueble ci ON ci.contrato_id = c.id AND ci.es_principal = 1
+         JOIN inmueble i ON i.id = ci.inmueble_id
          WHERE c.id = ?1",
         params![contrato_id],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?)),
     ).map_err(|_| AppError {
         codigo:  "SIN_INMUEBLE".into(),
         mensaje: "El contrato no tiene un inmueble principal asignado.".into(),
     })?;
+
+    // Texto de la línea de renta: identifica el inmueble arrendado, no solo "Renta mensual".
+    let descripcion_renta = {
+        let dir = inmueble_direccion.as_deref().map(str::trim).filter(|s| !s.is_empty());
+        let ciu = inmueble_municipio.as_deref().map(str::trim).filter(|s| !s.is_empty());
+        match (dir, ciu) {
+            (Some(d), Some(c)) => format!("Alquiler correspondiente al inmueble ubicado en {d}, {c}"),
+            (Some(d), None)    => format!("Alquiler correspondiente al inmueble ubicado en {d}"),
+            (None, Some(c))    => format!("Alquiler correspondiente al inmueble ubicado en {c}"),
+            (None, None)       => "Alquiler correspondiente al inmueble arrendado".to_string(),
+        }
+    };
 
     let titular_id: i64 = conn.query_row(
         "SELECT titular_id FROM titularidad WHERE inmueble_id = ?1 AND fecha_fin IS NULL",
@@ -277,9 +291,9 @@ pub fn crear_borrador_factura(
         "INSERT INTO factura_linea (factura_id, orden, concepto, descripcion,
              periodo_desde, periodo_hasta, cantidad, precio_unitario, base,
              tipo_iva, cuota_iva, tipo_retencion, cuota_retencion, condicion_id)
-         VALUES (?1,1,'renta','Renta mensual',?2,?3,100,?4,?4,?5,?6,?7,?8,?9)",
+         VALUES (?1,1,'renta',?2,?3,?4,100,?5,?5,?6,?7,?8,?9,?10)",
         params![
-            factura_id, periodo_desde, periodo_hasta, base,
+            factura_id, descripcion_renta, periodo_desde, periodo_hasta, base,
             iva_defecto, cuota_iva, retencion_defecto, cuota_ret, condicion_id,
         ],
     )?;
@@ -802,6 +816,17 @@ pub fn eliminar_factura(id: i64, state: State<DbState>) -> Result<(), AppError> 
                 mensaje: format!("Solo se puede eliminar la última factura emitida de su serie (nº {}), para no dejar huecos en la numeración.", ultimo),
             });
         }
+    }
+
+    let tiene_cobro_activo: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM cobro_asignacion WHERE factura_id = ?1 AND anulada = 0)",
+        params![id], |r| r.get(0),
+    )?;
+    if tiene_cobro_activo {
+        return Err(AppError {
+            codigo:  "TIENE_COBRO_ASIGNADO".into(),
+            mensaje: "Esta factura tiene un cobro asignado. Anula o reasigna ese cobro antes de eliminarla.".into(),
+        });
     }
 
     let cobro_ids: Vec<i64> = {

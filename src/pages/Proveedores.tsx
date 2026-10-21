@@ -113,7 +113,7 @@ export function ProveedoresPage() {
         actions={<Button size="sm" variant="primary" onClick={openNew}><Plus size={15} /> Nuevo proveedor</Button>}
       />
 
-      <div className="border-b border-[#30363d] px-8 py-2.5">
+      <div className="border-b border-[#30363d] py-2.5" style={{ paddingLeft: '32px', paddingRight: '27px' }}>
         <div className="flex items-center h-9 w-72 rounded-md border border-[#30363d] bg-[#0d1117] focus-within:border-[#58a6ff]" style={{ paddingLeft: '10px', paddingRight: '10px' }}>
           <Search size={15} className="text-[#484f58] shrink-0" style={{ marginRight: '8px' }} />
           <input type="text" placeholder="Buscar por nombre, NIF…" value={search} onChange={e => setSearch(e.target.value)} autoComplete="off"
@@ -130,15 +130,15 @@ export function ProveedoresPage() {
           <table className="w-full text-[16px]">
             <thead>
               <tr className="border-b border-[#30363d] text-left">
-                {['Código','Nombre','NIF','Contacto','IBAN','Plazo',''].map(h => (
-                  <th key={h} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">{h}</th>
+                {['Código','Nombre','NIF','Contacto','IBAN','Plazo',''].map((h, i) => (
+                  <th key={h} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" style={i === 0 ? { paddingLeft: '32px' } : undefined}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {filtered.map(p => (
                 <tr key={p.id} className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
-                  <td className="px-8 py-3"><span className="font-mono text-[15px] text-[#8b949e]">{p.codigo}</span></td>
+                  <td className="px-8 py-3" style={{ paddingLeft: '32px' }}><span className="font-mono text-[15px] text-[#8b949e]">{p.codigo}</span></td>
                   <td className="px-8 py-3">
                     <p className="font-medium text-[#e6edf3] leading-tight">{p.nombre}</p>
                     {p.nombre_comercial && <p className="text-[14px] text-[#8b949e]">{p.nombre_comercial}</p>}

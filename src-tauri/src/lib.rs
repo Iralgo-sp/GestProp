@@ -136,13 +136,17 @@ pub fn run() {
             // Fianzas
             commands::fianzas::listar_fianzas_contrato,
             commands::fianzas::crear_fianza,
+            commands::fianzas::actualizar_fianza,
             commands::fianzas::listar_movimientos_fianza,
             commands::fianzas::registrar_movimiento_fianza,
+            commands::fianzas::actualizar_movimiento_fianza,
             // Revisiones de renta
             commands::revisiones::listar_revisiones_contrato,
             commands::revisiones::crear_revision,
             commands::revisiones::confirmar_revision,
             commands::revisiones::descartar_revision,
+            commands::revisiones::obtener_ipc_ine,
+            commands::revisiones::obtener_irav_ine,
             // Incidencias
             commands::incidencias::listar_incidencias,
             commands::incidencias::crear_incidencia,

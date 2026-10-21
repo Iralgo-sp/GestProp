@@ -30,8 +30,102 @@ fn formatear_fecha(iso: &str) -> String {
     }
 }
 
+// Anchura de cada carácter ASCII imprimible (32..=126) en Helvetica normal y
+// negrita, en milésimas de em — las métricas AFM estándar de estas fuentes
+// "Core 14", iguales en cualquier lector de PDF. Un factor medio por carácter
+// (lo que había antes) se desvía bastante según la fuente/tamaño — lo
+// bastante para que un TOTAL en negrita 13pt o una cabecera larga como
+// "Total línea" queden descuadrados o se solapen con la columna vecina.
+const ANCHO_HELVETICA: [u32; 95] = [
+    278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278,
+    556, 556, 556, 556, 556, 556, 556, 556, 556, 556,
+    278, 278, 584, 584, 584, 556, 1015,
+    667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611,
+    278, 278, 278, 469, 556, 333,
+    556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500,
+    334, 260, 334, 584,
+];
+const ANCHO_HELVETICA_BOLD: [u32; 95] = [
+    278, 333, 474, 556, 556, 889, 722, 238, 333, 333, 389, 584, 278, 333, 278, 278,
+    556, 556, 556, 556, 556, 556, 556, 556, 556, 556,
+    333, 333, 584, 584, 584, 611, 975,
+    722, 722, 722, 722, 667, 611, 778, 722, 278, 556, 722, 611, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611,
+    333, 278, 333, 584, 556, 333,
+    556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556, 278, 889, 611, 611, 611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500,
+    389, 280, 389, 584,
+];
+
+/// Anchura en mm de un texto en Helvetica (normal o negrita) al tamaño dado,
+/// usando las tablas AFM anteriores. Los caracteres fuera de ASCII imprimible
+/// (acentos, €, —…) no están tabulados — se usa 556/1000 (el ancho de un
+/// dígito) como estimación razonable, ya que solo aparecen en texto envuelto
+/// donde no hace falta precisión de píxel.
+fn ancho_aproximado_mm(texto: &str, tamano_pt: f32, negrita: bool) -> f32 {
+    let tabla = if negrita { &ANCHO_HELVETICA_BOLD } else { &ANCHO_HELVETICA };
+    let em_total: f32 = texto.chars().map(|c| {
+        let i = c as u32;
+        if (32..=126).contains(&i) { tabla[(i - 32) as usize] as f32 } else { 556.0 }
+    }).sum::<f32>() / 1000.0;
+    em_total * tamano_pt * 0.3528
+}
+
 fn no_vacio(s: &Option<String>) -> Option<String> {
     s.as_ref().map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
+}
+
+/// Reparte un texto en líneas de como máximo `ancho_max_mm`, hasta un
+/// máximo de 3 (si no cabe, la última se recorta con "…") — así el concepto
+/// de una línea de factura nunca se solapa con las columnas de importes.
+fn envolver_texto(texto: &str, ancho_max_mm: f32, tamano_pt: f32) -> Vec<String> {
+    let mut lineas: Vec<String> = Vec::new();
+    let mut actual = String::new();
+    for palabra in texto.split_whitespace() {
+        let candidata = if actual.is_empty() { palabra.to_string() } else { format!("{actual} {palabra}") };
+        if actual.is_empty() || ancho_aproximado_mm(&candidata, tamano_pt, false) <= ancho_max_mm {
+            actual = candidata;
+        } else {
+            lineas.push(actual);
+            actual = palabra.to_string();
+        }
+    }
+    if !actual.is_empty() {
+        lineas.push(actual);
+    }
+    if lineas.is_empty() {
+        lineas.push(String::new());
+    }
+    if lineas.len() > 3 {
+        lineas.truncate(3);
+        if let Some(ultima) = lineas.last_mut() {
+            while ancho_aproximado_mm(ultima, tamano_pt, false) > ancho_max_mm && ultima.chars().count() > 1 {
+                ultima.pop();
+            }
+            ultima.push('…');
+        }
+    }
+    lineas
+}
+
+/// "ES7620770024003102575766" → "ES76 2077 0024 0031 0257 5766" — en grupos
+/// de 4 para que se pueda leer y copiar sin errores.
+fn formatear_iban(iban: &str) -> String {
+    let limpio: String = iban.chars().filter(|c| !c.is_whitespace()).collect();
+    limpio
+        .chars()
+        .collect::<Vec<_>>()
+        .chunks(4)
+        .map(|grupo| grupo.iter().collect::<String>())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Escribe "etiqueta" a la izquierda y "valor" alineado a la derecha del
+/// margen de 195mm — así Base/IVA/Retención/Total quedan en una misma
+/// columna aunque las etiquetas tengan longitudes distintas.
+fn fila_resumen(layer: &PdfLayerReference, etiqueta: &str, valor: &str, tamano_pt: f32, x_etiqueta: f32, y: f32, font: &IndirectFontRef, negrita: bool) {
+    layer.use_text(etiqueta, tamano_pt, Mm(x_etiqueta), Mm(y), font);
+    let x_valor = 195.0 - ancho_aproximado_mm(valor, tamano_pt, negrita);
+    layer.use_text(valor, tamano_pt, Mm(x_valor), Mm(y), font);
 }
 
 /// "CP Municipio (Provincia)", omitiendo las partes ausentes.
@@ -94,18 +188,19 @@ fn escribir_bloque(layer: &PdfLayerReference, left: f32, mut y: f32, entidad: &E
 
 pub fn generar_pdf_factura(conn: &Connection, factura_id: i64, carpeta_base: &Path) -> Result<PathBuf, AppError> {
     let (codigo, numero_completo, fecha_emision, periodo_desde, periodo_hasta,
-         base_total, cuota_iva_total, retencion_total, total, titular_codigo, hash_registro): (
+         base_total, cuota_iva_total, retencion_total, total, titular_codigo, hash_registro, tipo_documento_fiscal): (
         String, Option<String>, Option<String>, Option<String>, Option<String>,
-        i64, i64, i64, i64, String, Option<String>,
+        i64, i64, i64, i64, String, Option<String>, String,
     ) = conn.query_row(
         "SELECT f.codigo, f.numero_completo, f.fecha_emision, f.periodo_desde, f.periodo_hasta,
-                f.base_total, f.cuota_iva_total, f.retencion_total, f.total, t.codigo, f.hash_registro
+                f.base_total, f.cuota_iva_total, f.retencion_total, f.total, t.codigo, f.hash_registro,
+                COALESCE((SELECT c.tipo_documento_fiscal FROM contrato c WHERE c.id = f.contrato_id), 'recibo')
          FROM factura f JOIN titular t ON t.id = f.titular_id
          WHERE f.id = ?1",
         params![factura_id],
         |row| Ok((
             row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?,
-            row.get(5)?, row.get(6)?, row.get(7)?, row.get(8)?, row.get(9)?, row.get(10)?,
+            row.get(5)?, row.get(6)?, row.get(7)?, row.get(8)?, row.get(9)?, row.get(10)?, row.get(11)?,
         )),
     )?;
 
@@ -200,8 +295,11 @@ pub fn generar_pdf_factura(conn: &Connection, factura_id: i64, carpeta_base: &Pa
     let left: f32 = 15.0;
     let mut y: f32 = 275.0;
 
-    layer.use_text("FACTURA", 20.0, Mm(left), Mm(y), &font_bold);
-    layer.use_text(numero_completo.clone().unwrap_or_else(|| codigo.clone()), 14.0, Mm(left + 70.0), Mm(y + 2.0), &font_bold);
+    let titulo = if tipo_documento_fiscal == "factura" { "FACTURA" } else { "RECIBO" };
+    layer.use_text(titulo, 20.0, Mm(left), Mm(y), &font_bold);
+    let texto_num = numero_completo.clone().unwrap_or_else(|| codigo.clone());
+    let x_num = 195.0 - ancho_aproximado_mm(&texto_num, 14.0, true);
+    layer.use_text(texto_num, 14.0, Mm(x_num), Mm(y + 2.0), &font_bold);
     y -= 12.0;
     if let Some(fe) = &fecha_emision {
         layer.use_text(format!("Fecha de emisión: {}", formatear_fecha(fe)), 10.0, Mm(left), Mm(y), &font);
@@ -227,10 +325,17 @@ pub fn generar_pdf_factura(conn: &Connection, factura_id: i64, carpeta_base: &Pa
     }
     y -= 6.0;
 
+    // Borde derecho de cada columna de importes — el de "Total línea" coincide
+    // con el margen de 195mm que usa también el resumen, para que el total de
+    // cada línea y el TOTAL final queden en la misma columna visual.
+    let x_base_right = left + 137.0;
+    let x_iva_right = left + 157.0;
+    let x_totallinea_right = 195.0;
+
     layer.use_text("Concepto", 10.0, Mm(left), Mm(y), &font_bold);
-    layer.use_text("Base", 10.0, Mm(left + 110.0), Mm(y), &font_bold);
-    layer.use_text("IVA", 10.0, Mm(left + 140.0), Mm(y), &font_bold);
-    layer.use_text("Total línea", 10.0, Mm(left + 160.0), Mm(y), &font_bold);
+    layer.use_text("Base", 10.0, Mm(x_base_right - ancho_aproximado_mm("Base", 10.0, true)), Mm(y), &font_bold);
+    layer.use_text("IVA", 10.0, Mm(x_iva_right - ancho_aproximado_mm("IVA", 10.0, true)), Mm(y), &font_bold);
+    layer.use_text("Total línea", 10.0, Mm(x_totallinea_right - ancho_aproximado_mm("Total línea", 10.0, true)), Mm(y), &font_bold);
     y -= 2.0;
     layer.add_line(Line {
         points: vec![
@@ -241,33 +346,41 @@ pub fn generar_pdf_factura(conn: &Connection, factura_id: i64, carpeta_base: &Pa
     });
     y -= 5.0;
 
+    // Ancho del concepto limitado a lo que cabe antes de la columna "Base"
+    // (left+110), dejando un margen de ~3mm para que nunca se solapen.
+    let ancho_concepto_mm = 92.0;
+    let alto_linea_concepto = 4.6;
     for (concepto, descripcion, base, tipo_iva, cuota_iva) in &lineas {
         let texto = descripcion.clone().unwrap_or_else(|| concepto.clone());
-        layer.use_text(texto, 10.0, Mm(left), Mm(y), &font);
-        layer.use_text(eur(*base), 10.0, Mm(left + 110.0), Mm(y), &font);
-        layer.use_text(format!("{:.0}%", *tipo_iva as f64 / 100.0), 10.0, Mm(left + 140.0), Mm(y), &font);
-        layer.use_text(eur(base + cuota_iva), 10.0, Mm(left + 160.0), Mm(y), &font);
-        y -= 6.0;
+        let lineas_texto = envolver_texto(&texto, ancho_concepto_mm, 10.0);
+        for (i, linea_texto) in lineas_texto.iter().enumerate() {
+            layer.use_text(linea_texto, 10.0, Mm(left), Mm(y - i as f32 * alto_linea_concepto), &font);
+        }
+        let texto_base = eur(*base);
+        let texto_iva = format!("{:.0}%", *tipo_iva as f64 / 100.0);
+        let texto_total_linea = eur(base + cuota_iva);
+        layer.use_text(&texto_base, 10.0, Mm(x_base_right - ancho_aproximado_mm(&texto_base, 10.0, false)), Mm(y), &font);
+        layer.use_text(&texto_iva, 10.0, Mm(x_iva_right - ancho_aproximado_mm(&texto_iva, 10.0, false)), Mm(y), &font);
+        layer.use_text(&texto_total_linea, 10.0, Mm(x_totallinea_right - ancho_aproximado_mm(&texto_total_linea, 10.0, false)), Mm(y), &font);
+        y -= lineas_texto.len() as f32 * alto_linea_concepto + 1.4;
     }
 
     y -= 4.0;
-    layer.use_text(format!("Base imponible: {}", eur(base_total)), 10.0, Mm(left + 110.0), Mm(y), &font);
+    fila_resumen(&layer, "Base imponible:", &eur(base_total), 10.0, left + 110.0, y, &font, false);
     y -= 5.0;
-    layer.use_text(format!("Cuota IVA: {}", eur(cuota_iva_total)), 10.0, Mm(left + 110.0), Mm(y), &font);
+    fila_resumen(&layer, "Cuota IVA:", &eur(cuota_iva_total), 10.0, left + 110.0, y, &font, false);
     y -= 5.0;
     if retencion_total != 0 {
-        layer.use_text(format!("Retención: -{}", eur(retencion_total)), 10.0, Mm(left + 110.0), Mm(y), &font);
+        fila_resumen(&layer, "Retención:", &format!("-{}", eur(retencion_total)), 10.0, left + 110.0, y, &font, false);
         y -= 5.0;
     }
     y -= 2.0;
-    layer.use_text(format!("TOTAL: {}", eur(total)), 13.0, Mm(left + 110.0), Mm(y), &font_bold);
+    fila_resumen(&layer, "TOTAL:", &eur(total), 13.0, left + 110.0, y, &font_bold, true);
 
+    // IBAN y huella, fijos cerca del pie de página (el IBAN justo encima del hash).
     if let Some(iban) = &iban {
-        y -= 10.0;
-        layer.use_text(format!("Forma de pago — IBAN: {}", iban), 10.0, Mm(left), Mm(y), &font);
+        layer.use_text(format!("Forma de pago — IBAN: {}", formatear_iban(iban)), 9.0, Mm(left), Mm(16.0), &font);
     }
-
-    layer.use_text("Generado por GestProp", 8.0, Mm(left), Mm(16.0), &font);
     if let Some(hash) = &hash_registro {
         layer.use_text(format!("Huella SHA-256: {}", hash), 7.0, Mm(left), Mm(9.0), &font);
     }
@@ -393,8 +506,6 @@ pub fn generar_pdf_informe_facturacion(
         y -= 5.5;
     }
 
-    pag.layer.use_text("Generado por GestProp", 8.0, Mm(left), Mm(12.0), &font);
-
     std::fs::create_dir_all(carpeta_base)?;
     let sello = chrono::Local::now().format("%Y%m%d_%H%M%S").to_string();
     let nombre_archivo = format!("resumen_facturacion_{}.pdf", sello);
@@ -465,8 +576,6 @@ pub fn generar_pdf_informe_gastos(
         pag.layer.use_text(eur(fila.pendiente), 9.0, Mm(left + 170.0), Mm(y), &font);
         y -= 5.5;
     }
-
-    pag.layer.use_text("Generado por GestProp", 8.0, Mm(left), Mm(12.0), &font);
 
     std::fs::create_dir_all(carpeta_base)?;
     let sello = chrono::Local::now().format("%Y%m%d_%H%M%S").to_string();
@@ -549,8 +658,6 @@ pub fn generar_pdf_informe_irpf(
         y -= 5.5;
     }
 
-    pag.layer.use_text("Generado por GestProp", 8.0, Mm(left), Mm(12.0), &font);
-
     std::fs::create_dir_all(carpeta_base)?;
     let sello = chrono::Local::now().format("%Y%m%d_%H%M%S").to_string();
     let nombre_archivo = format!("irpf_{}_{}.pdf", informe.anio, sello);
@@ -621,8 +728,6 @@ pub fn generar_pdf_informe_ocupacion(
         pag.layer.use_text(rent, 8.5, Mm(left + 175.0), Mm(y), &font);
         y -= 5.5;
     }
-
-    pag.layer.use_text("Generado por GestProp", 8.0, Mm(left), Mm(12.0), &font);
 
     std::fs::create_dir_all(carpeta_base)?;
     let sello = chrono::Local::now().format("%Y%m%d_%H%M%S").to_string();
@@ -697,8 +802,6 @@ pub fn generar_pdf_informe_revisiones(
         pag.layer.use_text(var, 8.5, Mm(left + 172.0), Mm(y), &font);
         y -= 5.5;
     }
-
-    pag.layer.use_text("Generado por GestProp", 8.0, Mm(left), Mm(12.0), &font);
 
     std::fs::create_dir_all(carpeta_base)?;
     let sello = chrono::Local::now().format("%Y%m%d_%H%M%S").to_string();

@@ -28,12 +28,14 @@ interface ContratoItem {
   codigo: string;
   tipo: string;
   estado: string;
+  fecha_firma: string | null;
   fecha_inicio: string;
   fecha_fin_prevista: string | null;
   fecha_fin_real: string | null;
   inmueble_codigo: string | null;
   inmueble_nombre: string | null;
   inmueble_direccion: string | null;
+  inmuebles_extra: string | null;
   arrendatario_id: number | null;
   arrendatario_nombre: string | null;
   renta_importe: number | null;
@@ -66,6 +68,69 @@ const TIPO_LABEL: Record<string, string> = {
   otro:              'Otro',
 };
 
+// ── Inmuebles adicionales (garaje, trastero…) ────────────────
+
+function InmueblesAdicionalesField({
+  inmueblesList, principalId, value, onChange, disabled,
+}: {
+  inmueblesList: Inmueble[];
+  principalId:   string;
+  value:         number[];
+  onChange:      (next: number[]) => void;
+  disabled?:     boolean;
+}) {
+  const [picker, setPicker] = useState('');
+  const disponibles = inmueblesList.filter(i => String(i.id) !== principalId && !value.includes(i.id));
+
+  function añadir() {
+    if (!picker) return;
+    onChange([...value, Number(picker)]);
+    setPicker('');
+  }
+
+  function quitar(id: number) {
+    onChange(value.filter(v => v !== id));
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <label className="text-[14px] font-medium text-[#8b949e]">Inmuebles adicionales (opcional)</label>
+      {value.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {value.map(id => {
+            const inm = inmueblesList.find(i => i.id === id);
+            return (
+              <span key={id} className="flex items-center gap-1.5 rounded-md border border-[#30363d] bg-[#161b22] px-2.5 py-1 text-[14px] text-[#e6edf3]">
+                {inm ? `${inm.codigo} — ${inm.nombre ?? inm.direccion}` : `#${id}`}
+                {!disabled && (
+                  <button type="button" onClick={() => quitar(id)} className="text-[#8b949e] hover:text-[#f85149]">
+                    <X size={12} />
+                  </button>
+                )}
+              </span>
+            );
+          })}
+        </div>
+      )}
+      {!disabled && (
+        <div className="flex items-center gap-2">
+          <div className="flex-1">
+            <Select value={picker} onChange={e => setPicker(e.target.value)}>
+              <option value="">— Añadir inmueble (garaje, trastero…) —</option>
+              {disponibles.map(i => (
+                <SelectOption key={i.id} value={String(i.id)}>{i.codigo} — {i.nombre ?? i.direccion}</SelectOption>
+              ))}
+            </Select>
+          </div>
+          <Button size="sm" variant="secondary" type="button" onClick={añadir} disabled={!picker}>
+            <Plus size={14} /> Añadir
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ── Página ────────────────────────────────────────────────────
 
 export function ContratosPage() {
@@ -83,6 +148,7 @@ export function ContratosPage() {
     fecha_inicio:       '',
     fecha_fin_prevista: '',
     inmueble_id:        '',
+    inmuebles_adicionales: [] as number[],
     arrendatario_id:    '',
     renta_euros:        '',
     dia_vencimiento:    '5',
@@ -112,7 +178,7 @@ export function ContratosPage() {
     });
     setForm({
       tipo: 'vivienda_habitual', fecha_inicio: '', fecha_fin_prevista: '',
-      inmueble_id: '', arrendatario_id: '', renta_euros: '',
+      inmueble_id: '', inmuebles_adicionales: [], arrendatario_id: '', renta_euros: '',
       dia_vencimiento: '5', plazo_pago_dias: '7', forma_pago: 'transferencia',
       tipo_documento_fiscal: 'recibo', iva_pct: '0', retencion_pct: '0', notas: '',
     });
@@ -136,6 +202,7 @@ export function ContratosPage() {
         fecha_inicio:       form.fecha_inicio,
         fecha_fin_prevista: form.fecha_fin_prevista || null,
         inmueble_id:        Number(form.inmueble_id),
+        inmuebles_adicionales: form.inmuebles_adicionales,
         arrendatario_id:    Number(form.arrendatario_id),
         renta_importe:      Math.round(parseFloat(form.renta_euros) * 100),
         dia_vencimiento:    Number(form.dia_vencimiento),
@@ -196,7 +263,7 @@ export function ContratosPage() {
         }
       />
 
-      <div className="border-b border-[#30363d] px-8 py-2.5">
+      <div className="border-b border-[#30363d] py-2.5" style={{ paddingLeft: '32px', paddingRight: '27px' }}>
         <div className="flex items-center h-9 w-72 rounded-md border border-[#30363d] bg-[#0d1117] focus-within:border-[#58a6ff]" style={{ paddingLeft: '10px', paddingRight: '10px' }}>
           <Search size={15} className="text-[#484f58] shrink-0" style={{ marginRight: '8px' }} />
           <input
@@ -225,7 +292,7 @@ export function ContratosPage() {
       </div>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent title="Nuevo contrato" description="Arrendamiento básico — un inmueble, un arrendatario" className="max-w-xl">
+        <DialogContent title="Nuevo contrato" description="Un inmueble principal y, si hace falta, inmuebles adicionales (garaje, trastero…) bajo el mismo arrendatario" className="max-w-xl">
           <div className="flex flex-col gap-4">
             <div className="grid grid-cols-2 gap-4">
               <Select label="Tipo de contrato" value={form.tipo} onChange={e => setForm(f => ({ ...f, tipo: e.target.value }))}>
@@ -250,6 +317,7 @@ export function ContratosPage() {
                 setForm(f => ({
                   ...f,
                   inmueble_id: val,
+                  inmuebles_adicionales: f.inmuebles_adicionales.filter(id => String(id) !== val),
                   tipo_documento_fiscal: inm?.uso_fiscal === 'no_vivienda' ? 'factura' : 'recibo',
                 }));
               }}
@@ -262,6 +330,13 @@ export function ContratosPage() {
                 </SelectOption>
               ))}
             </Select>
+
+            <InmueblesAdicionalesField
+              inmueblesList={inmueblesList}
+              principalId={form.inmueble_id}
+              value={form.inmuebles_adicionales}
+              onChange={next => setForm(f => ({ ...f, inmuebles_adicionales: next }))}
+            />
 
             <Select label="Arrendatario" required value={form.arrendatario_id}
               onChange={e => setForm(f => ({ ...f, arrendatario_id: e.target.value }))}
@@ -343,13 +418,20 @@ function ContratoRow({
 }) {
   return (
     <tr className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
-      <td className={indent ? 'pl-12 pr-8 py-3' : 'px-8 py-3'}>
+      <td className={indent ? 'pr-8 py-3' : 'px-8 py-3'} style={{ paddingLeft: indent ? '44px' : '32px' }}>
         <span className="font-mono text-[15px] text-[#8b949e]">{c.codigo}</span>
       </td>
       <td className="px-8 py-3"><Badge variant="muted">{TIPO_LABEL[c.tipo] ?? c.tipo}</Badge></td>
       <td className="px-8 py-3 max-w-[160px]">
         {c.inmueble_codigo && <p className="text-[14px] text-[#484f58]">{c.inmueble_codigo}</p>}
-        <p className="text-[#e6edf3] truncate">{c.inmueble_nombre ?? c.inmueble_direccion ?? '—'}</p>
+        <p className="text-[#e6edf3] truncate flex items-center gap-1.5">
+          <span className="truncate">{c.inmueble_nombre ?? c.inmueble_direccion ?? '—'}</span>
+          {c.inmuebles_extra && (
+            <span title={c.inmuebles_extra}>
+              <Badge variant="muted">+{c.inmuebles_extra.split(', ').length}</Badge>
+            </span>
+          )}
+        </p>
       </td>
       <td className="px-8 py-3 text-[#e6edf3]">{c.arrendatario_nombre ?? '—'}</td>
       <td className="px-8 py-3">
@@ -372,7 +454,7 @@ function ContratoRow({
           <DocumentosBtn entidadTipo="contrato" entidadId={c.id} />
           <EditarContratoBtn item={c} onDone={onLoad} />
           <FianzaBtn contratoId={c.id} />
-          <RevisionRentaBtn contratoId={c.id} rentaActual={c.renta_importe} />
+          <RevisionRentaBtn contratoId={c.id} rentaActual={c.renta_importe} fechaReferencia={c.fecha_firma ?? c.fecha_inicio} />
           {c.estado === 'pendiente_inicio' && (
             <button onClick={() => onActivar(c.id)} title="Activar" className="flex h-8 w-8 items-center justify-center rounded text-[#3fb950] hover:bg-[#3fb950]/10">
               <PlayCircle size={16} />
@@ -418,14 +500,14 @@ function ContratoTable({
 
   return (
     <section>
-      <h3 className="px-8 py-2.5 text-[13px] font-semibold uppercase tracking-widest text-[#484f58] border-b border-[#21262d]">
+      <h3 className="py-2.5 text-[13px] font-semibold uppercase tracking-widest text-[#484f58] border-b border-[#21262d]" style={{ paddingLeft: '32px' }}>
         {title} ({items.length})
       </h3>
       <table className="w-full text-[16px]">
         <thead>
           <tr className="text-left">
-            {['Código','Tipo','Inmueble','Arrendatario','Período','Renta','Estado',''].map(h => (
-              <th key={h} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">{h}</th>
+            {['Código','Tipo','Inmueble','Arrendatario','Período','Renta','Estado',''].map((h, i) => (
+              <th key={h} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" style={i === 0 ? { paddingLeft: '32px' } : undefined}>{h}</th>
             ))}
           </tr>
         </thead>
@@ -434,7 +516,7 @@ function ContratoTable({
             <React.Fragment key={g.key}>
               {g.contratos.length > 1 && (
                 <tr className="border-b border-[#30363d] bg-[#0d1117]">
-                  <td colSpan={8} className="px-8 py-2.5">
+                  <td colSpan={8} className="py-2.5" style={{ paddingLeft: '32px', paddingRight: '27px' }}>
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-3">
                         <span className="text-[15px] font-semibold text-[#e6edf3]">{g.nombre}</span>
@@ -508,6 +590,7 @@ function EditarContratoBtn({ item, onDone }: { item: ContratoItem; onDone: () =>
     fecha_inicio:       '',
     fecha_fin_prevista: '',
     inmueble_id:        '',
+    inmuebles_adicionales: [] as number[],
     arrendatario_id:    '',
     renta_euros:        '',
     dia_vencimiento:    '5',
@@ -539,6 +622,7 @@ function EditarContratoBtn({ item, onDone }: { item: ContratoItem; onDone: () =>
         fecha_inicio:       detalle.fecha_inicio ?? '',
         fecha_fin_prevista: detalle.fecha_fin_prevista ?? '',
         inmueble_id:        detalle.inmueble_id != null ? String(detalle.inmueble_id) : '',
+        inmuebles_adicionales: detalle.inmuebles_adicionales ?? [],
         arrendatario_id:    detalle.arrendatario_id != null ? String(detalle.arrendatario_id) : '',
         renta_euros:        detalle.renta_importe != null ? String(detalle.renta_importe / 100) : '',
         dia_vencimiento:    String(detalle.dia_vencimiento ?? 5),
@@ -565,6 +649,7 @@ function EditarContratoBtn({ item, onDone }: { item: ContratoItem; onDone: () =>
         fecha_inicio:       form.fecha_inicio,
         fecha_fin_prevista: form.fecha_fin_prevista || null,
         inmueble_id:        Number(form.inmueble_id),
+        inmuebles_adicionales: form.inmuebles_adicionales,
         arrendatario_id:    Number(form.arrendatario_id),
         renta_importe:      Math.round(parseFloat(form.renta_euros || '0') * 100),
         dia_vencimiento:    Number(form.dia_vencimiento),
@@ -618,12 +703,22 @@ function EditarContratoBtn({ item, onDone }: { item: ContratoItem; onDone: () =>
               </div>
 
               <Select label="Inmueble" value={form.inmueble_id} disabled={!editableCompleto}
-                onChange={e => setForm(f => ({ ...f, inmueble_id: e.target.value }))}>
+                onChange={e => {
+                  const val = e.target.value;
+                  setForm(f => ({ ...f, inmueble_id: val, inmuebles_adicionales: f.inmuebles_adicionales.filter(id => String(id) !== val) }));
+                }}>
                 <option value="">— Selecciona inmueble —</option>
                 {inmueblesList.map(i => (
                   <SelectOption key={i.id} value={String(i.id)}>{i.codigo} — {i.nombre ?? i.direccion}</SelectOption>
                 ))}
               </Select>
+
+              <InmueblesAdicionalesField
+                inmueblesList={inmueblesList}
+                principalId={form.inmueble_id}
+                value={form.inmuebles_adicionales}
+                onChange={next => setForm(f => ({ ...f, inmuebles_adicionales: next }))}
+              />
 
               <Select label="Arrendatario" value={form.arrendatario_id} disabled={!editableCompleto}
                 onChange={e => setForm(f => ({ ...f, arrendatario_id: e.target.value }))}>
@@ -748,7 +843,7 @@ function FacturarEnBloqueBtn({ contratosActivos, onDone }: { contratosActivos: C
                   {seleccion.size === contratosActivos.length ? 'Deseleccionar todos' : 'Seleccionar todos'}
                 </button>
               </div>
-              <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d] max-h-80 overflow-y-auto">
+              <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d] max-h-80 overflow-y-auto" style={{ padding: '8px 0' }}>
                 {contratosActivos.map(c => (
                   <label key={c.id} className="flex items-center gap-3 px-3 py-2.5 text-[15px] cursor-pointer hover:bg-[#161b22]">
                     <input type="checkbox" checked={seleccion.has(c.id)} onChange={() => toggle(c.id)} className="accent-[#58a6ff]" />
@@ -765,7 +860,7 @@ function FacturarEnBloqueBtn({ contratosActivos, onDone }: { contratosActivos: C
               <p className="text-[15px] text-[#8b949e]">
                 {resultados.filter(r => r.ok).length} de {resultados.length} borradores creados. Ábrelos en Facturación para revisarlos y emitirlos.
               </p>
-              <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d] max-h-80 overflow-y-auto">
+              <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d] max-h-80 overflow-y-auto" style={{ padding: '8px 0' }}>
                 {resultados.map(r => (
                   <div key={r.id} className="flex items-center justify-between gap-3 px-3 py-2.5 text-[15px]">
                     <span className="font-mono text-[#8b949e] shrink-0">{r.codigo}</span>
@@ -832,7 +927,7 @@ function FacturarGrupoBtn({ contratos, onDone }: { contratos: ContratoItem[]; on
           className="max-w-md"
         >
           <Input label="Mes a facturar" type="month" value={mes} onChange={e => setMes(e.target.value)} />
-          <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d]">
+          <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d]" style={{ padding: '8px 0' }}>
             {activos.map(c => (
               <div key={c.id} className="flex items-center justify-between px-3 py-2.5 text-[15px]">
                 <span className="text-[#e6edf3]">{c.inmueble_nombre ?? c.inmueble_direccion ?? c.codigo}</span>
@@ -936,6 +1031,11 @@ function FianzaBtn({ contratoId }: { contratoId: number }) {
   const [movForm, setMovForm] = useState({ tipo: 'recibida_inquilino', fecha: new Date().toISOString().slice(0, 10), importe_euros: '', motivo: '' });
   const [saving, setSaving] = useState(false);
 
+  const [editandoFianzaId, setEditandoFianzaId] = useState<number | null>(null);
+  const [editFianzaForm, setEditFianzaForm] = useState({ tipo: 'fianza_legal', importe_euros: '', mensualidades: '', notas: '' });
+  const [editandoMovId, setEditandoMovId] = useState<number | null>(null);
+  const [editMovForm, setEditMovForm] = useState({ tipo: 'recibida_inquilino', fecha: '', importe_euros: '', motivo: '' });
+
   async function load() {
     setLoading(true);
     try { setFianzasList(await apiFianzas.listar_contrato(contratoId)); }
@@ -943,14 +1043,68 @@ function FianzaBtn({ contratoId }: { contratoId: number }) {
     finally { setLoading(false); }
   }
 
-  function openDialog() { setOpen(true); setExpandedId(null); load(); }
+  function openDialog() { setOpen(true); setExpandedId(null); setEditandoFianzaId(null); setEditandoMovId(null); load(); }
 
   async function toggleExpand(f: FianzaListItem) {
-    if (expandedId === f.id) { setExpandedId(null); return; }
+    if (expandedId === f.id) { setExpandedId(null); setEditandoFianzaId(null); setEditandoMovId(null); return; }
     setExpandedId(f.id);
+    setEditandoFianzaId(null);
+    setEditandoMovId(null);
     setMovForm(prev => ({ ...prev, importe_euros: (f.importe_pactado / 100).toFixed(2) }));
     try { setMovimientos(await apiFianzas.movimientos(f.id)); }
     catch (e) { console.error(e); }
+  }
+
+  function abrirEditarFianza(f: FianzaListItem) {
+    setExpandedId(f.id);
+    setEditandoMovId(null);
+    setEditandoFianzaId(f.id);
+    setEditFianzaForm({
+      tipo: f.tipo,
+      importe_euros: (f.importe_pactado / 100).toFixed(2),
+      mensualidades: f.mensualidades != null ? String(f.mensualidades) : '',
+      notas: f.notas ?? '',
+    });
+  }
+
+  async function handleGuardarFianza(id: number) {
+    if (!editFianzaForm.importe_euros || Number(editFianzaForm.importe_euros) <= 0) return;
+    setSaving(true);
+    try {
+      await apiFianzas.actualizar(id, {
+        tipo: editFianzaForm.tipo,
+        importe_pactado: Math.round(parseFloat(editFianzaForm.importe_euros) * 100),
+        mensualidades: editFianzaForm.mensualidades ? parseFloat(editFianzaForm.mensualidades) : null,
+        notas: editFianzaForm.notas || null,
+      });
+      setEditandoFianzaId(null);
+      await load();
+    } catch (e: any) {
+      await message(e?.mensaje ?? String(e), { title: 'No se pudo guardar la fianza', kind: 'error' });
+    } finally { setSaving(false); }
+  }
+
+  function abrirEditarMov(m: FianzaMovimientoItem) {
+    setEditandoMovId(m.id);
+    setEditMovForm({ tipo: m.tipo, fecha: m.fecha, importe_euros: (m.importe / 100).toFixed(2), motivo: m.motivo ?? '' });
+  }
+
+  async function handleGuardarMovimiento(fianzaId: number, movId: number) {
+    if (!editMovForm.importe_euros || Number(editMovForm.importe_euros) <= 0) return;
+    setSaving(true);
+    try {
+      await apiFianzas.actualizar_movimiento(movId, {
+        tipo: editMovForm.tipo,
+        fecha: editMovForm.fecha,
+        importe: Math.round(parseFloat(editMovForm.importe_euros) * 100),
+        motivo: editMovForm.motivo || null,
+      });
+      setEditandoMovId(null);
+      setMovimientos(await apiFianzas.movimientos(fianzaId));
+      await load();
+    } catch (e: any) {
+      await message(e?.mensaje ?? String(e), { title: 'No se pudo guardar el movimiento', kind: 'error' });
+    } finally { setSaving(false); }
   }
 
   async function handleCrearFianza() {
@@ -1012,31 +1166,91 @@ function FianzaBtn({ contratoId }: { contratoId: number }) {
             <div className="flex flex-col gap-3">
               {fianzasList.map(f => (
                 <div key={f.id} className="rounded-md border border-[#30363d]">
-                  <button onClick={() => toggleExpand(f)} className="flex w-full items-center justify-between px-3 py-3 text-left">
-                    <div>
+                  <div className="flex w-full items-center justify-between px-3 py-3">
+                    <button onClick={() => toggleExpand(f)} className="flex-1 text-left">
                       <p className="text-[15px] font-medium text-[#e6edf3]">{TIPO_FIANZA_LABEL[f.tipo] ?? f.tipo}</p>
                       <p className="text-[14px] text-[#8b949e]">
                         Pactado {eur(f.importe_pactado)}
                         {f.organismo_nombre && ` · ${f.organismo_nombre}`}
                       </p>
-                    </div>
+                    </button>
                     <div className="flex items-center gap-2">
                       <Badge variant={ESTADO_FIANZA_VARIANT[f.estado] ?? 'muted'}>{ESTADO_FIANZA_LABEL[f.estado] ?? f.estado}</Badge>
-                      {expandedId === f.id ? <ChevronUp size={16} className="text-[#8b949e]" /> : <ChevronDown size={16} className="text-[#8b949e]" />}
+                      <button onClick={() => abrirEditarFianza(f)} title="Editar fianza" className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]">
+                        <PencilLine size={14} />
+                      </button>
+                      <button onClick={() => toggleExpand(f)} className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d]">
+                        {expandedId === f.id ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                      </button>
                     </div>
-                  </button>
+                  </div>
                   {expandedId === f.id && (
                     <div className="border-t border-[#21262d] px-3 py-3 flex flex-col gap-3">
-                      <div className="flex items-center justify-between text-[14px] text-[#8b949e]">
-                        <span>Saldo con inquilino: <span className="text-[#e6edf3] font-medium">{eur(f.saldo_inquilino)}</span></span>
-                        <span>Saldo en organismo: <span className="text-[#e6edf3] font-medium">{eur(f.saldo_organismo)}</span></span>
-                      </div>
+                      {editandoFianzaId === f.id ? (
+                        <div className="rounded-md border border-[#30363d] p-3 flex flex-col gap-3">
+                          <div className="grid grid-cols-2 gap-2">
+                            <Select label="Tipo de garantía" value={editFianzaForm.tipo} onChange={e => setEditFianzaForm(f2 => ({ ...f2, tipo: e.target.value }))}>
+                              <SelectOption value="fianza_legal">Fianza legal</SelectOption>
+                              <SelectOption value="garantia_adicional">Garantía adicional</SelectOption>
+                              <SelectOption value="aval_bancario">Aval bancario</SelectOption>
+                              <SelectOption value="seguro_impago">Seguro de impago</SelectOption>
+                              <SelectOption value="otro">Otro</SelectOption>
+                            </Select>
+                            <MoneyInput label="Importe pactado (€)" value={editFianzaForm.importe_euros}
+                              onChange={v => setEditFianzaForm(f2 => ({ ...f2, importe_euros: v }))} />
+                          </div>
+                          <Input label="Mensualidades (opcional)" type="number" min="0" step="0.5" value={editFianzaForm.mensualidades}
+                            onChange={e => setEditFianzaForm(f2 => ({ ...f2, mensualidades: e.target.value }))} placeholder="1" />
+                          <Input label="Notas (opcional)" value={editFianzaForm.notas}
+                            onChange={e => setEditFianzaForm(f2 => ({ ...f2, notas: e.target.value }))} />
+                          <div className="flex items-center justify-end gap-2">
+                            <Button size="sm" variant="secondary" onClick={() => setEditandoFianzaId(null)}>Cancelar</Button>
+                            <Button size="sm" variant="primary" onClick={() => handleGuardarFianza(f.id)} disabled={saving}>
+                              {saving ? 'Guardando…' : 'Guardar cambios'}
+                            </Button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between text-[14px] text-[#8b949e]">
+                          <span>Saldo con inquilino: <span className="text-[#e6edf3] font-medium">{eur(f.saldo_inquilino)}</span></span>
+                          <span>Saldo en organismo: <span className="text-[#e6edf3] font-medium">{eur(f.saldo_organismo)}</span></span>
+                        </div>
+                      )}
                       {movimientos.length > 0 && (
-                        <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d]">
-                          {movimientos.map(m => (
+                        <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d]" style={{ padding: '8px 0' }}>
+                          {movimientos.map(m => editandoMovId === m.id ? (
+                            <div key={m.id} className="flex flex-col gap-2 px-3 py-3">
+                              <div className="grid grid-cols-2 gap-2">
+                                <Select label="Movimiento" value={editMovForm.tipo} onChange={e => setEditMovForm(f2 => ({ ...f2, tipo: e.target.value }))}>
+                                  <SelectOption value="recibida_inquilino">Recibida del inquilino</SelectOption>
+                                  <SelectOption value="depositada_organismo">Depositada en organismo</SelectOption>
+                                  <SelectOption value="recuperada_organismo">Recuperada del organismo</SelectOption>
+                                  <SelectOption value="devuelta_inquilino">Devuelta al inquilino</SelectOption>
+                                  <SelectOption value="retenida">Retenida</SelectOption>
+                                </Select>
+                                <Input label="Fecha" type="date" value={editMovForm.fecha} onChange={e => setEditMovForm(f2 => ({ ...f2, fecha: e.target.value }))} />
+                              </div>
+                              <div className="grid grid-cols-2 gap-2">
+                                <MoneyInput label="Importe (€)" value={editMovForm.importe_euros}
+                                  onChange={v => setEditMovForm(f2 => ({ ...f2, importe_euros: v }))} />
+                                <Input label="Motivo (opcional)" value={editMovForm.motivo} onChange={e => setEditMovForm(f2 => ({ ...f2, motivo: e.target.value }))} />
+                              </div>
+                              <div className="flex items-center justify-end gap-2">
+                                <Button size="sm" variant="secondary" onClick={() => setEditandoMovId(null)}>Cancelar</Button>
+                                <Button size="sm" variant="primary" onClick={() => handleGuardarMovimiento(f.id, m.id)} disabled={saving}>
+                                  {saving ? 'Guardando…' : 'Guardar'}
+                                </Button>
+                              </div>
+                            </div>
+                          ) : (
                             <div key={m.id} className="flex items-center justify-between px-3 py-2 text-[14px]">
                               <span className="text-[#8b949e]">{TIPO_MOV_LABEL[m.tipo] ?? m.tipo} · {m.fecha}</span>
-                              <span className="text-[#e6edf3] font-medium">{eur(m.importe)}</span>
+                              <div className="flex items-center gap-2">
+                                <span className="text-[#e6edf3] font-medium">{eur(m.importe)}</span>
+                                <button onClick={() => abrirEditarMov(m)} title="Editar movimiento" className="flex h-6 w-6 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]">
+                                  <PencilLine size={13} />
+                                </button>
+                              </div>
                             </div>
                           ))}
                         </div>
@@ -1111,7 +1325,57 @@ const ESTADO_REV_VARIANT: Record<string, 'ok'|'warn'|'default'|'muted'|'danger'>
   pendiente: 'warn', confirmada: 'ok', descartada: 'muted',
 };
 
-function RevisionRentaBtn({ contratoId, rentaActual }: { contratoId: number; rentaActual: number | null }) {
+/** Entrada en vigor de la Ley 12/2023 (derecho a la vivienda): los contratos
+ * firmados desde esta fecha se actualizan con el IRAV; los anteriores, con
+ * el IPC general interanual. */
+const UMBRAL_IRAV = '2023-05-26';
+
+type MetodoRev = 'ipc' | 'irav';
+
+interface MetodoRevState { pct: string; periodo: string; loading: boolean; error: string }
+
+function MetodoRevisionCard({
+  nombre, aplica, estado, importe, onFetch, onPctChange, onUsar,
+}: {
+  nombre:       string;
+  aplica:       boolean;
+  estado:       MetodoRevState;
+  importe:      number | null;
+  onFetch:      () => void;
+  onPctChange:  (v: string) => void;
+  onUsar:       () => void;
+}) {
+  return (
+    <div
+      className={aplica ? 'rounded-xl border-2 border-[#58a6ff] bg-[#58a6ff]/10 flex flex-col gap-2' : 'rounded-xl border-2 border-[#30363d] bg-[#161b22] flex flex-col gap-2'}
+      style={{ padding: '14px' }}
+    >
+      <div className="flex items-center justify-between">
+        <p className="text-[14px] font-semibold text-[#e6edf3]">{nombre}</p>
+        {aplica && <Badge variant="ok">Aplica</Badge>}
+      </div>
+      <div className="flex items-center gap-2">
+        <div className="w-20">
+          <Input type="number" step="0.01" value={estado.pct} onChange={e => onPctChange(e.target.value)} placeholder="%" />
+        </div>
+        <span className="text-[14px] text-[#8b949e]">%</span>
+        <button type="button" onClick={onFetch} disabled={estado.loading} className="text-[14px] text-[#58a6ff] hover:underline disabled:opacity-50">
+          {estado.loading ? 'Consultando…' : 'Obtener del INE'}
+        </button>
+      </div>
+      {estado.periodo && <p className="text-[13px] text-[#484f58]">Dato de {estado.periodo}</p>}
+      {estado.error && <p className="text-[13px] text-[#f85149]">{estado.error}</p>}
+      <p className="text-[14px] text-[#8b949e]">
+        Importe resultante: <span className="text-[#e6edf3] font-medium">{importe != null ? eur(importe) : '—'}</span>
+      </p>
+      <Button size="sm" variant="secondary" type="button" onClick={onUsar} disabled={importe == null} className="self-start">
+        Usar este valor
+      </Button>
+    </div>
+  );
+}
+
+function RevisionRentaBtn({ contratoId, rentaActual, fechaReferencia }: { contratoId: number; rentaActual: number | null; fechaReferencia: string | null }) {
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [lista, setLista] = useState<RevisionRentaItem[]>([]);
@@ -1125,6 +1389,40 @@ function RevisionRentaBtn({ contratoId, rentaActual }: { contratoId: number; ren
   const [confirmandoId, setConfirmandoId] = useState<number | null>(null);
   const [confirmarForm, setConfirmarForm] = useState({ fecha_efecto: '', importe_euros: '' });
   const [saving, setSaving] = useState(false);
+
+  const metodoAplicable: MetodoRev = fechaReferencia && fechaReferencia >= UMBRAL_IRAV ? 'irav' : 'ipc';
+  const [metodos, setMetodos] = useState<Record<MetodoRev, MetodoRevState>>({
+    ipc:  { pct: '', periodo: '', loading: false, error: '' },
+    irav: { pct: '', periodo: '', loading: false, error: '' },
+  });
+
+  function importeMetodo(tipo: MetodoRev): number | null {
+    const pct = parseFloat(metodos[tipo].pct);
+    if (rentaActual == null || Number.isNaN(pct)) return null;
+    return Math.round(rentaActual * (1 + pct / 100));
+  }
+
+  async function fetchMetodo(tipo: MetodoRev) {
+    setMetodos(m => ({ ...m, [tipo]: { ...m[tipo], loading: true, error: '' } }));
+    try {
+      const r = tipo === 'ipc' ? await apiRevisiones.obtener_ipc() : await apiRevisiones.obtener_irav();
+      setMetodos(m => ({ ...m, [tipo]: { pct: String(r.valor), periodo: r.periodo, loading: false, error: '' } }));
+    } catch (e: any) {
+      setMetodos(m => ({ ...m, [tipo]: { ...m[tipo], loading: false, error: e?.mensaje ?? String(e) } }));
+    }
+  }
+
+  function aplicarMetodo(tipo: MetodoRev) {
+    const importe = importeMetodo(tipo);
+    if (importe == null) return;
+    const nombre = tipo === 'ipc' ? 'IPC general' : 'IRAV';
+    const { pct, periodo } = metodos[tipo];
+    setNuevaForm(f => ({
+      ...f,
+      importe_propuesto_euros: (importe / 100).toFixed(2),
+      indice_referencia: `${nombre} ${pct}%${periodo ? ` (${periodo})` : ''}`,
+    }));
+  }
 
   async function load() {
     setLoading(true);
@@ -1195,7 +1493,7 @@ function RevisionRentaBtn({ contratoId, rentaActual }: { contratoId: number; ren
                 <p className="text-[14px] text-[#484f58]">Sin revisiones registradas todavía.</p>
               )}
               {lista.map(r => (
-                <div key={r.id} className="rounded-md border border-[#30363d] p-3 flex flex-col gap-2">
+                <div key={r.id} className="rounded-xl border-2 border-[#484f58] bg-[#161b22] shadow-md flex flex-col gap-3" style={{ padding: '16px' }}>
                   <div className="flex items-center justify-between">
                     <div>
                       <p className="text-[15px] font-medium text-[#e6edf3]">
@@ -1246,7 +1544,30 @@ function RevisionRentaBtn({ contratoId, rentaActual }: { contratoId: number; ren
               ))}
 
               {nuevaOpen ? (
-                <div className="rounded-md border border-[#30363d] p-3 flex flex-col gap-3">
+                <div className="rounded-xl border-2 border-[#484f58] bg-[#161b22] shadow-md flex flex-col gap-3" style={{ padding: '16px' }}>
+                  <div>
+                    <p className="text-[14px] font-semibold text-[#e6edf3]">Métodos de actualización</p>
+                    <p className="text-[13px] text-[#8b949e]">
+                      Según la fecha de referencia del contrato ({fechaReferencia ?? 'sin fecha'}), aplica el método
+                      resaltado — IRAV para firmas desde el {UMBRAL_IRAV}, IPC general para las anteriores.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <MetodoRevisionCard
+                      nombre="IPC general" aplica={metodoAplicable === 'ipc'} estado={metodos.ipc}
+                      importe={importeMetodo('ipc')}
+                      onFetch={() => fetchMetodo('ipc')}
+                      onPctChange={v => setMetodos(m => ({ ...m, ipc: { ...m.ipc, pct: v } }))}
+                      onUsar={() => aplicarMetodo('ipc')}
+                    />
+                    <MetodoRevisionCard
+                      nombre="IRAV" aplica={metodoAplicable === 'irav'} estado={metodos.irav}
+                      importe={importeMetodo('irav')}
+                      onFetch={() => fetchMetodo('irav')}
+                      onPctChange={v => setMetodos(m => ({ ...m, irav: { ...m.irav, pct: v } }))}
+                      onUsar={() => aplicarMetodo('irav')}
+                    />
+                  </div>
                   <div className="grid grid-cols-2 gap-2">
                     <Input label="Fecha prevista" type="date" value={nuevaForm.fecha_prevista}
                       onChange={e => setNuevaForm(f => ({ ...f, fecha_prevista: e.target.value }))} />

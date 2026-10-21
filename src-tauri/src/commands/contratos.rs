@@ -11,6 +11,7 @@ pub struct ContratoListItem {
     pub codigo:             String,
     pub tipo:               String,
     pub estado:             String,
+    pub fecha_firma:        Option<String>,
     pub fecha_inicio:       String,
     pub fecha_fin_prevista: Option<String>,
     pub fecha_fin_real:     Option<String>,
@@ -18,6 +19,8 @@ pub struct ContratoListItem {
     pub inmueble_codigo:    Option<String>,
     pub inmueble_nombre:    Option<String>,
     pub inmueble_direccion: Option<String>,
+    // inmuebles accesorios (además del principal), "CÓDIGO — nombre" separados por coma
+    pub inmuebles_extra:    Option<String>,
     // join: arrendatario principal
     pub arrendatario_id:    Option<i64>,
     pub arrendatario_nombre: Option<String>,
@@ -51,6 +54,8 @@ pub struct ContratoDetalle {
     pub modificado_en:             String,
     // joins / calculado — solo los rellena obtener_contrato, no crear_contrato_basico
     pub inmueble_id:               Option<i64>,
+    /// ids de inmuebles accesorios vinculados al contrato (además del principal)
+    pub inmuebles_adicionales:     Vec<i64>,
     pub arrendatario_id:           Option<i64>,
     pub renta_importe:             Option<i64>,
     /// Cuenta bancaria en la que debe cobrar este contrato; si es None, se
@@ -70,6 +75,9 @@ pub struct ContratoBasicoInput {
     pub fecha_inicio:       String,
     pub fecha_fin_prevista: Option<String>,
     pub inmueble_id:        i64,
+    /// ids de inmuebles accesorios vinculados al mismo contrato (garaje, trastero…)
+    #[serde(default)]
+    pub inmuebles_adicionales: Vec<i64>,
     pub arrendatario_id:    i64,
     pub renta_importe:      i64,   // céntimos
     pub dia_vencimiento:    Option<i64>,
@@ -79,6 +87,29 @@ pub struct ContratoBasicoInput {
     pub iva_defecto:        Option<i64>,    // centésimas
     pub retencion_defecto:  Option<i64>,    // centésimas
     pub notas:              Option<String>,
+}
+
+/// Inserta las filas accesorias de `contrato_inmueble` (es_principal = 0),
+/// descartando duplicados y el propio inmueble principal.
+fn vincular_inmuebles_adicionales(
+    conn: &rusqlite::Connection,
+    contrato_id: i64,
+    principal_id: i64,
+    fecha_inicio: &str,
+    adicionales: &[i64],
+) -> Result<(), AppError> {
+    let mut vistos = std::collections::HashSet::new();
+    for &iid in adicionales {
+        if iid == principal_id || !vistos.insert(iid) {
+            continue;
+        }
+        conn.execute(
+            "INSERT INTO contrato_inmueble (contrato_id, inmueble_id, es_principal, fecha_inicio)
+             VALUES (?1, ?2, 0, ?3)",
+            params![contrato_id, iid, fecha_inicio],
+        )?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -98,8 +129,11 @@ pub fn listar_contratos(titular_id: Option<i64>, state: State<DbState>) -> Resul
         String::new()
     };
     let sql = format!("
-        SELECT c.id, c.codigo, c.tipo, c.estado, c.fecha_inicio, c.fecha_fin_prevista, c.fecha_fin_real,
+        SELECT c.id, c.codigo, c.tipo, c.estado, c.fecha_firma, c.fecha_inicio, c.fecha_fin_prevista, c.fecha_fin_real,
                i.codigo, i.nombre, i.direccion,
+               (SELECT GROUP_CONCAT(i3.codigo || ' — ' || COALESCE(i3.nombre, i3.direccion), ', ')
+                FROM contrato_inmueble ci3 JOIN inmueble i3 ON i3.id = ci3.inmueble_id
+                WHERE ci3.contrato_id = c.id AND ci3.es_principal = 0) AS inmuebles_extra,
                pa.arrendatario_id, pa.nombre,
                (SELECT cc.importe FROM contrato_condicion cc
                 WHERE cc.contrato_id = c.id AND cc.concepto = 'renta'
@@ -123,15 +157,17 @@ pub fn listar_contratos(titular_id: Option<i64>, state: State<DbState>) -> Resul
         codigo:              row.get(1)?,
         tipo:                row.get(2)?,
         estado:              row.get(3)?,
-        fecha_inicio:        row.get(4)?,
-        fecha_fin_prevista:  row.get(5)?,
-        fecha_fin_real:      row.get(6)?,
-        inmueble_codigo:     row.get(7)?,
-        inmueble_nombre:     row.get(8)?,
-        inmueble_direccion:  row.get(9)?,
-        arrendatario_id:     row.get(10)?,
-        arrendatario_nombre: row.get(11)?,
-        renta_importe:       row.get(12)?,
+        fecha_firma:         row.get(4)?,
+        fecha_inicio:        row.get(5)?,
+        fecha_fin_prevista:  row.get(6)?,
+        fecha_fin_real:      row.get(7)?,
+        inmueble_codigo:     row.get(8)?,
+        inmueble_nombre:     row.get(9)?,
+        inmueble_direccion:  row.get(10)?,
+        inmuebles_extra:     row.get(11)?,
+        arrendatario_id:     row.get(12)?,
+        arrendatario_nombre: row.get(13)?,
+        renta_importe:       row.get(14)?,
     }))?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
@@ -139,7 +175,7 @@ pub fn listar_contratos(titular_id: Option<i64>, state: State<DbState>) -> Resul
 #[tauri::command]
 pub fn obtener_contrato(id: i64, state: State<DbState>) -> Result<ContratoDetalle, AppError> {
     let conn = state.0.lock().unwrap();
-    conn.query_row(
+    let mut detalle = conn.query_row(
         "SELECT c.id, c.codigo, c.tipo, c.estado, c.fecha_firma, c.fecha_inicio, c.fecha_fin_prevista,
                 c.fecha_posesion, c.fecha_fin_real, c.motivo_fin, c.modalidad_factura,
                 c.dia_vencimiento, c.plazo_pago_dias, c.forma_pago, c.prorratear_primer_mes,
@@ -177,12 +213,22 @@ pub fn obtener_contrato(id: i64, state: State<DbState>) -> Result<ContratoDetall
             creado_en:             row.get(19)?,
             modificado_en:         row.get(20)?,
             inmueble_id:           row.get(21)?,
+            inmuebles_adicionales: Vec::new(),
             arrendatario_id:       row.get(22)?,
             renta_importe:         row.get(23)?,
             cuenta_bancaria_id:    row.get(24)?,
             editable_completo:     row.get(25)?,
         }),
-    ).map_err(AppError::from)
+    ).map_err(AppError::from)?;
+
+    let mut stmt = conn.prepare(
+        "SELECT inmueble_id FROM contrato_inmueble WHERE contrato_id = ?1 AND es_principal = 0",
+    )?;
+    detalle.inmuebles_adicionales = stmt
+        .query_map(params![id], |row| row.get(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+
+    Ok(detalle)
 }
 
 #[tauri::command]
@@ -217,6 +263,7 @@ pub fn crear_contrato_basico(data: ContratoBasicoInput, state: State<DbState>) -
          VALUES (?1, ?2, 1, ?3)",
         params![contrato_id, data.inmueble_id, data.fecha_inicio],
     )?;
+    vincular_inmuebles_adicionales(&conn, contrato_id, data.inmueble_id, &data.fecha_inicio, &data.inmuebles_adicionales)?;
 
     // Vincular arrendatario con 100% de participación
     conn.execute(
@@ -265,6 +312,7 @@ pub fn crear_contrato_basico(data: ContratoBasicoInput, state: State<DbState>) -
             creado_en:             row.get(19)?,
             modificado_en:         row.get(20)?,
             inmueble_id:           Some(data.inmueble_id),
+            inmuebles_adicionales: data.inmuebles_adicionales.clone(),
             arrendatario_id:       Some(data.arrendatario_id),
             renta_importe:         Some(data.renta_importe),
             cuenta_bancaria_id:    None,
@@ -285,6 +333,8 @@ pub struct ContratoBasicoUpdate {
     pub fecha_inicio:       String,
     pub fecha_fin_prevista: Option<String>,
     pub inmueble_id:        i64,
+    #[serde(default)]
+    pub inmuebles_adicionales: Vec<i64>,
     pub arrendatario_id:    i64,
     pub renta_importe:      i64,   // céntimos
     pub dia_vencimiento:    i64,
@@ -327,6 +377,10 @@ pub fn actualizar_contrato_basico(id: i64, data: ContratoBasicoUpdate, state: St
              WHERE id = ?1",
             params![id, data.fecha_fin_prevista, data.dia_vencimiento, data.plazo_pago_dias, data.forma_pago, data.cuenta_bancaria_id, data.notas],
         )?;
+        // Los inmuebles accesorios no afectan a lo ya facturado (la factura solo
+        // referencia al principal), así que sí se pueden añadir/quitar siempre.
+        conn.execute("DELETE FROM contrato_inmueble WHERE contrato_id = ?1 AND es_principal = 0", params![id])?;
+        vincular_inmuebles_adicionales(&conn, id, data.inmueble_id, &data.fecha_inicio, &data.inmuebles_adicionales)?;
         return Ok(());
     }
 
@@ -374,6 +428,7 @@ pub fn actualizar_contrato_basico(id: i64, data: ContratoBasicoUpdate, state: St
         "INSERT INTO contrato_inmueble (contrato_id, inmueble_id, es_principal, fecha_inicio) VALUES (?1,?2,1,?3)",
         params![id, data.inmueble_id, data.fecha_inicio],
     )?;
+    vincular_inmuebles_adicionales(&tx, id, data.inmueble_id, &data.fecha_inicio, &data.inmuebles_adicionales)?;
 
     tx.execute("DELETE FROM contrato_participante WHERE contrato_id = ?1", params![id])?;
     tx.execute(

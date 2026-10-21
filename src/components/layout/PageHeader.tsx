@@ -10,10 +10,10 @@ interface PageHeaderProps {
 export function PageHeader({ title, subtitle, actions, className }: PageHeaderProps) {
   return (
     <div className={cn(
-      'flex items-center justify-between px-8 h-14 shrink-0',
+      'flex items-center justify-between h-14 shrink-0',
       'border-b border-[#30363d]',
       className,
-    )}>
+    )} style={{ paddingLeft: '32px', paddingRight: '27px' }}>
       <div className="flex items-baseline gap-3">
         <h1 className="text-[18px] font-semibold text-[#e6edf3]">{title}</h1>
         {subtitle && (

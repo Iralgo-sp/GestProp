@@ -6,12 +6,68 @@
 /// una nueva fila en `contrato_condicion` (concepto='renta') que pasa a ser
 /// la renta vigente desde su fecha de efecto — la condición anterior no se
 /// borra, queda como historial (ver Modelo de datos · contrato_condicion).
+use std::time::Duration;
+
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::db::DbState;
 use crate::error::AppError;
+
+/// Último valor publicado de una serie del INE (API Tempus3).
+#[derive(Debug, Serialize)]
+pub struct IndiceIneValor {
+    pub valor:   f64,    // variación interanual, en %
+    pub periodo: String, // "YYYY-MM" del dato
+}
+
+fn obtener_serie_ine(serie: &str) -> Result<IndiceIneValor, AppError> {
+    let url = format!("https://servicios.ine.es/wstempus/js/ES/DATOS_SERIE/{serie}?nult=1");
+    let error_conexion = || AppError {
+        codigo:  "INE_ERROR".into(),
+        mensaje: "No se pudo contactar con el INE. Introduce el porcentaje a mano.".into(),
+    };
+    let resp = ureq::get(&url)
+        .timeout(Duration::from_secs(8))
+        .call()
+        .map_err(|_| error_conexion())?;
+    let json: serde_json::Value = resp.into_json().map_err(|_| error_conexion())?;
+    let dato = json.get("Data").and_then(|d| d.as_array()).and_then(|a| a.last());
+    let (valor, anyo, periodo) = match dato {
+        Some(d) => (
+            d.get("Valor").and_then(|v| v.as_f64()),
+            d.get("Anyo").and_then(|v| v.as_i64()),
+            d.get("FK_Periodo").and_then(|v| v.as_i64()),
+        ),
+        None => (None, None, None),
+    };
+    match (valor, anyo, periodo) {
+        (Some(valor), Some(anyo), Some(periodo)) => Ok(IndiceIneValor {
+            valor,
+            periodo: format!("{anyo:04}-{periodo:02}"),
+        }),
+        _ => Err(AppError {
+            codigo:  "INE_ERROR".into(),
+            mensaje: "El INE no devolvió un dato reconocible. Introduce el porcentaje a mano.".into(),
+        }),
+    }
+}
+
+/// IPC general, variación interanual (serie IPC251856). Método de revisión
+/// para contratos firmados antes de la Ley 12/2023.
+#[tauri::command]
+pub fn obtener_ipc_ine() -> Result<IndiceIneValor, AppError> {
+    obtener_serie_ine("IPC251856")
+}
+
+/// IRAV — Índice de Referencia para la Actualización de Alquiler de
+/// Vivienda (serie IRAV1), publicado por el INE desde enero de 2025. Método
+/// de revisión para contratos firmados desde la Ley 12/2023 (26/05/2023).
+#[tauri::command]
+pub fn obtener_irav_ine() -> Result<IndiceIneValor, AppError> {
+    obtener_serie_ine("IRAV1")
+}
 
 #[derive(Debug, Serialize)]
 pub struct RevisionRentaItem {

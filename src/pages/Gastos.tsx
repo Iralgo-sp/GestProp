@@ -150,7 +150,7 @@ export function GastosPage() {
           : undefined}
       />
 
-      <div className="flex items-center gap-1.5 border-b border-[#30363d] px-8 py-2.5 text-[15px]">
+      <div className="flex items-center gap-1.5 border-b border-[#30363d] py-2.5 text-[15px]" style={{ paddingLeft: '32px', paddingRight: '27px' }}>
         <button onClick={() => setTab('gastos')}
           className={`px-2.5 py-1.5 rounded transition-colors ${tab === 'gastos' ? 'bg-[#1f6feb]/20 text-[#58a6ff]' : 'text-[#8b949e] hover:text-[#e6edf3]'}`}>
           Gastos reales
@@ -163,7 +163,7 @@ export function GastosPage() {
 
       {tab === 'gastos' ? (
         <>
-          <div className="border-b border-[#30363d] px-8 py-2.5">
+          <div className="border-b border-[#30363d] py-2.5" style={{ paddingLeft: '32px', paddingRight: '27px' }}>
             <div className="flex items-center h-9 w-72 rounded-md border border-[#30363d] bg-[#0d1117] focus-within:border-[#58a6ff]" style={{ paddingLeft: '10px', paddingRight: '10px' }}>
               <Search size={15} className="text-[#484f58] shrink-0" style={{ marginRight: '8px' }} />
               <input type="text" placeholder="Buscar por descripción, número…" value={search} onChange={e => setSearch(e.target.value)} autoComplete="off"
@@ -180,15 +180,15 @@ export function GastosPage() {
               <table className="w-full text-[16px]">
                 <thead>
                   <tr className="border-b border-[#30363d] text-left">
-                    {['Código','Tipo','Fecha','Descripción','Base','IVA','Total','Pendiente','Estado'].map(h => (
-                      <th key={h} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">{h}</th>
+                    {['Código','Tipo','Fecha','Descripción','Base','IVA','Total','Pendiente','Estado'].map((h, i) => (
+                      <th key={h} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" style={i === 0 ? { paddingLeft: '32px' } : undefined}>{h}</th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
                   {filtered.map(g => (
                     <tr key={g.id} className="border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
-                      <td className="px-8 py-3"><span className="font-mono text-[15px] text-[#8b949e]">{g.codigo}</span></td>
+                      <td className="px-8 py-3" style={{ paddingLeft: '32px' }}><span className="font-mono text-[15px] text-[#8b949e]">{g.codigo}</span></td>
                       <td className="px-8 py-3"><Badge variant="muted">{TIPO_LABEL[g.tipo_documento] ?? g.tipo_documento}</Badge></td>
                       <td className="px-8 py-3 text-[#8b949e]">{g.fecha_documento ?? '—'}</td>
                       <td className="px-8 py-3 max-w-[200px]">
@@ -397,12 +397,12 @@ function PrevisionesPanel() {
     <div className="flex-1 overflow-y-auto">
       {ocurrencias.length > 0 && (
         <section>
-          <h3 className="px-8 py-2.5 text-[13px] font-semibold uppercase tracking-widest text-[#d29922] border-b border-[#21262d] flex items-center gap-2">
+          <h3 className="py-2.5 text-[13px] font-semibold uppercase tracking-widest text-[#d29922] border-b border-[#21262d] flex items-center gap-2" style={{ paddingLeft: '32px' }}>
             <Clock size={14} /> Avisos pendientes de revisión ({ocurrencias.length})
           </h3>
           <div className="flex flex-col divide-y divide-[#21262d]">
             {ocurrencias.map(o => (
-              <div key={o.id} className="flex items-center justify-between px-8 py-3">
+              <div key={o.id} className="flex items-center justify-between py-3" style={{ paddingLeft: '32px', paddingRight: '27px' }}>
                 <div>
                   <p className="text-[#e6edf3] font-medium">{o.descripcion}</p>
                   <p className="text-[14px] text-[#8b949e]">
@@ -430,7 +430,7 @@ function PrevisionesPanel() {
       )}
 
       <section>
-        <div className="flex items-center justify-between px-8 py-2.5 border-b border-[#21262d]">
+        <div className="flex items-center justify-between py-2.5 border-b border-[#21262d]" style={{ paddingLeft: '32px', paddingRight: '27px' }}>
           <h3 className="text-[13px] font-semibold uppercase tracking-widest text-[#484f58]">Previsiones ({previsiones.length})</h3>
           <Button size="sm" variant="primary" onClick={openNew} disabled={activoId === null}><Plus size={15} /> Nueva previsión</Button>
         </div>
@@ -444,15 +444,15 @@ function PrevisionesPanel() {
           <table className="w-full text-[16px]">
             <thead>
               <tr className="text-left">
-                {['Código','Descripción','Importe estimado','Periodicidad','Próximo aviso','Estado',''].map(h => (
-                  <th key={h} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">{h}</th>
+                {['Código','Descripción','Importe estimado','Periodicidad','Próximo aviso','Estado',''].map((h, i) => (
+                  <th key={h} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" style={i === 0 ? { paddingLeft: '32px' } : undefined}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {previsiones.map(p => (
                 <tr key={p.id} className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
-                  <td className="px-8 py-3"><span className="font-mono text-[15px] text-[#8b949e]">{p.codigo}</span></td>
+                  <td className="px-8 py-3" style={{ paddingLeft: '32px' }}><span className="font-mono text-[15px] text-[#8b949e]">{p.codigo}</span></td>
                   <td className="px-8 py-3">
                     <p className="text-[#e6edf3]">{p.descripcion}</p>
                     {(p.proveedor_nombre || p.inmueble_codigo) && (

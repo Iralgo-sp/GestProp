@@ -78,6 +78,8 @@ export interface ContratoBasicoInput {
   fecha_inicio:       string;
   fecha_fin_prevista: string | null;
   inmueble_id:        number;
+  /** ids de inmuebles accesorios vinculados al mismo contrato (garaje, trastero…) */
+  inmuebles_adicionales?: number[];
   arrendatario_id:    number;
   renta_importe:      number; // céntimos
   dia_vencimiento?:   number;
@@ -94,6 +96,7 @@ export interface ContratoBasicoUpdate {
   fecha_inicio:       string;
   fecha_fin_prevista: string | null;
   inmueble_id:        number;
+  inmuebles_adicionales: number[];
   arrendatario_id:    number;
   renta_importe:      number; // céntimos
   dia_vencimiento:    number;
@@ -144,12 +147,20 @@ export interface RevisionRentaInput {
   motivo:             string | null;
 }
 
+/** Último dato publicado de una serie del INE (IPC general o IRAV). */
+export interface IndiceIneValor {
+  valor:   number; // variación interanual, en %
+  periodo: string; // "YYYY-MM" del dato
+}
+
 export const revisiones = {
   listar:    (contratoId: number) => invoke<RevisionRentaItem[]>('listar_revisiones_contrato', { contratoId }),
   crear:     (data: RevisionRentaInput) => invoke<void>('crear_revision', { data }),
   confirmar: (id: number, importeConfirmado: number, fechaEfecto: string) =>
     invoke<void>('confirmar_revision', { data: { id, importeConfirmado, fechaEfecto } }),
   descartar: (id: number, motivo?: string | null) => invoke<void>('descartar_revision', { id, motivo: motivo ?? null }),
+  obtener_ipc:  () => invoke<IndiceIneValor>('obtener_ipc_ine'),
+  obtener_irav: () => invoke<IndiceIneValor>('obtener_irav_ine'),
 };
 
 // ── Facturación ───────────────────────────────────────────────
@@ -508,8 +519,22 @@ export interface FianzaMovimientoItem {
   motivo:  string | null;
 }
 
+export interface FianzaUpdate {
+  tipo:            string;
+  importe_pactado: number; // céntimos
+  mensualidades?:  number | null;
+  notas?:          string | null;
+}
+
 export interface MovimientoFianzaInput {
   fianza_id: number;
+  tipo:      string;
+  fecha:     string;
+  importe:   number; // céntimos
+  motivo?:   string | null;
+}
+
+export interface MovimientoFianzaUpdate {
   tipo:      string;
   fecha:     string;
   importe:   number; // céntimos
@@ -519,8 +544,10 @@ export interface MovimientoFianzaInput {
 export const fianzas = {
   listar_contrato: (contratoId: number) => invoke<FianzaListItem[]>('listar_fianzas_contrato', { contratoId }),
   crear:           (data: FianzaInput)  => invoke<void>('crear_fianza', { data }),
+  actualizar:      (id: number, data: FianzaUpdate) => invoke<void>('actualizar_fianza', { id, data }),
   movimientos:     (fianzaId: number)   => invoke<FianzaMovimientoItem[]>('listar_movimientos_fianza', { fianzaId }),
   registrar_movimiento: (data: MovimientoFianzaInput) => invoke<void>('registrar_movimiento_fianza', { data }),
+  actualizar_movimiento: (id: number, data: MovimientoFianzaUpdate) => invoke<void>('actualizar_movimiento_fianza', { id, data }),
 };
 
 // ── Documentos adjuntos ───────────────────────────────────────

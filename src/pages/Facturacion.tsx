@@ -120,7 +120,7 @@ export function FacturacionPage() {
         subtitle={loading ? '' : `${filtered.length} factura${filtered.length !== 1 ? 's' : ''}`}
       />
 
-      <div className="border-b border-[#30363d] px-8 py-2.5 flex items-center gap-3">
+      <div className="border-b border-[#30363d] py-2.5 flex items-center gap-3" style={{ paddingLeft: '32px', paddingRight: '27px' }}>
         <div className="flex items-center h-9 w-72 rounded-md border border-[#30363d] bg-[#0d1117] focus-within:border-[#58a6ff]" style={{ paddingLeft: '10px', paddingRight: '10px' }}>
           <Search size={15} className="text-[#484f58] shrink-0" style={{ marginRight: '8px' }} />
           <input type="text" placeholder="Buscar factura, arrendatario…" value={search} onChange={e => setSearch(e.target.value)} autoComplete="off"
@@ -150,8 +150,10 @@ export function FacturacionPage() {
           <table className="w-full text-[16px]">
             <thead>
               <tr className="border-b border-[#30363d] text-left">
-                {['Número','Fecha emisión','Período','Inmueble / Arrendatario','Importe','Pendiente','Estado',''].map(h => (
-                  <th key={h} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">{h}</th>
+                {['Número','Fecha emisión','Período','Inmueble / Arrendatario','Importe','Pendiente','Estado',''].map((h, i) => (
+                  <th key={h} className={`px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58] ${
+                    h === 'Importe' || h === 'Pendiente' ? 'text-right' : ''
+                  }`} style={i === 0 ? { paddingLeft: '32px' } : undefined}>{h}</th>
                 ))}
               </tr>
             </thead>
@@ -161,7 +163,7 @@ export function FacturacionPage() {
                 return (
                   <tr key={f.id} onClick={() => setSelectedId(f.id)}
                     className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors cursor-pointer">
-                    <td className="px-8 py-3">
+                    <td className="px-8 py-3" style={{ paddingLeft: '32px' }}>
                       <span className="font-mono text-[15px] text-[#e6edf3] font-medium">
                         {f.numero_completo ?? f.codigo}
                       </span>
@@ -396,7 +398,7 @@ function FacturaDetailDialog({ facturaId, onClose, onNavigate, onChanged }: {
                   </button>
                 )}
               </div>
-              <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d]">
+              <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d]" style={{ padding: '8px 0' }}>
                 {lineas.map(l => (
                   <div key={l.id} className="flex items-center justify-between gap-3 px-3 py-2.5 text-[15px]">
                     <div className="flex-1 min-w-0">

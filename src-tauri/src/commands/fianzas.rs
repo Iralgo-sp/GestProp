@@ -31,6 +31,14 @@ pub struct FianzaInput {
     pub notas:           Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct FianzaUpdate {
+    pub tipo:            String,
+    pub importe_pactado: i64,  // céntimos
+    pub mensualidades:   Option<f64>,
+    pub notas:           Option<String>,
+}
+
 #[derive(Debug, Serialize)]
 pub struct FianzaMovimientoItem {
     pub id:      i64,
@@ -47,6 +55,14 @@ pub struct MovimientoFianzaInput {
     pub fecha:     String,
     pub importe:   i64,  // céntimos
     pub motivo:    Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct MovimientoFianzaUpdate {
+    pub tipo:    String,
+    pub fecha:   String,
+    pub importe: i64,  // céntimos
+    pub motivo:  Option<String>,
 }
 
 fn recalcular_estado_fianza(conn: &Connection, fianza_id: i64) -> rusqlite::Result<()> {
@@ -130,6 +146,18 @@ pub fn crear_fianza(data: FianzaInput, state: State<DbState>) -> Result<(), AppE
 }
 
 #[tauri::command]
+pub fn actualizar_fianza(id: i64, data: FianzaUpdate, state: State<DbState>) -> Result<(), AppError> {
+    let conn = state.0.lock().unwrap();
+    conn.execute(
+        "UPDATE fianza SET tipo = ?2, importe_pactado = ?3, mensualidades = ?4, notas = ?5,
+             modificado_en = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id = ?1",
+        params![id, data.tipo, data.importe_pactado, data.mensualidades, data.notas],
+    )?;
+    Ok(())
+}
+
+#[tauri::command]
 pub fn listar_movimientos_fianza(fianza_id: i64, state: State<DbState>) -> Result<Vec<FianzaMovimientoItem>, AppError> {
     let conn = state.0.lock().unwrap();
     let mut stmt = conn.prepare(
@@ -149,5 +177,19 @@ pub fn registrar_movimiento_fianza(data: MovimientoFianzaInput, state: State<DbS
         params![data.fianza_id, data.tipo, data.fecha, data.importe, data.motivo],
     )?;
     recalcular_estado_fianza(&conn, data.fianza_id)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn actualizar_movimiento_fianza(id: i64, data: MovimientoFianzaUpdate, state: State<DbState>) -> Result<(), AppError> {
+    let conn = state.0.lock().unwrap();
+    let fianza_id: i64 = conn.query_row(
+        "SELECT fianza_id FROM fianza_movimiento WHERE id = ?1", params![id], |r| r.get(0),
+    )?;
+    conn.execute(
+        "UPDATE fianza_movimiento SET tipo = ?2, fecha = ?3, importe = ?4, motivo = ?5 WHERE id = ?1",
+        params![id, data.tipo, data.fecha, data.importe, data.motivo],
+    )?;
+    recalcular_estado_fianza(&conn, fianza_id)?;
     Ok(())
 }
