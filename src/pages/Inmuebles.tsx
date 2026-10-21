@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/dialog';
 import { confirm, message } from '@/components/ui/confirm-dialog';
 import { inmuebles as api, incidencias as apiInc, proveedores as apiProv, type IncidenciaItem } from '@/api';
+import { fDate } from '@/lib/utils';
 import { DocumentosBtn } from '@/components/ui/documentos-panel';
 import type { Inmueble, InmuebleInput, EstadoOcupacion, TipoInmueble, Proveedor } from '@/types';
 import { useTitular } from '@/context/TitularContext';
@@ -861,7 +862,7 @@ function IncidenciasBtn({ inmuebleId, codigo }: { inmuebleId: number; codigo: st
                     <div>
                       <p className="text-[15px] text-[#e6edf3]">{inc.descripcion}</p>
                       <p className="text-[14px] text-[#8b949e] mt-0.5">
-                        {inc.fecha_apertura}
+                        {fDate(inc.fecha_apertura)}
                         {inc.proveedor_nombre && ` · ${inc.proveedor_nombre}`}
                       </p>
                     </div>

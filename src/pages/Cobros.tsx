@@ -12,7 +12,7 @@ import {
   type CobroListItem, type FacturaListItem, type CobroAsignacionItem,
 } from '@/api';
 import { useTitular } from '@/context/TitularContext';
-import { eur } from '@/lib/utils';
+import { eur, fDate } from '@/lib/utils';
 
 const MEDIO_LABEL: Record<string, string> = {
   transferencia: 'Transferencia',
@@ -118,7 +118,7 @@ export function CobrosPage() {
                       return (
                         <tr key={f.id} className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
                           <td className="px-8 py-3" style={{ paddingLeft: '32px' }}><span className="font-mono text-[15px] text-[#e6edf3] font-medium">{f.numero_completo ?? f.codigo}</span></td>
-                          <td className={`px-8 py-3 ${vencida ? 'text-[#f85149]' : 'text-[#8b949e]'}`}>{f.fecha_vencimiento ?? '—'}</td>
+                          <td className={`px-8 py-3 ${vencida ? 'text-[#f85149]' : 'text-[#8b949e]'}`}>{fDate(f.fecha_vencimiento)}</td>
                           <td className="px-8 py-3">
                             {f.inmueble_direccion && <p className="text-[14px] text-[#484f58]">{f.inmueble_direccion}</p>}
                             <p className="text-[#e6edf3]">{f.arrendatario_nombre ?? '—'}</p>
@@ -157,7 +157,7 @@ export function CobrosPage() {
                     {cobrosFiltrados.map(c => (
                       <tr key={c.id} className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
                         <td className="px-8 py-3" style={{ paddingLeft: '32px' }}><span className="font-mono text-[15px] text-[#8b949e]">{c.codigo}</span></td>
-                        <td className="px-8 py-3 text-[#8b949e]">{c.fecha}</td>
+                        <td className="px-8 py-3 text-[#8b949e]">{fDate(c.fecha)}</td>
                         <td className="px-8 py-3 tabular-nums font-medium text-[#e6edf3]">{eur(c.importe)}</td>
                         <td className="px-8 py-3"><Badge variant="muted">{MEDIO_LABEL[c.medio] ?? c.medio}</Badge></td>
                         <td className="px-8 py-3 font-mono text-[15px] text-[#8b949e]">{c.referencia ?? '—'}</td>
@@ -384,7 +384,7 @@ function AsignarCobroBtn({ cobro, onDone }: { cobro: CobroListItem; onDone: () =
                       <div key={a.id} className="flex items-center justify-between px-3 py-2.5 text-[15px]">
                         <div>
                           <span className="font-mono text-[#8b949e]">{a.factura_numero ?? '—'}</span>
-                          <span className="ml-2 text-[#484f58]">{a.fecha}</span>
+                          <span className="ml-2 text-[#484f58]">{fDate(a.fecha)}</span>
                           {a.anulada && <Badge variant="muted">Anulada</Badge>}
                         </div>
                         <div className="flex items-center gap-2">

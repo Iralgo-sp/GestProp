@@ -12,13 +12,14 @@ import {
 } from '@/api';
 import { useTitular } from '@/context/TitularContext';
 import { validarIban } from '@/lib/validaciones';
+import { fDate } from '@/lib/utils';
 import { useTema, TEMA_LABEL, TEMA_MUESTRAS, type Tema } from '@/context/ThemeContext';
 
 const CAMPOS = [
   { key: 'factura_pie',       label: 'Texto en pie de factura',              tipo: 'text',  grupo: 'Facturación' },
   { key: 'factura_vencimiento_dias', label: 'Días de vencimiento por defecto', tipo: 'number', grupo: 'Facturación' },
-  { key: 'alerta_revision_dias', label: 'Días de antelación — revisiones de renta', tipo: 'number', grupo: 'Alertas' },
-  { key: 'alerta_vencimiento_dias', label: 'Días de antelación — contratos por vencer', tipo: 'number', grupo: 'Alertas' },
+  { key: 'dias_aviso_revision_renta',         label: 'Días de antelación — revisiones de renta',     tipo: 'number', grupo: 'Alertas' },
+  { key: 'dias_aviso_vencimiento_contrato',   label: 'Días de antelación — contratos por vencer',    tipo: 'number', grupo: 'Alertas' },
 ] as const;
 
 const GRUPOS = ['Facturación', 'Alertas'] as const;
@@ -635,7 +636,7 @@ function BackupSection() {
           {manifest && (
             <>
               <p className="text-[14px] text-[#8b949e] mb-3">
-                Backup del {manifest.fecha_exportacion.slice(0, 10)}
+                Backup del {fDate(manifest.fecha_exportacion)}
                 {' · '}{manifest.titulares_incluidos.length} titular{manifest.titulares_incluidos.length !== 1 ? 'es' : ''}
                 {manifest.archivos_count > 0 && (
                   <> · {manifest.archivos_count} doc{manifest.archivos_count !== 1 ? 's' : ''} adjunto{manifest.archivos_count !== 1 ? 's' : ''}</>

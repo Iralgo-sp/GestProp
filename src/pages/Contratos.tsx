@@ -18,7 +18,7 @@ import {
 } from '@/api';
 import type { Inmueble, Arrendatario } from '@/types';
 import { useTitular } from '@/context/TitularContext';
-import { eur, eurMc, finDeMes } from '@/lib/utils';
+import { eur, eurMc, finDeMes, fDate } from '@/lib/utils';
 import { DocumentosBtn } from '@/components/ui/documentos-panel';
 
 // ── Tipos locales (del backend económico simplificado) ────────
@@ -542,9 +542,9 @@ function ContratoRow({
       <td className="px-8 py-3">
         <div className="flex items-center gap-1.5 text-[15px] text-[#8b949e]">
           <Calendar size={13} className="opacity-50" />
-          {c.fecha_inicio}
+          {fDate(c.fecha_inicio)}
           {(c.fecha_fin_prevista || c.fecha_fin_real) && (
-            <><ArrowRight size={12} />{c.fecha_fin_real ?? c.fecha_fin_prevista}</>
+            <><ArrowRight size={12} />{fDate(c.fecha_fin_real ?? c.fecha_fin_prevista)}</>
           )}
         </div>
       </td>
@@ -1396,7 +1396,7 @@ function FianzaBtn({ contratoId }: { contratoId: number }) {
                             </div>
                           ) : (
                             <div key={m.id} className="flex items-center justify-between px-3 py-2 text-[14px]">
-                              <span className="text-[#8b949e]">{TIPO_MOV_LABEL[m.tipo] ?? m.tipo} · {m.fecha}</span>
+                              <span className="text-[#8b949e]">{TIPO_MOV_LABEL[m.tipo] ?? m.tipo} · {fDate(m.fecha)}</span>
                               <div className="flex items-center gap-2">
                                 <span className="text-[#e6edf3] font-medium">{eur(m.importe)}</span>
                                 <button onClick={() => abrirEditarMov(m)} title="Editar movimiento" className="flex h-6 w-6 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]">
@@ -1649,7 +1649,7 @@ function RevisionRentaBtn({ contratoId, rentaActual, fechaReferencia }: { contra
                   <div className="flex items-center justify-between">
                     <div>
                       <p className="text-[15px] font-medium text-[#e6edf3]">
-                        {r.fecha_efecto ?? r.fecha_prevista}
+                        {fDate(r.fecha_efecto ?? r.fecha_prevista)}
                         {r.indice_referencia && <span className="text-[#8b949e] font-normal"> · {r.indice_referencia}</span>}
                       </p>
                       <p className="text-[14px] text-[#8b949e]">
@@ -1700,7 +1700,7 @@ function RevisionRentaBtn({ contratoId, rentaActual, fechaReferencia }: { contra
                   <div>
                     <p className="text-[14px] font-semibold text-[#e6edf3]">Métodos de actualización</p>
                     <p className="text-[13px] text-[#8b949e]">
-                      Según la fecha de referencia del contrato ({fechaReferencia ?? 'sin fecha'}), aplica el método
+                      Según la fecha de referencia del contrato ({fechaReferencia ? fDate(fechaReferencia) : 'sin fecha'}), aplica el método
                       resaltado — IRAV para firmas desde el {UMBRAL_IRAV}, IPC general para las anteriores.
                     </p>
                   </div>

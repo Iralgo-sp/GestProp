@@ -430,7 +430,15 @@ pub fn emitir_factura(id: i64, fecha_emision: Option<String>, app: tauri::AppHan
         params![titular_id, codigo_serie, ejercicio],
         |row| row.get(0),
     ) {
-        Ok(sid) => sid,
+        Ok(sid) => {
+            // Si el prefijo de la config cambió respecto al de la serie existente,
+            // actualizar para que las nuevas emisiones reflejen el prefijo actual.
+            conn.execute(
+                "UPDATE serie_factura SET prefijo = ?2 WHERE id = ?1 AND prefijo != ?2",
+                params![sid, prefijo_nueva],
+            )?;
+            sid
+        }
         Err(rusqlite::Error::QueryReturnedNoRows) => {
             conn.execute(
                 "INSERT INTO serie_factura (titular_id, codigo, prefijo, tipo, ejercicio, ultimo_numero, activa)

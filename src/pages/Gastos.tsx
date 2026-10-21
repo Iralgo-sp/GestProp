@@ -16,7 +16,7 @@ import {
 } from '@/api';
 import type { Proveedor } from '@/types';
 import { useTitular } from '@/context/TitularContext';
-import { eur } from '@/lib/utils';
+import { eur, fDate } from '@/lib/utils';
 
 const TIPO_LABEL: Record<string, string> = {
   factura:             'Factura',
@@ -190,7 +190,7 @@ export function GastosPage() {
                     <tr key={g.id} className="border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
                       <td className="px-8 py-3" style={{ paddingLeft: '32px' }}><span className="font-mono text-[15px] text-[#8b949e]">{g.codigo}</span></td>
                       <td className="px-8 py-3"><Badge variant="muted">{TIPO_LABEL[g.tipo_documento] ?? g.tipo_documento}</Badge></td>
-                      <td className="px-8 py-3 text-[#8b949e]">{g.fecha_documento ?? '—'}</td>
+                      <td className="px-8 py-3 text-[#8b949e]">{fDate(g.fecha_documento)}</td>
                       <td className="px-8 py-3 max-w-[200px]">
                         {g.numero_documento && <p className="font-mono text-[14px] text-[#484f58]">{g.numero_documento}</p>}
                         <p className="text-[#e6edf3] truncate">{g.descripcion ?? '—'}</p>
@@ -406,7 +406,7 @@ function PrevisionesPanel() {
                 <div>
                   <p className="text-[#e6edf3] font-medium">{o.descripcion}</p>
                   <p className="text-[14px] text-[#8b949e]">
-                    Previsto {o.fecha_prevista}
+                    Previsto {fDate(o.fecha_prevista)}
                     {o.inmueble_codigo && ` · ${o.inmueble_codigo}`}
                     {o.proveedor_nombre && ` · ${o.proveedor_nombre}`}
                     {' · '}{eur(o.importe_estimado)}

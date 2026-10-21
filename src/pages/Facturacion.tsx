@@ -11,7 +11,7 @@ import {
   facturas as api,
   type FacturaDetalle, type FacturaLineaItem,
 } from '@/api';
-import { eur } from '@/lib/utils';
+import { eur, fDate } from '@/lib/utils';
 import { useTitular } from '@/context/TitularContext';
 
 // ── Tipo local (FacturaListItem del backend) ──────────────────
@@ -153,7 +153,7 @@ export function FacturacionPage() {
                 {['Número','Fecha emisión','Período','Inmueble / Arrendatario','Importe','Pendiente','Estado',''].map((h, i) => (
                   <th key={h} className={`px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58] ${
                     h === 'Importe' || h === 'Pendiente' ? 'text-right' : ''
-                  }`} style={i === 0 ? { paddingLeft: '32px' } : undefined}>{h}</th>
+                  }`} style={i === 0 ? { paddingLeft: '32px' } : h === 'Estado' ? { paddingLeft: '48px' } : undefined}>{h}</th>
                 ))}
               </tr>
             </thead>
@@ -168,7 +168,7 @@ export function FacturacionPage() {
                         {f.numero_completo ?? f.codigo}
                       </span>
                     </td>
-                    <td className="px-8 py-3 text-[#8b949e]">{f.fecha_emision ?? '—'}</td>
+                    <td className="px-8 py-3 text-[#8b949e]">{fDate(f.fecha_emision)}</td>
                     <td className="px-8 py-3 text-[15px] text-[#8b949e]">
                       {f.periodo_desde && f.periodo_hasta
                         ? `${f.periodo_desde} – ${f.periodo_hasta}`
@@ -186,7 +186,7 @@ export function FacturacionPage() {
                     }`}>
                       {f.pendiente <= 0 ? '—' : eur(f.pendiente)}
                     </td>
-                    <td className="px-8 py-3">
+                    <td className="px-8 py-3" style={{ paddingLeft: '48px' }}>
                       <Badge variant={ESTADO_VARIANT[f.estado] ?? 'muted'}>
                         {ESTADO_LABEL[f.estado] ?? f.estado}
                       </Badge>
@@ -410,8 +410,8 @@ function FacturaDetailDialog({ facturaId, onClose, onNavigate, onChanged }: {
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-4 text-[15px]">
-                <div><p className="text-[#484f58]">Fecha de emisión</p><p className="text-[#e6edf3]">{detalle.fecha_emision ?? '—'}</p></div>
-                <div><p className="text-[#484f58]">Vencimiento</p><p className="text-[#e6edf3]">{detalle.fecha_vencimiento ?? '—'}</p></div>
+                <div><p className="text-[#484f58]">Fecha de emisión</p><p className="text-[#e6edf3]">{fDate(detalle.fecha_emision)}</p></div>
+                <div><p className="text-[#484f58]">Vencimiento</p><p className="text-[#e6edf3]">{fDate(detalle.fecha_vencimiento)}</p></div>
               </div>
             )}
 

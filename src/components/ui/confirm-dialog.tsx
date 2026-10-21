@@ -96,7 +96,7 @@ export function ConfirmDialogHost() {
 
   return (
     <Dialog open onOpenChange={v => { if (!v) settle(false); }}>
-      <DialogContent className="max-w-sm">
+      <DialogContent className="max-w-md">
         <div className="flex items-start gap-3">
           <div
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
@@ -104,11 +104,11 @@ export function ConfirmDialogHost() {
           >
             <Icon size={18} style={{ color }} />
           </div>
-          <div className="flex-1 pt-0.5">
+          <div className="flex-1 pt-0.5 min-w-0">
             {current.opts.title && (
               <p className="text-[16px] font-semibold text-[#e6edf3]">{current.opts.title}</p>
             )}
-            <p className="mt-1 text-[15px] leading-relaxed text-[#8b949e]">{current.text}</p>
+            <p className="mt-1 text-[15px] leading-relaxed text-[#8b949e] whitespace-pre-wrap break-all">{current.text}</p>
           </div>
         </div>
         <DialogFooter>

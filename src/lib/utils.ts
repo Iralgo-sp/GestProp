@@ -29,11 +29,11 @@ export function pct(centesimas: number): string {
   return `${Number.isInteger(n) ? n : n.toFixed(2).replace(/\.?0+$/, '')} %`;
 }
 
-/** Formatea fecha ISO a dd/mm/aaaa */
+/** Formatea fecha ISO a dd-mm-aaaa */
 export function fDate(iso: string | null | undefined): string {
   if (!iso) return '—';
   const [y, m, d] = iso.substring(0, 10).split('-');
-  return `${d}/${m}/${y}`;
+  return `${d}-${m}-${y}`;
 }
 
 /**

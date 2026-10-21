@@ -8,7 +8,7 @@ import { message } from '@/components/ui/confirm-dialog';
 import { KpiCard } from '@/components/dashboard/KpiCard';
 import { useTitular } from '@/context/TitularContext';
 import { informes, type InformeFacturacion, type FlujoCajaMensual, type InformeGastos, type InformeIrpf, type InformeOcupacion, type InformeRevisiones } from '@/api';
-import { eur, eurMc } from '@/lib/utils';
+import { eur, eurMc, fDate } from '@/lib/utils';
 
 const INFORMES = [
   {
@@ -785,7 +785,7 @@ function InformeRevisionesView() {
                   <tbody>
                     {data.revisiones.map(r => (
                       <tr key={r.revision_id} className="border-b border-[#21262d] last:border-b-0">
-                        <td className="px-4 py-3 text-[#e6edf3]">{r.fecha_efecto}</td>
+                        <td className="px-4 py-3 text-[#e6edf3]">{fDate(r.fecha_efecto)}</td>
                         <td className="px-4 py-3 text-[#e6edf3]">
                           {r.inmueble_direccion ?? r.contrato_codigo} <span className="text-[#484f58]">({r.contrato_codigo})</span>
                           {r.arrendatario_nombre && <span className="block text-[12px] text-[#8b949e]">{r.arrendatario_nombre}</span>}

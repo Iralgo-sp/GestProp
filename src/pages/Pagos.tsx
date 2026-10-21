@@ -13,7 +13,7 @@ import {
 } from '@/api';
 import type { Proveedor } from '@/types';
 import { useTitular } from '@/context/TitularContext';
-import { eur } from '@/lib/utils';
+import { eur, fDate } from '@/lib/utils';
 
 const MEDIO_LABEL: Record<string, string> = {
   transferencia: 'Transferencia',
@@ -150,7 +150,7 @@ export function PagosPage() {
               {filtered.map(p => (
                 <tr key={p.id} className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
                   <td className="px-8 py-3" style={{ paddingLeft: '32px' }}><span className="font-mono text-[15px] text-[#8b949e]">{p.codigo}</span></td>
-                  <td className="px-8 py-3 text-[#8b949e]">{p.fecha}</td>
+                  <td className="px-8 py-3 text-[#8b949e]">{fDate(p.fecha)}</td>
                   <td className="px-8 py-3 tabular-nums font-medium text-[#e6edf3]">{eur(p.importe)}</td>
                   <td className="px-8 py-3"><Badge variant="muted">{MEDIO_LABEL[p.medio] ?? p.medio}</Badge></td>
                   <td className="px-8 py-3 text-[#8b949e]">{p.proveedor_nombre ?? '—'}</td>
@@ -320,7 +320,7 @@ function AsignarPagoBtn({ pago, onDone }: { pago: PagoListItem; onDone: () => vo
                       <div key={a.id} className="flex items-center justify-between px-3 py-2.5 text-[15px]">
                         <div>
                           <span className="text-[#8b949e] truncate">{a.gasto_descripcion ?? '—'}</span>
-                          <span className="ml-2 text-[#484f58]">{a.fecha}</span>
+                          <span className="ml-2 text-[#484f58]">{fDate(a.fecha)}</span>
                           {a.anulada && <Badge variant="muted">Anulada</Badge>}
                         </div>
                         <div className="flex items-center gap-2">

@@ -173,8 +173,8 @@ export function DocumentosBtn({ entidadTipo, entidadId }: Props) {
           >
             {/* ── Cabecera ── */}
             <div
-              className="flex items-center justify-between px-6 py-4"
-              style={{ borderBottom: '1px solid var(--color-border)', flexShrink: 0 }}
+              className="flex items-center justify-between"
+              style={{ borderBottom: '1px solid var(--color-border)', flexShrink: 0, padding: '14px 24px' }}
             >
               {vista === 'form' ? (
                 <button
@@ -211,7 +211,7 @@ export function DocumentosBtn({ entidadTipo, entidadId }: Props) {
             {/* ── Vista: lista ── */}
             {vista === 'lista' && (
               <>
-                <div className="flex-1 overflow-y-auto px-6 py-4" style={{ minHeight: 0 }}>
+                <div className="flex-1 overflow-y-auto" style={{ minHeight: 0, padding: '20px 24px' }}>
                   {loading && (
                     <p className="text-[14px] text-center py-6" style={{ color: 'var(--color-muted)' }}>
                       Cargando…
@@ -302,7 +302,7 @@ export function DocumentosBtn({ entidadTipo, entidadId }: Props) {
                 </div>
 
                 {/* Footer lista */}
-                <div className="px-6 py-4" style={{ borderTop: '1px solid var(--color-border)', flexShrink: 0 }}>
+                <div style={{ borderTop: '1px solid var(--color-border)', flexShrink: 0, padding: '14px 24px' }}>
                   {error && (
                     <p className="text-[13px] mb-3" style={{ color: '#f85149' }}>{error}</p>
                   )}
@@ -317,8 +317,8 @@ export function DocumentosBtn({ entidadTipo, entidadId }: Props) {
             {/* ── Vista: formulario de adjuntar ── */}
             {vista === 'form' && (
               <>
-                <div className="flex-1 overflow-y-auto px-6 py-5" style={{ minHeight: 0 }}>
-                  <div className="flex flex-col gap-4">
+                <div className="flex-1 overflow-y-auto" style={{ minHeight: 0, padding: '24px 32px' }}>
+                  <div className="flex flex-col gap-5">
 
                     {/* Selector de archivo */}
                     <div>
@@ -416,8 +416,8 @@ export function DocumentosBtn({ entidadTipo, entidadId }: Props) {
                 </div>
 
                 <div
-                  className="flex items-center justify-end gap-2 px-6 py-4"
-                  style={{ borderTop: '1px solid var(--color-border)', flexShrink: 0 }}
+                  className="flex items-center justify-end gap-2"
+                  style={{ borderTop: '1px solid var(--color-border)', flexShrink: 0, padding: '14px 24px' }}
                 >
                   <Button variant="secondary" onClick={() => setVista('lista')}>
                     Cancelar
