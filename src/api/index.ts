@@ -285,13 +285,14 @@ export const facturas = {
 // ── Cobros ────────────────────────────────────────────────────
 
 export interface CobroRegistrarInput {
-  fecha:            string;
-  importe:          number; // céntimos
-  medio:            string;
-  titular_id:       number;
-  referencia?:      string | null;
-  arrendatario_id?: number | null;
-  notas?:           string | null;
+  fecha:               string;
+  importe:             number; // céntimos
+  medio:               string;
+  titular_id:          number;
+  referencia?:         string | null;
+  arrendatario_id?:    number | null;
+  notas?:              string | null;
+  cuenta_bancaria_id?: number | null;
 }
 
 /** Forma real devuelta por listar_cobros/obtener_cobro/registrar_cobro. */
@@ -327,17 +328,45 @@ export interface AsignarCobroInput {
   fecha:      string;
 }
 
+export interface CobroDirectoInput {
+  fecha:               string;
+  importe:             number; // céntimos
+  medio:               string;
+  titular_id:          number;
+  arrendatario_id?:    number | null;
+  referencia?:         string | null;
+  notas?:              string | null;
+  factura_id:          number;
+  cuenta_bancaria_id?: number | null;
+}
+
 export const cobros = {
   listar:    (titularId?: number | null) => invoke<CobroListItem[]>('listar_cobros', { titularId: titularId ?? null }),
   registrar: (data: CobroRegistrarInput) => invoke<CobroListItem>('registrar_cobro', { data }),
   obtener:   (id: number)                     => invoke<CobroListItem>('obtener_cobro', { id }),
   anular:    (id: number, motivo?: string)    => invoke<void>('anular_cobro', { id, motivo: motivo ?? null }),
+  eliminar:  (id: number)                     => invoke<void>('eliminar_cobro', { id }),
   asignaciones: (cobroId: number)             => invoke<CobroAsignacionItem[]>('listar_asignaciones_cobro', { cobroId }),
   asignar:   (data: AsignarCobroInput)        => invoke<void>('asignar_cobro', { data }),
   anular_asignacion: (id: number, motivo?: string) => invoke<void>('anular_asignacion_cobro', { id, motivo: motivo ?? null }),
+  cobrarDirecto: (data: CobroDirectoInput)    => invoke<CobroListItem>('cobrar_factura_directo', { data }),
 };
 
 // ── Proveedores ───────────────────────────────────────────────
+
+export type RolCuentaProveedor = 'gasto' | 'acreedor';
+
+export interface CuentaProveedorItem {
+  cuenta_contable_id: number;
+  codigo:             string;
+  nombre:             string;
+}
+
+export interface CuentaBancariaRef {
+  cuenta_bancaria_id: number;
+  alias:              string;
+  iban:               string;
+}
 
 export const proveedores = {
   listar:   ()                               => invoke<Proveedor[]>('listar_proveedores'),
@@ -345,6 +374,31 @@ export const proveedores = {
   crear:    (data: ProveedorInput)           => invoke<Proveedor>('crear_proveedor', { data }),
   actualizar:(id: number, data: Partial<ProveedorInput>) => invoke<Proveedor>('actualizar_proveedor', { id, data }),
   archivar: (id: number)                     => invoke<void>('archivar_proveedor', { id }),
+  obtenerCuenta: (proveedorId: number, titularId: number, rol: RolCuentaProveedor) =>
+    invoke<CuentaProveedorItem | null>('obtener_cuenta_proveedor', { proveedorId, titularId, rol }),
+  guardarCuenta: (proveedorId: number, titularId: number, rol: RolCuentaProveedor, cuentaContableId: number | null) =>
+    invoke<void>('guardar_cuenta_proveedor', { proveedorId, titularId, rol, cuentaContableId }),
+  obtenerCuentaBancaria: (proveedorId: number, titularId: number) =>
+    invoke<CuentaBancariaRef | null>('obtener_cuenta_bancaria_proveedor', { proveedorId, titularId }),
+  guardarCuentaBancaria: (proveedorId: number, titularId: number, cuentaBancariaId: number | null) =>
+    invoke<void>('guardar_cuenta_bancaria_proveedor', { proveedorId, titularId, cuentaBancariaId }),
+};
+
+export interface CuentaClienteArrendatario {
+  cuenta_contable_id: number;
+  codigo:             string;
+  nombre:             string;
+}
+
+export const arrendatariosContabilidad = {
+  obtenerCuenta: (arrendatarioId: number, titularId: number) =>
+    invoke<CuentaClienteArrendatario | null>('obtener_cuenta_cliente_arrendatario', { arrendatarioId, titularId }),
+  guardarCuenta: (arrendatarioId: number, titularId: number, cuentaContableId: number | null) =>
+    invoke<void>('guardar_cuenta_cliente_arrendatario', { arrendatarioId, titularId, cuentaContableId }),
+  obtenerCuentaBancaria: (arrendatarioId: number, titularId: number) =>
+    invoke<CuentaBancariaRef | null>('obtener_cuenta_bancaria_arrendatario', { arrendatarioId, titularId }),
+  guardarCuentaBancaria: (arrendatarioId: number, titularId: number, cuentaBancariaId: number | null) =>
+    invoke<void>('guardar_cuenta_bancaria_arrendatario', { arrendatarioId, titularId, cuentaBancariaId }),
 };
 
 // ── Gastos ────────────────────────────────────────────────────
@@ -365,6 +419,7 @@ export interface GastoRegistrarInput {
   titular_id:        number;
   lineas:            GastoLineaInput[];
   retencion?:        number;  // céntimos
+  cuenta_contable_id?: number | null;
   notas?:            string | null;
 }
 
@@ -385,6 +440,7 @@ export interface GastoListItem {
   pendiente:          number; // céntimos
   proveedor_nombre:   string | null;
   proveedor_id:       number | null;
+  contabilizado:      boolean;
 }
 
 export interface GastoLineaItem {
@@ -414,6 +470,8 @@ export const gastos = {
   registrar: (data: GastoRegistrarInput)  => invoke<GastoListItem>('registrar_gasto', { data }),
   obtener:   (id: number)                 => invoke<GastoDetalle>('obtener_gasto', { id }),
   actualizar:(id: number, data: GastoRegistrarInput) => invoke<GastoListItem>('actualizar_gasto', { id, data }),
+  contabilizar: (id: number, cuentaContableId?: number | null) =>
+    invoke<void>('contabilizar_gasto', { id, cuentaContableId: cuentaContableId ?? null }),
   // pendientes de implementar en backend (imputación/repercusión/anulación de gasto)
   imputaciones: (id: number) => invoke<GastoImputacion[]>('listar_imputaciones_gasto', { gastoId: id }),
   repercusiones:(id: number) => invoke<GastoRepercusion[]>('listar_repercusiones_gasto', { gastoId: id }),
@@ -422,13 +480,14 @@ export const gastos = {
 // ── Pagos ─────────────────────────────────────────────────────
 
 export interface PagoRegistrarInput {
-  fecha:          string;
-  importe:        number; // céntimos
-  medio:          string;
-  titular_id:     number;
-  referencia?:    string | null;
-  proveedor_id?:  number | null;
-  notas?:         string | null;
+  fecha:               string;
+  importe:             number; // céntimos
+  medio:               string;
+  titular_id:          number;
+  referencia?:         string | null;
+  proveedor_id?:       number | null;
+  notas?:              string | null;
+  cuenta_bancaria_id?: number | null;
 }
 
 /** Forma real devuelta por listar_pagos/obtener_pago/registrar_pago. */
@@ -462,6 +521,17 @@ export interface AsignarPagoInput {
   fecha:    string;
 }
 
+export interface PagoDirectoInput {
+  fecha:               string;
+  importe:             number; // céntimos
+  medio:               string;
+  titular_id:          number;
+  referencia?:         string | null;
+  notas?:              string | null;
+  gasto_id:            number;
+  cuenta_bancaria_id?: number | null;
+}
+
 export const pagos = {
   listar:    (titularId?: number | null) => invoke<PagoListItem[]>('listar_pagos', { titularId: titularId ?? null }),
   registrar: (data: PagoRegistrarInput)  => invoke<PagoListItem>('registrar_pago', { data }),
@@ -470,6 +540,7 @@ export const pagos = {
   asignaciones: (pagoId: number)              => invoke<PagoAsignacionItem[]>('listar_asignaciones_pago', { pagoId }),
   asignar:   (data: AsignarPagoInput)         => invoke<void>('asignar_pago', { data }),
   anular_asignacion: (id: number, motivo?: string) => invoke<void>('anular_asignacion_pago', { id, motivo: motivo ?? null }),
+  pagarDirecto: (data: PagoDirectoInput)      => invoke<PagoListItem>('pagar_gasto_directo', { data }),
 };
 
 // ── Previsiones ───────────────────────────────────────────────
@@ -594,6 +665,8 @@ export const fianzas = {
   movimientos:     (fianzaId: number)   => invoke<FianzaMovimientoItem[]>('listar_movimientos_fianza', { fianzaId }),
   registrar_movimiento: (data: MovimientoFianzaInput) => invoke<void>('registrar_movimiento_fianza', { data }),
   actualizar_movimiento: (id: number, data: MovimientoFianzaUpdate) => invoke<void>('actualizar_movimiento_fianza', { id, data }),
+  eliminar_movimiento:  (id: number) => invoke<void>('eliminar_movimiento_fianza', { id }),
+  eliminar:             (id: number) => invoke<void>('eliminar_fianza', { id }),
 };
 
 // ── Documentos adjuntos ───────────────────────────────────────
@@ -764,6 +837,7 @@ export interface CuentaBancaria {
   iban:                string;
   es_predeterminada:  boolean;
   notas:              string | null;
+  cuenta_contable_id: number | null;
 }
 
 export interface CuentaBancariaInput {
@@ -772,6 +846,7 @@ export interface CuentaBancariaInput {
   iban:                string;
   es_predeterminada:  boolean;
   notas:              string | null;
+  cuenta_contable_id: number | null;
 }
 
 export const cuentas = {
@@ -995,5 +1070,139 @@ export const archivos = {
   listar:  ()                  => invoke<ArchivoReciente[]>('listar_archivos_recientes'),
   abrir:   (ruta: string)      => invoke<ArchivoReciente>('abrir_archivo', { ruta }),
   quitar:  (ruta: string)      => invoke<void>('quitar_archivo_reciente', { ruta }),
+};
+
+// ── Contabilidad ──────────────────────────────────────────────
+
+export type RolFiscal = 'iva_repercutido' | 'iva_soportado' | 'retencion_practicada' | 'retencion_soportada';
+
+export interface CuentaContableItem {
+  id:         number;
+  titular_id: number;
+  codigo:     string;
+  nombre:     string;
+  naturaleza: 'deudora' | 'acreedora';
+  grupo:      number;
+  activa:     boolean;
+  rol_fiscal: RolFiscal | null;
+}
+
+export interface CuentaContableInput {
+  codigo:     string;
+  nombre:     string;
+  naturaleza: 'deudora' | 'acreedora';
+  grupo:      number;
+  rol_fiscal?: RolFiscal | null;
+}
+
+export interface ApunteExtractoItem {
+  asiento_id: number;
+  fecha:      string;
+  numero:     number | null;
+  concepto:   string;
+  estado:     string;
+  debe:       number; // céntimos
+  haber:      number; // céntimos
+}
+
+export interface AsientoListItem {
+  id:          number;
+  titular_id:  number;
+  ejercicio:   number;
+  numero:      number | null;
+  fecha:       string;
+  concepto:    string;
+  origen:      'manual' | 'factura' | 'gasto' | 'cobro' | 'pago' | 'reversa';
+  estado:      'borrador' | 'confirmado' | 'anulado';
+  total_debe:  number; // céntimos
+  total_haber: number; // céntimos
+}
+
+export interface ApunteItem {
+  id:             number;
+  cuenta_id:      number;
+  cuenta_codigo:  string;
+  cuenta_nombre:  string;
+  debe:           number; // céntimos
+  haber:          number; // céntimos
+  concepto_linea: string | null;
+  orden:          number;
+}
+
+export interface AsientoDetalle {
+  id:               number;
+  titular_id:       number;
+  ejercicio:        number;
+  numero:           number | null;
+  fecha:            string;
+  concepto:         string;
+  origen:           string;
+  estado:           string;
+  motivo_anulacion: string | null;
+  apuntes:          ApunteItem[];
+}
+
+export interface NuevoAsientoManualInput {
+  titular_id: number;
+  fecha:      string;
+  concepto:   string;
+}
+
+export interface ApunteInput {
+  cuenta_id:      number;
+  debe:           number; // céntimos
+  haber:          number; // céntimos
+  concepto_linea?: string | null;
+}
+
+export interface ListarAsientosFiltro {
+  titularId: number;
+  desde?:    string | null;
+  hasta?:    string | null;
+  origen?:   string | null;
+  cuentaId?: number | null;
+  estado?:   string | null;
+}
+
+export const contabilidad = {
+  listarPlanCuentas: (titularId: number, incluirInactivas?: boolean) =>
+    invoke<CuentaContableItem[]>('listar_plan_cuentas', { titularId, incluirInactivas: incluirInactivas ?? null }),
+  crearCuenta: (titularId: number, data: CuentaContableInput) =>
+    invoke<CuentaContableItem>('crear_cuenta_contable', { titularId, data }),
+  actualizarCuenta: (id: number, data: CuentaContableInput) =>
+    invoke<void>('actualizar_cuenta_contable', { id, data }),
+  archivarCuenta: (id: number) => invoke<void>('archivar_cuenta_contable', { id }),
+  eliminarCuenta: (id: number) => invoke<void>('eliminar_cuenta_contable', { id }),
+  extractoCuenta: (cuentaId: number, desde?: string, hasta?: string) =>
+    invoke<ApunteExtractoItem[]>('listar_apuntes_cuenta', { cuentaId, desde: desde ?? null, hasta: hasta ?? null }),
+
+  activar:    (titularId: number) => invoke<void>('activar_contabilidad', { titularId }),
+  desactivar: (titularId: number) => invoke<void>('desactivar_contabilidad', { titularId }),
+
+  crearAsiento: (data: NuevoAsientoManualInput) => invoke<AsientoDetalle>('crear_asiento_manual', { data }),
+  obtenerAsiento: (id: number) => invoke<AsientoDetalle>('obtener_asiento', { id }),
+  listarAsientos: (f: ListarAsientosFiltro) =>
+    invoke<AsientoListItem[]>('listar_asientos', {
+      titularId: f.titularId, desde: f.desde ?? null, hasta: f.hasta ?? null,
+      origen: f.origen ?? null, cuentaId: f.cuentaId ?? null, estado: f.estado ?? null,
+    }),
+  actualizarCabecera: (id: number, fecha: string, concepto: string) =>
+    invoke<void>('actualizar_cabecera_asiento', { id, fecha, concepto }),
+  actualizarConcepto: (id: number, concepto: string) =>
+    invoke<void>('actualizar_concepto_asiento', { id, concepto }),
+  actualizarConceptoApunte: (id: number, conceptoLinea: string | null) =>
+    invoke<void>('actualizar_concepto_apunte', { id, conceptoLinea }),
+  agregarApunte: (asientoId: number, data: ApunteInput) =>
+    invoke<ApunteItem>('agregar_apunte', { asientoId, data }),
+  actualizarApunte: (id: number, data: ApunteInput) => invoke<void>('actualizar_apunte', { id, data }),
+  eliminarApunte: (id: number) => invoke<void>('eliminar_apunte', { id }),
+  eliminarManual: (id: number) => invoke<void>('eliminar_asiento_manual', { id }),
+  confirmar: (id: number) => invoke<void>('confirmar_asiento', { id }),
+  anular: (id: number, motivo?: string) => invoke<number>('anular_asiento', { id, motivo: motivo ?? null }),
+
+  exportarLibroDiario: (titularId: number, ruta: string, desde?: string, hasta?: string) =>
+    invoke<number>('exportar_libro_diario', {
+      data: { titular_id: titularId, ruta, desde: desde ?? null, hasta: hasta ?? null },
+    }),
 };
 

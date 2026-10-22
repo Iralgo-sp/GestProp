@@ -5,22 +5,29 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+/** "1234" → "1.234" — separador de miles manual (sin `Intl`/`toLocaleString`:
+ * no depende de qué datos de idioma traiga incorporados el motor donde corra
+ * la app — ver el mismo razonamiento en `formatEuros` de MoneyInput). */
+function conSeparadorMiles(entero: string): string {
+  return entero.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
+
 /** Formatea céntimos como euros: 150000 → "1.500,00 €" */
 export function eur(centimos: number): string {
-  return new Intl.NumberFormat('es-ES', {
-    style:    'currency',
-    currency: 'EUR',
-  }).format(centimos / 100);
+  const negativo = centimos < 0;
+  const abs = Math.round(Math.abs(centimos));
+  const euros = Math.floor(abs / 100);
+  const decimales = String(abs % 100).padStart(2, '0');
+  return `${negativo ? '-' : ''}${conSeparadorMiles(String(euros))},${decimales} €`;
 }
 
 /** Formatea milcéntimos como euros con hasta 3 decimales: 833333 → "833,333 €", 83330 → "83,330 €" */
 export function eurMc(milcents: number): string {
-  return new Intl.NumberFormat('es-ES', {
-    style: 'currency',
-    currency: 'EUR',
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 3,
-  }).format(milcents / 1000);
+  const negativo = milcents < 0;
+  const abs = Math.round(Math.abs(milcents));
+  const euros = Math.floor(abs / 1000);
+  const decimales = String(abs % 1000).padStart(3, '0');
+  return `${negativo ? '-' : ''}${conSeparadorMiles(String(euros))},${decimales} €`;
 }
 
 /** Formatea centésimas como porcentaje: 2100 → "21 %" */

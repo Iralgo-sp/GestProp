@@ -221,12 +221,18 @@ pub fn archivar_inmueble(id: i64, state: State<DbState>) -> Result<(), AppError>
 
 #[tauri::command]
 pub fn eliminar_inmueble(id: i64, state: State<DbState>) -> Result<(), AppError> {
-    let conn = state.0.lock().unwrap();
-    match conn.execute("DELETE FROM inmueble WHERE id = ?1", params![id]) {
-        Ok(_) => Ok(()),
+    let mut conn = state.0.lock().unwrap();
+    let tx = conn.transaction()?;
+
+    // La titularidad es estructura propia del inmueble (se crea junto con él
+    // al asignarle un titular) — se elimina junto con él, no bloquea el borrado.
+    tx.execute("DELETE FROM titularidad WHERE inmueble_id = ?1", params![id])?;
+
+    match tx.execute("DELETE FROM inmueble WHERE id = ?1", params![id]) {
+        Ok(_) => { tx.commit()?; Ok(()) }
         Err(e) if crate::db::es_violacion_fk(&e) => Err(AppError {
             codigo:  "EN_USO".into(),
-            mensaje: "No se puede eliminar: el inmueble tiene titularidades, contratos, facturas o gastos vinculados. Archívalo en su lugar.".into(),
+            mensaje: "No se puede eliminar: el inmueble tiene contratos, facturas, gastos o incidencias vinculados. Archívalo en su lugar.".into(),
         }),
         Err(e) => Err(e.into()),
     }

@@ -1,18 +1,20 @@
 ﻿import { useCallback, useEffect, useState } from 'react';
-import { Save, Check, Plus, Star, Trash2, Download, Upload, RefreshCw } from 'lucide-react';
+import { Save, Check, Plus, Star, Trash2, Download, Upload, RefreshCw, PencilLine } from 'lucide-react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Button }     from '@/components/ui/button';
 import { Input }      from '@/components/ui/input';
+import { Select, SelectOption } from '@/components/ui/select';
 import { confirm, message } from '@/components/ui/confirm-dialog';
 import { save as saveDialog, open as openDialog } from '@tauri-apps/plugin-dialog';
 import {
   config as api, series as apiSeries, type SerieConfigItem,
   cuentas as apiCuentas, type CuentaBancaria,
+  contabilidad as apiContabilidad, type CuentaContableItem,
   backup as apiBackup, type TitularBackupInfo, type BackupManifest, type ExportResult,
 } from '@/api';
 import { useTitular } from '@/context/TitularContext';
 import { validarIban } from '@/lib/validaciones';
-import { fDate } from '@/lib/utils';
+import { fDate, formatIban } from '@/lib/utils';
 import { useTema, TEMA_LABEL, TEMA_MUESTRAS, type Tema } from '@/context/ThemeContext';
 
 const CAMPOS = [
@@ -21,8 +23,6 @@ const CAMPOS = [
   { key: 'dias_aviso_revision_renta',         label: 'Días de antelación — revisiones de renta',     tipo: 'number', grupo: 'Alertas' },
   { key: 'dias_aviso_vencimiento_contrato',   label: 'Días de antelación — contratos por vencer',    tipo: 'number', grupo: 'Alertas' },
 ] as const;
-
-const GRUPOS = ['Facturación', 'Alertas'] as const;
 
 export function ConfiguracionPage() {
   const [tab, setTab]       = useState<'general' | 'apariencia' | 'backup'>('general');
@@ -72,7 +72,7 @@ export function ConfiguracionPage() {
         ) : undefined}
       />
 
-      <div className="flex-1 overflow-y-auto" style={{ paddingLeft: '48px', paddingRight: '32px' }}>
+      <div className="flex-1 overflow-y-auto" style={{ paddingLeft: '48px', paddingRight: '48px' }}>
         {/* ── Barra de pestañas ─────────────────────────── */}
         <div className="flex gap-8 pt-5 pb-0 mb-8 border-b border-[#30363d]">
           {([['general', 'General'], ['apariencia', 'Apariencia'], ['backup', 'Backup']] as const).map(([id, label]) => (
@@ -94,43 +94,75 @@ export function ConfiguracionPage() {
 
         {/* ── Pestaña General ──────────────────────────── */}
         {tab === 'general' && (
-          <div className="space-y-8 pb-8">
+          <div className="pb-8">
             {loading ? (
               <div className="flex items-center justify-center py-16 text-[#484f58] text-[16px]">Cargando…</div>
             ) : (
               <>
-                {GRUPOS.map(grupo => (
-                  <section key={grupo}>
-                    <h2 className="text-[13px] font-semibold uppercase tracking-widest text-[#484f58] mb-4">
-                      {grupo}
-                    </h2>
-                    <div className="grid grid-cols-2 gap-5 max-w-2xl">
-                      {CAMPOS.filter(c => c.grupo === grupo).map(campo => (
-                        <div key={campo.key} className="flex items-end gap-2">
-                          <div className="flex-1">
-                            <Input
-                              label={campo.label}
-                              type={campo.tipo}
-                              value={vals[campo.key] ?? ''}
-                              onChange={e => setVals(v => ({ ...v, [campo.key]: e.target.value }))}
-                              onBlur={() => saveField(campo.key)}
-                            />
-                          </div>
-                          {saved.has(campo.key) && (
-                            <div className="flex h-9 w-9 items-center justify-center rounded-md bg-[#3fb950]/15 text-[#3fb950]">
-                              <Check size={15} />
+                {/* Zona 1: facturación, series y alertas — tres partes distintas
+                    dentro del mismo bloque. Zona 2, aparte: cuentas bancarias. */}
+                <div className="grid gap-10" style={{ gridTemplateColumns: '1fr 460px' }}>
+                  <div className="rounded-xl border border-[#30363d] bg-[#161b22]" style={{ padding: '24px', marginRight: '24px' }}>
+                    <section>
+                      <h2 className="text-[13px] font-semibold uppercase tracking-widest text-[#484f58] mb-4">
+                        Facturación
+                      </h2>
+                      <div className="grid grid-cols-2 gap-4">
+                        {CAMPOS.filter(c => c.grupo === 'Facturación').map(campo => (
+                          <div key={campo.key} className="flex items-end gap-2">
+                            <div className="flex-1">
+                              <Input
+                                label={campo.label}
+                                type={campo.tipo}
+                                value={vals[campo.key] ?? ''}
+                                onChange={e => setVals(v => ({ ...v, [campo.key]: e.target.value }))}
+                                onBlur={() => saveField(campo.key)}
+                              />
                             </div>
-                          )}
-                        </div>
-                      ))}
+                            {saved.has(campo.key) && (
+                              <div className="flex h-9 w-9 items-center justify-center rounded-md bg-[#3fb950]/15 text-[#3fb950]">
+                                <Check size={15} />
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+
+                    <div style={{ marginTop: '40px' }}>
+                      <SeriesSection />
                     </div>
-                  </section>
-                ))}
 
-                <CuentasSection />
+                    <section style={{ marginTop: '40px' }}>
+                      <h2 className="text-[13px] font-semibold uppercase tracking-widest text-[#484f58] mb-4">
+                        Alertas
+                      </h2>
+                      <div className="grid grid-cols-2 gap-4">
+                        {CAMPOS.filter(c => c.grupo === 'Alertas').map(campo => (
+                          <div key={campo.key} className="flex items-end gap-2">
+                            <div className="flex-1">
+                              <Input
+                                label={campo.label}
+                                type={campo.tipo}
+                                value={vals[campo.key] ?? ''}
+                                onChange={e => setVals(v => ({ ...v, [campo.key]: e.target.value }))}
+                                onBlur={() => saveField(campo.key)}
+                              />
+                            </div>
+                            {saved.has(campo.key) && (
+                              <div className="flex h-9 w-9 items-center justify-center rounded-md bg-[#3fb950]/15 text-[#3fb950]">
+                                <Check size={15} />
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+                  </div>
 
-                <div style={{ marginTop: '24px' }}>
-                  <SeriesSection />
+                  <div className="rounded-xl border border-[#30363d] bg-[#161b22]" style={{ padding: '24px' }}>
+                    <CuentasSection />
+                  </div>
                 </div>
               </>
             )}
@@ -221,13 +253,15 @@ function AparienciaSection() {
 // ── Cuentas bancarias ────────────────────────────────────────────
 
 function CuentasSection() {
-  const { activoId } = useTitular();
+  const { activoId, activo } = useTitular();
   const [items, setItems] = useState<CuentaBancaria[]>([]);
   const [loading, setLoading] = useState(true);
   const [nuevaOpen, setNuevaOpen] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState({ alias: '', iban: '', es_predeterminada: false, notas: '' });
+  const [form, setForm] = useState({ alias: '', iban: '', es_predeterminada: false, notas: '', cuenta_contable_id: '' as number | '' });
   const [ibanError, setIbanError] = useState<string | null>(null);
+  const [cuentasContables, setCuentasContables] = useState<CuentaContableItem[]>([]);
 
   const load = useCallback(() => {
     if (!activoId) { setItems([]); setLoading(false); return; }
@@ -237,26 +271,55 @@ function CuentasSection() {
 
   useEffect(() => { load(); }, [load]);
 
+  useEffect(() => {
+    if (activoId && activo?.contabilidad_activa) {
+      apiContabilidad.listarPlanCuentas(activoId).then(setCuentasContables).catch(() => {});
+    } else {
+      setCuentasContables([]);
+    }
+  }, [activoId, activo?.contabilidad_activa]);
+
+  function cuentaContableLabel(id: number | null): string | null {
+    if (id === null) return null;
+    const c = cuentasContables.find(x => x.id === id);
+    return c ? `${c.codigo} — ${c.nombre}` : null;
+  }
+
   function openNew() {
-    setForm({ alias: '', iban: '', es_predeterminada: items.length === 0, notas: '' });
+    setEditingId(null);
+    setForm({ alias: '', iban: '', es_predeterminada: items.length === 0, notas: '', cuenta_contable_id: '' });
     setIbanError(null);
     setNuevaOpen(true);
   }
 
-  async function handleCrear() {
+  function openEdit(c: CuentaBancaria) {
+    setEditingId(c.id);
+    setForm({
+      alias: c.alias, iban: c.iban, es_predeterminada: c.es_predeterminada, notas: c.notas ?? '',
+      cuenta_contable_id: c.cuenta_contable_id ?? '',
+    });
+    setIbanError(null);
+    setNuevaOpen(true);
+  }
+
+  async function handleGuardar() {
     if (!activoId || !form.alias.trim() || !form.iban.trim()) return;
     if (!validarIban(form.iban)) { setIbanError('Este IBAN no es válido — revisa que esté bien escrito.'); return; }
     setIbanError(null);
     setSaving(true);
     try {
-      await apiCuentas.crear({
+      const data = {
         titular_id: activoId, alias: form.alias.trim(), iban: form.iban.trim().toUpperCase().replace(/\s+/g, ''),
         es_predeterminada: form.es_predeterminada, notas: form.notas || null,
-      });
+        cuenta_contable_id: form.cuenta_contable_id === '' ? null : Number(form.cuenta_contable_id),
+      };
+      if (editingId !== null) await apiCuentas.actualizar(editingId, data);
+      else                    await apiCuentas.crear(data);
       setNuevaOpen(false);
+      setEditingId(null);
       await load();
     } catch (e: any) {
-      await message(e?.mensaje ?? String(e), { title: 'No se pudo crear', kind: 'error' });
+      await message(e?.mensaje ?? String(e), { title: editingId !== null ? 'No se pudo guardar' : 'No se pudo crear', kind: 'error' });
     } finally { setSaving(false); }
   }
 
@@ -269,7 +332,10 @@ function CuentasSection() {
 
   async function handlePredeterminada(c: CuentaBancaria) {
     try {
-      await apiCuentas.actualizar(c.id, { titular_id: c.titular_id, alias: c.alias, iban: c.iban, es_predeterminada: true, notas: c.notas });
+      await apiCuentas.actualizar(c.id, {
+        titular_id: c.titular_id, alias: c.alias, iban: c.iban, es_predeterminada: true, notas: c.notas,
+        cuenta_contable_id: c.cuenta_contable_id,
+      });
       await load();
     } catch (e: any) {
       await message(e?.mensaje ?? String(e), { title: 'No se pudo actualizar', kind: 'error' });
@@ -278,10 +344,12 @@ function CuentasSection() {
 
   return (
     <section>
-      <div className="flex items-center justify-between mb-4 max-w-5xl">
+      <div className="flex items-center justify-between max-w-5xl" style={{ marginBottom: '28px' }}>
         <h2 className="text-[13px] font-semibold uppercase tracking-widest text-[#484f58]">Cuentas bancarias</h2>
         {activoId && (
-          <Button size="sm" variant="secondary" onClick={openNew}><Plus size={15} /> Nueva cuenta</Button>
+          <Button size="sm" variant="secondary" onClick={openNew} style={{ padding: '5px 10px', fontSize: '13px' }}>
+            <Plus size={13} /> Nueva cuenta
+          </Button>
         )}
       </div>
       {!activoId ? (
@@ -298,22 +366,30 @@ function CuentasSection() {
               <button
                 onClick={() => handlePredeterminada(c)}
                 title={c.es_predeterminada ? 'Cuenta predeterminada' : 'Marcar como predeterminada'}
-                className={`flex h-8 w-8 items-center justify-center rounded ${c.es_predeterminada ? 'text-[#d29922]' : 'text-[#484f58] hover:text-[#d29922]'}`}
+                className={`flex h-8 w-8 items-center justify-center rounded shrink-0 ${c.es_predeterminada ? 'text-[#d29922]' : 'text-[#484f58] hover:text-[#d29922]'}`}
               >
                 <Star size={16} fill={c.es_predeterminada ? 'currentColor' : 'none'} />
               </button>
-              <div className="flex-1">
-                <p className="text-[15px] font-medium text-[#e6edf3]">{c.alias}</p>
-                <p className="text-[14px] font-mono text-[#8b949e]">{c.iban}</p>
+              <div className="flex-1 min-w-0">
+                <p className="text-[15px] font-medium text-[#e6edf3] truncate">{c.alias}</p>
+                <p className="text-[14px] font-mono text-[#8b949e] truncate">{formatIban(c.iban)}</p>
+                {activo?.contabilidad_activa && (
+                  <p className="text-[13px] text-[#484f58] truncate">
+                    {cuentaContableLabel(c.cuenta_contable_id) ?? 'Sin cuenta contable vinculada'}
+                  </p>
+                )}
               </div>
-              <button onClick={() => handleEliminar(c)} title="Eliminar" className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
+              <button onClick={() => openEdit(c)} title="Editar" className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3] shrink-0">
+                <PencilLine size={15} />
+              </button>
+              <button onClick={() => handleEliminar(c)} title="Eliminar" className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149] shrink-0">
                 <Trash2 size={15} />
               </button>
             </div>
           ))}
           {nuevaOpen && (
             <div className="rounded-md border border-[#30363d] p-3 flex flex-col gap-3">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3">
                 <div className="flex flex-col gap-1.5">
                   <label className="text-[14px] font-medium text-[#8b949e]">Alias</label>
                   <input
@@ -337,6 +413,18 @@ function CuentasSection() {
                   />
                   {ibanError && <p className="text-[14px] text-[#f85149]">{ibanError}</p>}
                 </div>
+                {activo?.contabilidad_activa && (
+                  <Select
+                    label="Cuenta contable (tesorería)"
+                    value={form.cuenta_contable_id === '' ? '' : String(form.cuenta_contable_id)}
+                    onChange={e => setForm(f => ({ ...f, cuenta_contable_id: e.target.value === '' ? '' : Number(e.target.value) }))}
+                  >
+                    <SelectOption value="">Sin vincular (usa la 572 genérica)</SelectOption>
+                    {cuentasContables.filter(c => c.codigo.startsWith('57')).map(c => (
+                      <SelectOption key={c.id} value={String(c.id)}>{c.codigo} — {c.nombre}</SelectOption>
+                    ))}
+                  </Select>
+                )}
               </div>
               <label className="flex items-center gap-2 text-[14px] text-[#8b949e]">
                 <input
@@ -348,19 +436,15 @@ function CuentasSection() {
                 Usar como cuenta predeterminada
               </label>
               <div className="flex items-center justify-end gap-2">
-                <Button size="sm" variant="secondary" onClick={() => setNuevaOpen(false)}>Cancelar</Button>
-                <Button size="sm" variant="primary" onClick={handleCrear} disabled={saving}>
-                  {saving ? 'Creando…' : 'Crear cuenta'}
+                <Button size="sm" variant="secondary" onClick={() => { setNuevaOpen(false); setEditingId(null); }}>Cancelar</Button>
+                <Button size="sm" variant="primary" onClick={handleGuardar} disabled={saving}>
+                  {saving ? 'Guardando…' : editingId !== null ? 'Guardar cambios' : 'Crear cuenta'}
                 </Button>
               </div>
             </div>
           )}
         </div>
       )}
-      <p className="mt-3 text-[14px] text-[#484f58] max-w-5xl">
-        Cada contrato puede fijar su propia cuenta de cobro (al editarlo, en Contratos); si no se indica ninguna, se usa la predeterminada del titular.
-      </p>
-      <div className="mt-6 h-px bg-[#30363d] max-w-5xl" />
     </section>
   );
 }
@@ -418,7 +502,7 @@ function SeriesSection() {
         <p className="text-[15px] text-[#484f58] max-w-2xl">Cargando…</p>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-4 max-w-5xl">
+          <div className="grid grid-cols-2 gap-4">
             {items.map(item => {
               const key = `${item.documento}-${item.tipo}`;
               return (

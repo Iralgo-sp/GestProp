@@ -121,6 +121,7 @@ interface MoneyInputProps {
   label?:      string;
   value:       string; // numérico con punto decimal, p. ej. "1234.5" o ""
   onChange:    (value: string) => void;
+  onFocus?:    () => void;
   onBlur?:     () => void;
   placeholder?: string;
   error?:      string;
@@ -132,7 +133,7 @@ interface MoneyInputProps {
 }
 
 export function MoneyInput({
-  label, value, onChange, onBlur, placeholder, error, hint, required, disabled, className, id,
+  label, value, onChange, onFocus, onBlur, placeholder, error, hint, required, disabled, className, id,
 }: MoneyInputProps) {
   const [editText, setEditText] = useState<string | null>(null); // null = no se está editando
   const inputId = id ?? label?.toLowerCase().replace(/\s+/g, '_');
@@ -154,7 +155,7 @@ export function MoneyInput({
         disabled={disabled}
         placeholder={placeholder}
         value={displayValue}
-        onFocus={() => setEditText(formatEuros(value))}
+        onFocus={() => { setEditText(formatEuros(value)); onFocus?.(); }}
         onChange={e => {
           // El texto en pantalla no se reformatea mientras se escribe (para
           // no saltar el cursor), pero el valor que recibe el padre sí se

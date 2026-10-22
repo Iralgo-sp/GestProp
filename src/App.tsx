@@ -12,6 +12,7 @@ import { PagosPage }         from '@/pages/Pagos';
 import { ProveedoresPage }   from '@/pages/Proveedores';
 import { InformesPage }      from '@/pages/Informes';
 import { ConfiguracionPage } from '@/pages/Configuracion';
+import { ContabilidadPage }  from '@/pages/Contabilidad';
 
 export default function App() {
   return (
@@ -27,6 +28,7 @@ export default function App() {
         <Route path="/gastos/*"        element={<GastosPage />} />
         <Route path="/pagos/*"         element={<PagosPage />} />
         <Route path="/proveedores/*"   element={<ProveedoresPage />} />
+        <Route path="/contabilidad/*"  element={<ContabilidadPage />} />
         <Route path="/titulares/*"     element={<TitularesPage />} />
         <Route path="/informes/*"      element={<InformesPage />} />
         <Route path="/configuracion"   element={<ConfiguracionPage />} />

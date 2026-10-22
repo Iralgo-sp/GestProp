@@ -24,6 +24,7 @@ pub struct Proveedor {
     pub plazo_pago_dias:  i64,
     pub forma_pago:       String,
     pub iban:             Option<String>,
+    pub iva_defecto:      Option<i64>,
     pub estado:           String,
     pub notas:            Option<String>,
     pub creado_en:        String,
@@ -48,13 +49,14 @@ pub struct ProveedorInput {
     pub plazo_pago_dias:  Option<i64>,
     pub forma_pago:       Option<String>,
     pub iban:             Option<String>,
+    pub iva_defecto:      Option<i64>,
     pub notas:            Option<String>,
 }
 
 const SELECT_COLS: &str =
     "id, codigo, tipo, nombre, nif, nombre_comercial, telefono, email, direccion,
      cp, municipio, provincia, domicilio_fiscal, pais_residencia, plazo_pago_dias,
-     forma_pago, iban, estado, notas, creado_en, modificado_en, archivado_en";
+     forma_pago, iban, iva_defecto, estado, notas, creado_en, modificado_en, archivado_en";
 
 fn map_proveedor(row: &rusqlite::Row) -> rusqlite::Result<Proveedor> {
     Ok(Proveedor {
@@ -75,11 +77,12 @@ fn map_proveedor(row: &rusqlite::Row) -> rusqlite::Result<Proveedor> {
         plazo_pago_dias:  row.get(14)?,
         forma_pago:       row.get(15)?,
         iban:             row.get(16)?,
-        estado:           row.get(17)?,
-        notas:            row.get(18)?,
-        creado_en:        row.get(19)?,
-        modificado_en:    row.get(20)?,
-        archivado_en:     row.get(21)?,
+        iva_defecto:      row.get(17)?,
+        estado:           row.get(18)?,
+        notas:            row.get(19)?,
+        creado_en:        row.get(20)?,
+        modificado_en:    row.get(21)?,
+        archivado_en:     row.get(22)?,
     })
 }
 
@@ -114,8 +117,8 @@ pub fn crear_proveedor(data: ProveedorInput, state: State<DbState>) -> Result<Pr
     conn.execute(
         "INSERT INTO proveedor (codigo, tipo, nombre, nif, nombre_comercial, telefono, email,
              direccion, cp, municipio, provincia, domicilio_fiscal, pais_residencia,
-             plazo_pago_dias, forma_pago, iban, notas)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)",
+             plazo_pago_dias, forma_pago, iban, iva_defecto, notas)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)",
         params![
             codigo,
             data.tipo.unwrap_or_else(|| "empresa".into()),
@@ -126,7 +129,7 @@ pub fn crear_proveedor(data: ProveedorInput, state: State<DbState>) -> Result<Pr
             data.pais_residencia.unwrap_or_else(|| "ES".into()),
             data.plazo_pago_dias.unwrap_or(30),
             data.forma_pago.unwrap_or_else(|| "transferencia".into()),
-            data.iban, data.notas,
+            data.iban, data.iva_defecto, data.notas,
         ],
     )?;
     Ok(fetch_proveedor(&conn, conn.last_insert_rowid())?)
@@ -139,9 +142,9 @@ pub fn actualizar_proveedor(id: i64, data: ProveedorInput, state: State<DbState>
         "UPDATE proveedor SET tipo=?1, nombre=?2, nif=?3, nombre_comercial=?4,
              telefono=?5, email=?6, direccion=?7, cp=?8, municipio=?9, provincia=?10,
              domicilio_fiscal=?11, pais_residencia=?12, plazo_pago_dias=?13,
-             forma_pago=?14, iban=?15, notas=?16,
+             forma_pago=?14, iban=?15, iva_defecto=?16, notas=?17,
              modificado_en=strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         WHERE id=?17",
+         WHERE id=?18",
         params![
             data.tipo.unwrap_or_else(|| "empresa".into()),
             data.nombre, data.nif, data.nombre_comercial,
@@ -151,7 +154,7 @@ pub fn actualizar_proveedor(id: i64, data: ProveedorInput, state: State<DbState>
             data.pais_residencia.unwrap_or_else(|| "ES".into()),
             data.plazo_pago_dias.unwrap_or(30),
             data.forma_pago.unwrap_or_else(|| "transferencia".into()),
-            data.iban, data.notas, id,
+            data.iban, data.iva_defecto, data.notas, id,
         ],
     )?;
     Ok(fetch_proveedor(&conn, id)?)
@@ -167,5 +170,105 @@ pub fn archivar_proveedor(id: i64, state: State<DbState>) -> Result<(), AppError
          WHERE id=?1",
         params![id],
     )?;
+    Ok(())
+}
+
+// ── Cuentas por defecto del proveedor (contabilidad, por titular) ──
+// Dos roles posibles: "gasto" (6xx, usada al contabilizar sus facturas)
+// y "acreedor" (400/410, su propia cuenta de pasivo — sustituye al 410
+// genérico si se indica).
+
+#[derive(Debug, Serialize)]
+pub struct CuentaProveedorItem {
+    pub cuenta_contable_id: i64,
+    pub codigo:             String,
+    pub nombre:             String,
+}
+
+/// Uso interno (p. ej. desde economico.rs al registrar/contabilizar un
+/// gasto o al aplicar un pago) — sin envolver en AppError, solo el id
+/// resuelto o None. `rol` es "gasto" o "acreedor".
+pub fn resolver_cuenta_proveedor(conn: &rusqlite::Connection, proveedor_id: i64, titular_id: i64, rol: &str) -> Option<i64> {
+    conn.query_row(
+        "SELECT cuenta_contable_id FROM proveedor_cuenta_contable WHERE proveedor_id = ?1 AND titular_id = ?2 AND rol = ?3",
+        params![proveedor_id, titular_id, rol],
+        |r| r.get(0),
+    ).ok()
+}
+
+#[tauri::command]
+pub fn obtener_cuenta_proveedor(proveedor_id: i64, titular_id: i64, rol: String, state: State<DbState>) -> Result<Option<CuentaProveedorItem>, AppError> {
+    let conn = state.0.lock().unwrap();
+    Ok(conn.query_row(
+        "SELECT c.id, c.codigo, c.nombre FROM proveedor_cuenta_contable pcc
+         JOIN cuenta_contable c ON c.id = pcc.cuenta_contable_id
+         WHERE pcc.proveedor_id = ?1 AND pcc.titular_id = ?2 AND pcc.rol = ?3",
+        params![proveedor_id, titular_id, rol],
+        |row| Ok(CuentaProveedorItem { cuenta_contable_id: row.get(0)?, codigo: row.get(1)?, nombre: row.get(2)? }),
+    ).ok())
+}
+
+#[tauri::command]
+pub fn guardar_cuenta_proveedor(proveedor_id: i64, titular_id: i64, rol: String, cuenta_contable_id: Option<i64>, state: State<DbState>) -> Result<(), AppError> {
+    let conn = state.0.lock().unwrap();
+    match cuenta_contable_id {
+        Some(cid) => {
+            conn.execute(
+                "INSERT INTO proveedor_cuenta_contable (proveedor_id, titular_id, rol, cuenta_contable_id) VALUES (?1,?2,?3,?4)
+                 ON CONFLICT (proveedor_id, titular_id, rol) DO UPDATE SET cuenta_contable_id = excluded.cuenta_contable_id",
+                params![proveedor_id, titular_id, rol, cid],
+            )?;
+        }
+        None => {
+            conn.execute(
+                "DELETE FROM proveedor_cuenta_contable WHERE proveedor_id = ?1 AND titular_id = ?2 AND rol = ?3",
+                params![proveedor_id, titular_id, rol],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+// ── Cuenta bancaria propia para pagar por recibo ──────────────────
+// (una de las cuentas del propio titular — para cuando forma_pago =
+// 'recibo': de cuál de nuestras cuentas nos va a cobrar el proveedor).
+
+#[derive(Debug, Serialize)]
+pub struct CuentaBancariaRef {
+    pub cuenta_bancaria_id: i64,
+    pub alias:              String,
+    pub iban:               String,
+}
+
+#[tauri::command]
+pub fn obtener_cuenta_bancaria_proveedor(proveedor_id: i64, titular_id: i64, state: State<DbState>) -> Result<Option<CuentaBancariaRef>, AppError> {
+    let conn = state.0.lock().unwrap();
+    Ok(conn.query_row(
+        "SELECT cb.id, cb.alias, cb.iban FROM proveedor_cuenta_bancaria pcb
+         JOIN cuenta_bancaria cb ON cb.id = pcb.cuenta_bancaria_id
+         WHERE pcb.proveedor_id = ?1 AND pcb.titular_id = ?2",
+        params![proveedor_id, titular_id],
+        |row| Ok(CuentaBancariaRef { cuenta_bancaria_id: row.get(0)?, alias: row.get(1)?, iban: row.get(2)? }),
+    ).ok())
+}
+
+#[tauri::command]
+pub fn guardar_cuenta_bancaria_proveedor(proveedor_id: i64, titular_id: i64, cuenta_bancaria_id: Option<i64>, state: State<DbState>) -> Result<(), AppError> {
+    let conn = state.0.lock().unwrap();
+    match cuenta_bancaria_id {
+        Some(cbid) => {
+            conn.execute(
+                "INSERT INTO proveedor_cuenta_bancaria (proveedor_id, titular_id, cuenta_bancaria_id) VALUES (?1,?2,?3)
+                 ON CONFLICT (proveedor_id, titular_id) DO UPDATE SET cuenta_bancaria_id = excluded.cuenta_bancaria_id",
+                params![proveedor_id, titular_id, cbid],
+            )?;
+        }
+        None => {
+            conn.execute(
+                "DELETE FROM proveedor_cuenta_bancaria WHERE proveedor_id = ?1 AND titular_id = ?2",
+                params![proveedor_id, titular_id],
+            )?;
+        }
+    }
     Ok(())
 }

@@ -32,6 +32,7 @@ export interface Titular {
   idioma:            string;
   plazo_pago_dias:   number;
   carpeta_documentos: string | null;
+  contabilidad_activa: boolean;
   estado:            EstadoArchivo;
   notas:             string | null;
   creado_en:         string;
@@ -39,7 +40,7 @@ export interface Titular {
   archivado_en:      string | null;
 }
 
-export type TitularInput = Omit<Titular, 'id' | 'codigo' | 'creado_en' | 'modificado_en'>;
+export type TitularInput = Omit<Titular, 'id' | 'codigo' | 'creado_en' | 'modificado_en' | 'contabilidad_activa'>;
 
 export interface ProrrataTitular {
   id:                       number;
@@ -142,6 +143,10 @@ export interface Arrendatario {
   pais_residencia:    string;
   idioma:             string;
   email_facturacion:  string | null;
+  forma_pago:         string;
+  iban:               string | null;
+  iva_defecto:        number | null; // centésimas
+  retencion_defecto:  number | null; // centésimas
   estado:             EstadoArchivo;
   notas:              string | null;
   creado_en:          string;
@@ -370,6 +375,7 @@ export interface Proveedor {
   plazo_pago_dias:  number;
   forma_pago:       string;
   iban:             string | null;
+  iva_defecto:      number | null; // centésimas
   estado:           EstadoArchivo;
   notas:            string | null;
   creado_en:        string;
@@ -632,8 +638,15 @@ export function centesimasAPorcentaje(centesimas: number): number {
   return centesimas / 100;
 }
 
+/** Sin `Intl`/`toLocaleString`: no es fiable agrupando miles en todos los
+ * entornos donde puede correr la app — ver `eur()` en `@/lib/utils`. */
 export function formatEur(centimos: number): string {
-  return new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' }).format(centimos / 100);
+  const negativo = centimos < 0;
+  const abs = Math.round(Math.abs(centimos));
+  const euros = Math.floor(abs / 100);
+  const decimales = String(abs % 100).padStart(2, '0');
+  const conMiles = String(euros).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return `${negativo ? '-' : ''}${conMiles},${decimales} €`;
 }
 
 export function formatPct(centesimas: number): string {

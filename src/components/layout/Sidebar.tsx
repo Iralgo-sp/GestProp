@@ -20,7 +20,9 @@ export function Sidebar() {
   const location = useLocation();
   const { titulares, activoId, activo, setActivoId } = useTitular();
 
-  const groups = NAV_ITEMS.reduce<Record<string, typeof NAV_ITEMS>>((acc, item) => {
+  const items = NAV_ITEMS.filter(item => item.path !== '/contabilidad' || activo?.contabilidad_activa);
+
+  const groups = items.reduce<Record<string, typeof NAV_ITEMS>>((acc, item) => {
     const g = item.group ?? 'principal';
     if (!acc[g]) acc[g] = [];
     acc[g].push(item);
