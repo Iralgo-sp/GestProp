@@ -429,7 +429,15 @@ export function ContratosPage() {
                 />
 
                 <Select label="Arrendatario" required value={form.arrendatario_id}
-                  onChange={e => setForm(f => ({ ...f, arrendatario_id: e.target.value }))}
+                  onChange={e => {
+                    const id = e.target.value;
+                    const arr = arrList.find(a => String(a.id) === id);
+                    setForm(f => ({
+                      ...f, arrendatario_id: id,
+                      iva_pct: arr?.iva_defecto != null ? String(arr.iva_defecto / 100) : f.iva_pct,
+                      retencion_pct: arr?.retencion_defecto != null ? String(arr.retencion_defecto / 100) : f.retencion_pct,
+                    }));
+                  }}
                   error={errors.arrendatario_id}
                 >
                   <option value="">— Selecciona arrendatario —</option>
@@ -1259,6 +1267,37 @@ function FianzaBtn({ contratoId }: { contratoId: number }) {
     } finally { setSaving(false); }
   }
 
+  async function handleEliminarFianza(f: FianzaListItem) {
+    const ok = await confirm(
+      `¿Eliminar la garantía "${TIPO_FIANZA_LABEL[f.tipo] ?? f.tipo}" y todos sus movimientos? Esta acción no se puede deshacer.`,
+      { title: 'Eliminar garantía', kind: 'warning' },
+    );
+    if (!ok) return;
+    setSaving(true);
+    try {
+      await apiFianzas.eliminar(f.id);
+      if (expandedId === f.id) { setExpandedId(null); setMovimientos([]); }
+      await load();
+    } catch (e: any) {
+      await message(e?.mensaje ?? String(e), { title: 'No se pudo eliminar la garantía', kind: 'error' });
+    } finally { setSaving(false); }
+  }
+
+  async function handleEliminarMovimiento(fianzaId: number, movId: number) {
+    const ok = await confirm('¿Eliminar este movimiento de la garantía? Esta acción no se puede deshacer.', {
+      title: 'Eliminar movimiento', kind: 'warning',
+    });
+    if (!ok) return;
+    setSaving(true);
+    try {
+      await apiFianzas.eliminar_movimiento(movId);
+      setMovimientos(await apiFianzas.movimientos(fianzaId));
+      await load();
+    } catch (e: any) {
+      await message(e?.mensaje ?? String(e), { title: 'No se pudo eliminar el movimiento', kind: 'error' });
+    } finally { setSaving(false); }
+  }
+
   async function handleCrearFianza() {
     if (!nuevaForm.importe_euros || Number(nuevaForm.importe_euros) <= 0) return;
     setSaving(true);
@@ -1331,6 +1370,9 @@ function FianzaBtn({ contratoId }: { contratoId: number }) {
                       <button onClick={() => abrirEditarFianza(f)} title="Editar fianza" className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]">
                         <PencilLine size={14} />
                       </button>
+                      <button onClick={() => handleEliminarFianza(f)} title="Eliminar fianza" className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-red-400">
+                        <Trash2 size={14} />
+                      </button>
                       <button onClick={() => toggleExpand(f)} className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d]">
                         {expandedId === f.id ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
                       </button>
@@ -1401,6 +1443,9 @@ function FianzaBtn({ contratoId }: { contratoId: number }) {
                                 <span className="text-[#e6edf3] font-medium">{eur(m.importe)}</span>
                                 <button onClick={() => abrirEditarMov(m)} title="Editar movimiento" className="flex h-6 w-6 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]">
                                   <PencilLine size={13} />
+                                </button>
+                                <button onClick={() => handleEliminarMovimiento(f.id, m.id)} title="Eliminar movimiento" className="flex h-6 w-6 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-red-400">
+                                  <Trash2 size={13} />
                                 </button>
                               </div>
                             </div>

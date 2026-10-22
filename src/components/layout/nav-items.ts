@@ -11,6 +11,7 @@ import {
   UserCog,
   BarChart3,
   Settings,
+  BookOpen,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -33,6 +34,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: 'Gastos',          path: '/gastos',         icon: ArrowUpFromLine, group: 'economico' },
   { label: 'Pagos',           path: '/pagos',          icon: Wallet,          group: 'economico' },
   { label: 'Proveedores',     path: '/proveedores',    icon: Truck,           group: 'economico' },
+  { label: 'Contabilidad',    path: '/contabilidad',   icon: BookOpen,        group: 'economico' },
   // Sistema
   { label: 'Titulares',       path: '/titulares',      icon: UserCog,         group: 'sistema' },
   { label: 'Informes',        path: '/informes',       icon: BarChart3,       group: 'sistema' },

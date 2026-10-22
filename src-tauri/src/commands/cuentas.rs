@@ -79,7 +79,7 @@ pub fn eliminar_cuenta_bancaria(id: i64, state: State<DbState>) -> Result<(), Ap
         Ok(_) => Ok(()),
         Err(e) if crate::db::es_violacion_fk(&e) => Err(AppError {
             codigo:  "EN_USO".into(),
-            mensaje: "No se puede eliminar: hay contratos que cobran en esta cuenta. Asígnales otra primero.".into(),
+            mensaje: "No se puede eliminar: hay contratos, arrendatarios o proveedores que usan esta cuenta. Asígnales otra primero.".into(),
         }),
         Err(e) => Err(e.into()),
     }

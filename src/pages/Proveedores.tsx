@@ -7,8 +7,12 @@ import { Input, Textarea } from '@/components/ui/input';
 import { Select, SelectOption } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/ui/dialog';
 import { confirm, message } from '@/components/ui/confirm-dialog';
-import { proveedores as api } from '@/api';
+import {
+  proveedores as api, contabilidad as apiContabilidad, cuentas as apiCuentasBancarias,
+  type CuentaContableItem, type CuentaBancaria,
+} from '@/api';
 import type { Proveedor, ProveedorInput } from '@/types';
+import { useTitular } from '@/context/TitularContext';
 import { validarIban, tipoDocumento, validarNif, validarCif } from '@/lib/validaciones';
 import { cleanNif, formatNif, cleanIban, formatIban } from '@/lib/utils';
 
@@ -20,14 +24,27 @@ const BLANK: Partial<ProveedorInput> = {
 };
 
 export function ProveedoresPage() {
+  const { activoId, activo } = useTitular();
   const [items, setItems]   = useState<Proveedor[]>([]);
   const [loading, setLoading]   = useState(true);
   const [search, setSearch]     = useState('');
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [tab, setTab]               = useState<'general' | 'contabilidad'>('general');
   const [editing, setEditing]       = useState<Proveedor | null>(null);
   const [saving, setSaving]         = useState(false);
   const [form, setForm]             = useState<Partial<ProveedorInput>>(BLANK);
   const [errors, setErrors]         = useState<Record<string, string>>({});
+
+  // ── Cuentas por defecto (gasto y acreedor), por titular activo ──
+  const [cuentasPlan, setCuentasPlan] = useState<CuentaContableItem[]>([]);
+  const [cuentaGastoId, setCuentaGastoId] = useState<number | null>(null);
+  const [cuentaAcreedorId, setCuentaAcreedorId] = useState<number | null>(null);
+  const [cuentasCargando, setCuentasCargando] = useState(false);
+
+  // ── Cuenta bancaria propia (para pagar por recibo), por titular activo ──
+  const [cuentasBancarias, setCuentasBancarias] = useState<CuentaBancaria[]>([]);
+  const [cuentaBancariaId, setCuentaBancariaId] = useState<number | null>(null);
+  const [cuentaBancariaCargando, setCuentaBancariaCargando] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -45,11 +62,45 @@ export function ProveedoresPage() {
   });
 
   function openNew() {
-    setEditing(null); setForm(BLANK); setErrors({}); setDialogOpen(true);
+    setEditing(null); setForm(BLANK); setErrors({}); setTab('general');
+    setCuentaGastoId(null); setCuentaAcreedorId(null); setCuentasPlan([]);
+    setCuentaBancariaId(null); setCuentasBancarias([]);
+    setDialogOpen(true);
   }
 
-  function openEdit(p: Proveedor) {
+  async function openEdit(p: Proveedor) {
     setEditing(p);
+    setTab('general');
+    if (activoId && activo?.contabilidad_activa) {
+      setCuentasCargando(true);
+      try {
+        const [cuentas, gasto, acreedor] = await Promise.all([
+          apiContabilidad.listarPlanCuentas(activoId),
+          api.obtenerCuenta(p.id, activoId, 'gasto'),
+          api.obtenerCuenta(p.id, activoId, 'acreedor'),
+        ]);
+        setCuentasPlan(cuentas);
+        setCuentaGastoId(gasto?.cuenta_contable_id ?? null);
+        setCuentaAcreedorId(acreedor?.cuenta_contable_id ?? null);
+      } catch (e) { console.error(e); }
+      finally { setCuentasCargando(false); }
+    } else {
+      setCuentasPlan([]); setCuentaGastoId(null); setCuentaAcreedorId(null);
+    }
+    if (activoId) {
+      setCuentaBancariaCargando(true);
+      try {
+        const [bancarias, actual] = await Promise.all([
+          apiCuentasBancarias.listar(activoId),
+          api.obtenerCuentaBancaria(p.id, activoId),
+        ]);
+        setCuentasBancarias(bancarias);
+        setCuentaBancariaId(actual?.cuenta_bancaria_id ?? null);
+      } catch (e) { console.error(e); }
+      finally { setCuentaBancariaCargando(false); }
+    } else {
+      setCuentasBancarias([]); setCuentaBancariaId(null);
+    }
     setForm({
       tipo: p.tipo as ProveedorInput['tipo'],
       nombre: p.nombre,
@@ -65,6 +116,7 @@ export function ProveedoresPage() {
       plazo_pago_dias: p.plazo_pago_dias,
       forma_pago: p.forma_pago,
       iban: p.iban ?? undefined,
+      iva_defecto: p.iva_defecto ?? undefined,
       notas: p.notas ?? undefined,
     });
     setErrors({}); setDialogOpen(true);
@@ -105,6 +157,7 @@ export function ProveedoresPage() {
         plazo_pago_dias:  Number(form.plazo_pago_dias ?? 30),
         forma_pago:       form.forma_pago ?? 'transferencia',
         iban:             form.iban ? cleanIban(form.iban) || null : null,
+        iva_defecto:      form.iva_defecto ?? null,
         estado:           'activo',
         notas:            form.notas?.trim() || null,
         archivado_en:     null,
@@ -115,6 +168,22 @@ export function ProveedoresPage() {
     } catch (err: any) {
       await message(err?.mensaje ?? String(err), { title: 'Error al guardar', kind: 'error' });
     } finally { setSaving(false); }
+  }
+
+  async function handleCuentaChange(rol: 'gasto' | 'acreedor', valor: string) {
+    if (!editing || !activoId) return;
+    const cuentaId = valor ? Number(valor) : null;
+    if (rol === 'gasto') setCuentaGastoId(cuentaId); else setCuentaAcreedorId(cuentaId);
+    try { await api.guardarCuenta(editing.id, activoId, rol, cuentaId); }
+    catch (e: any) { await message(e?.mensaje ?? String(e), { title: 'No se pudo guardar', kind: 'error' }); }
+  }
+
+  async function handleCuentaBancariaChange(valor: string) {
+    if (!editing || !activoId) return;
+    const cuentaId = valor ? Number(valor) : null;
+    setCuentaBancariaId(cuentaId);
+    try { await api.guardarCuentaBancaria(editing.id, activoId, cuentaId); }
+    catch (e: any) { await message(e?.mensaje ?? String(e), { title: 'No se pudo guardar', kind: 'error' }); }
   }
 
   async function handleArchivar(p: Proveedor) {
@@ -187,33 +256,141 @@ export function ProveedoresPage() {
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent title={editing ? `Editar ${editing.codigo}` : 'Nuevo proveedor'} description="Empresa o profesional que emite facturas al propietario" className="max-w-xl">
-          <div className="flex flex-col gap-4">
-            <div className="grid grid-cols-2 gap-4">
-              <Select label="Tipo" value={form.tipo ?? 'empresa'} onChange={e => setForm(f => ({ ...f, tipo: e.target.value as ProveedorInput['tipo'] }))}>
-                <SelectOption value="empresa">Empresa</SelectOption>
-                <SelectOption value="profesional">Profesional autónomo</SelectOption>
-                <SelectOption value="particular">Particular</SelectOption>
-                <SelectOption value="otro">Otro</SelectOption>
+          <div className="flex gap-6 border-b border-[#30363d] mb-4">
+            {([['general', 'General'], ['contabilidad', 'Contabilidad']] as const).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setTab(id)}
+                className="pb-2.5 text-[15px] font-medium transition-colors"
+                style={{
+                  color: tab === id ? '#e6edf3' : '#8b949e',
+                  borderBottom: tab === id ? '2px solid #58a6ff' : '2px solid transparent',
+                  background: 'transparent',
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {/* Los dos paneles ocupan la misma celda de grid (uno oculto con
+              visibility, no con display) para que el alto del diálogo lo
+              fije siempre el panel más alto (General) y no salte al
+              cambiar de pestaña. */}
+          <div style={{ display: 'grid' }}>
+            <div
+              className="flex flex-col gap-4"
+              style={{ gridArea: '1 / 1', visibility: tab === 'general' ? 'visible' : 'hidden', pointerEvents: tab === 'general' ? 'auto' : 'none' }}
+              aria-hidden={tab !== 'general'}
+            >
+              <div className="grid grid-cols-2 gap-4">
+                <Select label="Tipo" value={form.tipo ?? 'empresa'} onChange={e => setForm(f => ({ ...f, tipo: e.target.value as ProveedorInput['tipo'] }))}>
+                  <SelectOption value="empresa">Empresa</SelectOption>
+                  <SelectOption value="profesional">Profesional autónomo</SelectOption>
+                  <SelectOption value="particular">Particular</SelectOption>
+                  <SelectOption value="otro">Otro</SelectOption>
+                </Select>
+                <Input label="NIF / CIF" value={formatNif(form.nif ?? '')} onChange={e => setForm(f => ({ ...f, nif: cleanNif(e.target.value) }))} placeholder="00.000.000-A" className="font-mono" error={errors.nif} />
+              </div>
+              <Input label="Nombre / razón social" required value={form.nombre ?? ''} onChange={e => setForm(f => ({ ...f, nombre: e.target.value }))} error={errors.nombre} />
+              <Input label="Nombre comercial" value={form.nombre_comercial ?? ''} onChange={e => setForm(f => ({ ...f, nombre_comercial: e.target.value }))} />
+              <div className="grid grid-cols-2 gap-4">
+                <Input label="Teléfono" type="tel" value={form.telefono ?? ''} onChange={e => setForm(f => ({ ...f, telefono: e.target.value }))} />
+                <Input label="Email" type="email" value={form.email ?? ''} onChange={e => setForm(f => ({ ...f, email: e.target.value }))} />
+              </div>
+              <Input label="Dirección" value={form.direccion ?? ''} onChange={e => setForm(f => ({ ...f, direccion: e.target.value }))} />
+              <div className="grid gap-4" style={{ gridTemplateColumns: '1fr 2fr 2fr' }}>
+                <Input label="C.P." value={form.cp ?? ''} onChange={e => setForm(f => ({ ...f, cp: e.target.value }))} placeholder="00000" />
+                <Input label="Municipio" value={form.municipio ?? ''} onChange={e => setForm(f => ({ ...f, municipio: e.target.value }))} />
+                <Input label="Provincia" value={form.provincia ?? ''} onChange={e => setForm(f => ({ ...f, provincia: e.target.value }))} />
+              </div>
+              <Textarea label="Notas" value={form.notas ?? ''} onChange={e => setForm(f => ({ ...f, notas: e.target.value }))} rows={2} />
+            </div>
+
+            <div
+              className="flex flex-col gap-4"
+              style={{ gridArea: '1 / 1', visibility: tab === 'contabilidad' ? 'visible' : 'hidden', pointerEvents: tab === 'contabilidad' ? 'auto' : 'none' }}
+              aria-hidden={tab !== 'contabilidad'}
+            >
+              <div className="grid gap-4" style={{ gridTemplateColumns: '1fr 180px' }}>
+                <Select label="Forma de pago" value={form.forma_pago ?? 'transferencia'} onChange={e => setForm(f => ({ ...f, forma_pago: e.target.value }))}>
+                  <SelectOption value="recibo">Recibo</SelectOption>
+                  <SelectOption value="transferencia">Transferencia</SelectOption>
+                  <SelectOption value="pagare">Pagaré</SelectOption>
+                  <SelectOption value="efectivo">Efectivo</SelectOption>
+                </Select>
+                <Input label="Plazo de pago (días)" type="number" min="0" value={form.plazo_pago_dias ?? 30} onChange={e => setForm(f => ({ ...f, plazo_pago_dias: Number(e.target.value) }))} />
+              </div>
+
+              <Select
+                label="IVA por defecto de sus facturas"
+                value={form.iva_defecto != null ? String(form.iva_defecto) : ''}
+                onChange={e => setForm(f => ({ ...f, iva_defecto: e.target.value === '' ? null : Number(e.target.value) }))}
+              >
+                <SelectOption value="">Sin indicar</SelectOption>
+                <SelectOption value="2100">21 % — General</SelectOption>
+                <SelectOption value="1000">10 % — Reducido</SelectOption>
+                <SelectOption value="400">4 % — Superreducido</SelectOption>
+                <SelectOption value="0">0 % — Exento</SelectOption>
               </Select>
-              <Input label="NIF / CIF" value={formatNif(form.nif ?? '')} onChange={e => setForm(f => ({ ...f, nif: cleanNif(e.target.value) }))} placeholder="00.000.000-A" className="font-mono" error={errors.nif} />
+
+              {(form.forma_pago === 'transferencia' || form.forma_pago === 'pagare') && (
+                <Input label="IBAN del proveedor" value={formatIban(form.iban)} onChange={e => setForm(f => ({ ...f, iban: cleanIban(e.target.value) }))} placeholder="ES00 0000 0000 0000 0000 0000" className="font-mono" error={errors.iban} />
+              )}
+              {form.forma_pago === 'recibo' && (
+                !editing ? (
+                  <p className="text-[14px] text-[#484f58]">Guarda el proveedor primero para indicar de cuál de tus cuentas te cobra.</p>
+                ) : !activoId ? (
+                  <p className="text-[14px] text-[#484f58]">Selecciona un titular para indicar de cuál de tus cuentas te cobra este proveedor.</p>
+                ) : (
+                  <Select
+                    label={`De cuál de tus cuentas te cobra (${activo?.nombre})`}
+                    value={cuentaBancariaId !== null ? String(cuentaBancariaId) : ''}
+                    onChange={e => handleCuentaBancariaChange(e.target.value)}
+                    disabled={cuentaBancariaCargando}
+                  >
+                    <SelectOption value="">— Selecciona —</SelectOption>
+                    {cuentasBancarias.map(cb => (
+                      <SelectOption key={cb.id} value={String(cb.id)}>{cb.alias} — {formatIban(cb.iban)}</SelectOption>
+                    ))}
+                  </Select>
+                )
+              )}
+
+              {!editing ? (
+                <p className="text-[14px] text-[#484f58]">Guarda el proveedor primero para poder indicar sus cuentas contables.</p>
+              ) : !activoId ? (
+                <p className="text-[14px] text-[#484f58]">Selecciona un titular para configurar sus cuentas contables con este proveedor.</p>
+              ) : !activo?.contabilidad_activa ? (
+                <p className="text-[14px] text-[#484f58]">La contabilidad no está activada para "{activo?.nombre}" — no hace falta indicar cuentas contables.</p>
+              ) : (
+                <>
+                  <Select
+                    label={`Cuenta de gasto por defecto (para ${activo.nombre})`}
+                    value={cuentaGastoId !== null ? String(cuentaGastoId) : ''}
+                    onChange={e => handleCuentaChange('gasto', e.target.value)}
+                    disabled={cuentasCargando}
+                  >
+                    <SelectOption value="">Sin indicar — sus facturas se registrarán sin contabilizar</SelectOption>
+                    {cuentasPlan.map(c => (
+                      <SelectOption key={c.id} value={String(c.id)}>{c.codigo} — {c.nombre}</SelectOption>
+                    ))}
+                  </Select>
+                  <Select
+                    label={`Cuenta de proveedor/acreedor (para ${activo.nombre})`}
+                    value={cuentaAcreedorId !== null ? String(cuentaAcreedorId) : ''}
+                    onChange={e => handleCuentaChange('acreedor', e.target.value)}
+                    disabled={cuentasCargando}
+                  >
+                    <SelectOption value="">Sin indicar — se usará la cuenta 410 genérica</SelectOption>
+                    {cuentasPlan.map(c => (
+                      <SelectOption key={c.id} value={String(c.id)}>{c.codigo} — {c.nombre}</SelectOption>
+                    ))}
+                  </Select>
+                </>
+              )}
             </div>
-            <Input label="Nombre / razón social" required value={form.nombre ?? ''} onChange={e => setForm(f => ({ ...f, nombre: e.target.value }))} error={errors.nombre} />
-            <Input label="Nombre comercial" value={form.nombre_comercial ?? ''} onChange={e => setForm(f => ({ ...f, nombre_comercial: e.target.value }))} />
-            <div className="grid grid-cols-2 gap-4">
-              <Input label="Teléfono" type="tel" value={form.telefono ?? ''} onChange={e => setForm(f => ({ ...f, telefono: e.target.value }))} />
-              <Input label="Email" type="email" value={form.email ?? ''} onChange={e => setForm(f => ({ ...f, email: e.target.value }))} />
-            </div>
-            <Input label="Dirección" value={form.direccion ?? ''} onChange={e => setForm(f => ({ ...f, direccion: e.target.value }))} />
-            <div className="grid gap-4" style={{ gridTemplateColumns: '1fr 2fr 2fr' }}>
-              <Input label="C.P." value={form.cp ?? ''} onChange={e => setForm(f => ({ ...f, cp: e.target.value }))} placeholder="00000" />
-              <Input label="Municipio" value={form.municipio ?? ''} onChange={e => setForm(f => ({ ...f, municipio: e.target.value }))} />
-              <Input label="Provincia" value={form.provincia ?? ''} onChange={e => setForm(f => ({ ...f, provincia: e.target.value }))} />
-            </div>
-            <div className="grid gap-4" style={{ gridTemplateColumns: '3fr 1fr' }}>
-              <Input label="IBAN" value={formatIban(form.iban)} onChange={e => setForm(f => ({ ...f, iban: cleanIban(e.target.value) }))} placeholder="ES00 0000 0000 0000 0000 0000" className="font-mono" error={errors.iban} />
-              <Input label="Plazo (días)" type="number" min="0" value={form.plazo_pago_dias ?? 30} onChange={e => setForm(f => ({ ...f, plazo_pago_dias: Number(e.target.value) }))} />
-            </div>
-            <Textarea label="Notas" value={form.notas ?? ''} onChange={e => setForm(f => ({ ...f, notas: e.target.value }))} rows={2} />
           </div>
           <DialogFooter>
             <DialogClose asChild><Button size="sm" variant="secondary">Cancelar</Button></DialogClose>

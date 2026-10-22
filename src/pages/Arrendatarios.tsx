@@ -8,10 +8,15 @@ import { Input, Textarea } from '@/components/ui/input';
 import { Select, SelectOption } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/ui/dialog';
 import { confirm, message } from '@/components/ui/confirm-dialog';
-import { arrendatarios as api } from '@/api';
-import { cleanNif, formatNif } from '@/lib/utils';
-import { tipoDocumento, validarNif, validarCif } from '@/lib/validaciones';
+import {
+  arrendatarios as api, arrendatariosContabilidad as apiCuentaCliente,
+  contabilidad as apiContabilidad, cuentas as apiCuentasBancarias,
+  type CuentaContableItem, type CuentaBancaria,
+} from '@/api';
+import { cleanNif, formatNif, cleanIban, formatIban } from '@/lib/utils';
+import { tipoDocumento, validarNif, validarCif, validarIban } from '@/lib/validaciones';
 import { DocumentosBtn } from '@/components/ui/documentos-panel';
+import { useTitular } from '@/context/TitularContext';
 import type { Arrendatario } from '@/types';
 
 const BLANK: Partial<Omit<Arrendatario,'id'|'codigo'|'creado_en'|'modificado_en'>> = {
@@ -20,17 +25,30 @@ const BLANK: Partial<Omit<Arrendatario,'id'|'codigo'|'creado_en'|'modificado_en'
   es_empresario: false,
   pais_residencia: 'ES',
   idioma: 'es',
+  forma_pago: 'transferencia',
 };
 
 export function ArrendatariosPage() {
+  const { activoId, activo } = useTitular();
   const [items, setItems]       = useState<Arrendatario[]>([]);
   const [loading, setLoading]   = useState(true);
   const [search, setSearch]     = useState('');
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [tab, setTab]               = useState<'general' | 'contabilidad'>('general');
   const [editing, setEditing]       = useState<Arrendatario | null>(null);
   const [saving, setSaving]         = useState(false);
   const [form, setForm]             = useState<typeof BLANK>(BLANK);
   const [errors, setErrors]         = useState<Record<string,string>>({});
+
+  // ── Cuenta de cliente por defecto (por titular activo) ────────
+  const [cuentasPlan, setCuentasPlan] = useState<CuentaContableItem[]>([]);
+  const [cuentaClienteId, setCuentaClienteId] = useState<number | null>(null);
+  const [cuentaCargando, setCuentaCargando] = useState(false);
+
+  // ── Cuenta bancaria propia (para cobrar por transferencia), por titular activo ──
+  const [cuentasBancarias, setCuentasBancarias] = useState<CuentaBancaria[]>([]);
+  const [cuentaBancariaId, setCuentaBancariaId] = useState<number | null>(null);
+  const [cuentaBancariaCargando, setCuentaBancariaCargando] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -54,11 +72,43 @@ export function ArrendatariosPage() {
     setEditing(null);
     setForm(BLANK);
     setErrors({});
+    setTab('general');
+    setCuentaClienteId(null); setCuentasPlan([]);
+    setCuentaBancariaId(null); setCuentasBancarias([]);
     setDialogOpen(true);
   }
 
-  function openEdit(a: Arrendatario) {
+  async function openEdit(a: Arrendatario) {
     setEditing(a);
+    setTab('general');
+    if (activoId && activo?.contabilidad_activa) {
+      setCuentaCargando(true);
+      try {
+        const [cuentas, actual] = await Promise.all([
+          apiContabilidad.listarPlanCuentas(activoId),
+          apiCuentaCliente.obtenerCuenta(a.id, activoId),
+        ]);
+        setCuentasPlan(cuentas);
+        setCuentaClienteId(actual?.cuenta_contable_id ?? null);
+      } catch (e) { console.error(e); }
+      finally { setCuentaCargando(false); }
+    } else {
+      setCuentasPlan([]); setCuentaClienteId(null);
+    }
+    if (activoId) {
+      setCuentaBancariaCargando(true);
+      try {
+        const [bancarias, actual] = await Promise.all([
+          apiCuentasBancarias.listar(activoId),
+          apiCuentaCliente.obtenerCuentaBancaria(a.id, activoId),
+        ]);
+        setCuentasBancarias(bancarias);
+        setCuentaBancariaId(actual?.cuenta_bancaria_id ?? null);
+      } catch (e) { console.error(e); }
+      finally { setCuentaBancariaCargando(false); }
+    } else {
+      setCuentasBancarias([]); setCuentaBancariaId(null);
+    }
     setForm({
       tipo_persona: a.tipo_persona as 'fisica'|'juridica',
       nombre: a.nombre,
@@ -74,6 +124,10 @@ export function ArrendatariosPage() {
       pais_residencia: a.pais_residencia,
       idioma: a.idioma,
       email_facturacion: a.email_facturacion ?? undefined,
+      forma_pago: a.forma_pago,
+      iban: a.iban ?? undefined,
+      iva_defecto: a.iva_defecto ?? undefined,
+      retencion_defecto: a.retencion_defecto ?? undefined,
       notas: a.notas ?? undefined,
     });
     setErrors({});
@@ -97,6 +151,9 @@ export function ArrendatariosPage() {
       } else if (tipo === 'cif' && !validarCif(nif)) {
         e.nif = 'CIF inválido: el carácter de control no coincide';
       }
+    }
+    if (form.forma_pago === 'recibo' && form.iban?.trim() && !validarIban(form.iban)) {
+      e.iban = 'Este IBAN no es válido — revisa que esté bien escrito.';
     }
     return e;
   }
@@ -122,6 +179,10 @@ export function ArrendatariosPage() {
         pais_residencia: form.pais_residencia ?? 'ES',
         idioma: form.idioma ?? 'es',
         email_facturacion: form.email_facturacion?.trim() || null,
+        forma_pago: form.forma_pago ?? 'transferencia',
+        iban: form.iban ? cleanIban(form.iban) || null : null,
+        iva_defecto: form.iva_defecto ?? null,
+        retencion_defecto: form.retencion_defecto ?? null,
         estado: 'activo' as const,
         notas: form.notas?.trim() || null,
         archivado_en: null,
@@ -132,6 +193,22 @@ export function ArrendatariosPage() {
       await load();
     } catch (err) { console.error(err); }
     finally { setSaving(false); }
+  }
+
+  async function handleCuentaClienteChange(valor: string) {
+    if (!editing || !activoId) return;
+    const cuentaId = valor ? Number(valor) : null;
+    setCuentaClienteId(cuentaId);
+    try { await apiCuentaCliente.guardarCuenta(editing.id, activoId, cuentaId); }
+    catch (e: any) { await message(e?.mensaje ?? String(e), { title: 'No se pudo guardar', kind: 'error' }); }
+  }
+
+  async function handleCuentaBancariaChange(valor: string) {
+    if (!editing || !activoId) return;
+    const cuentaId = valor ? Number(valor) : null;
+    setCuentaBancariaId(cuentaId);
+    try { await apiCuentaCliente.guardarCuentaBancaria(editing.id, activoId, cuentaId); }
+    catch (e: any) { await message(e?.mensaje ?? String(e), { title: 'No se pudo guardar', kind: 'error' }); }
   }
 
   async function handleArchivar(a: Arrendatario) {
@@ -250,39 +327,147 @@ export function ArrendatariosPage() {
           description={editing ? editing.nombre : 'Inquilino o empresa que figura en los contratos'}
           className="max-w-xl"
         >
-          <div className="flex flex-col gap-4">
-            <div className="grid grid-cols-2 gap-4">
-              <Select label="Tipo de persona" value={form.tipo_persona ?? 'fisica'} onChange={e => setForm(f=>({...f,tipo_persona:e.target.value as 'fisica'|'juridica'}))}>
-                <SelectOption value="fisica">Persona física</SelectOption>
-                <SelectOption value="juridica">Persona jurídica</SelectOption>
-              </Select>
-              <Input label="NIF / NIE / CIF" value={formatNif(form.nif ?? '')} onChange={e => setForm(f=>({...f,nif:cleanNif(e.target.value)}))} placeholder="00.000.000-A" className="font-mono" error={errors.nif} />
-            </div>
-            <Input label="Nombre completo" required value={form.nombre ?? ''} onChange={e => setForm(f=>({...f,nombre:e.target.value}))} error={errors.nombre} placeholder="Nombre del arrendatario" />
-            <div className="grid grid-cols-2 gap-4">
-              <Input label="Teléfono" type="tel" value={form.telefono ?? ''} onChange={e => setForm(f=>({...f,telefono:e.target.value}))} placeholder="+34 600 000 000" />
-              <Input label="Email" type="email" value={form.email ?? ''} onChange={e => setForm(f=>({...f,email:e.target.value}))} placeholder="email@ejemplo.com" />
-            </div>
-            <Input label="Dirección" value={form.direccion ?? ''} onChange={e => setForm(f=>({...f,direccion:e.target.value}))} placeholder="Dirección de correspondencia" />
-            <div className="grid grid-cols-3 gap-4">
-              <Input label="Código postal" value={form.cp ?? ''} onChange={e => setForm(f=>({...f,cp:e.target.value}))} placeholder="28001" maxLength={10} />
-              <Input label="Municipio" value={form.municipio ?? ''} onChange={e => setForm(f=>({...f,municipio:e.target.value}))} placeholder="Madrid" />
-              <Input label="Provincia" value={form.provincia ?? ''} onChange={e => setForm(f=>({...f,provincia:e.target.value}))} placeholder="Madrid" />
-            </div>
-            <div className="flex items-center gap-2 py-1.5">
-              <input
-                type="checkbox"
-                id="es_empresario"
-                checked={form.es_empresario ?? false}
-                onChange={e => setForm(f=>({...f,es_empresario:e.target.checked}))}
-                className="w-4 h-4 accent-[#58a6ff]"
-              />
-              <label htmlFor="es_empresario" className="text-[16px] text-[#e6edf3] cursor-pointer select-none">
-                Es empresario / profesional (afecta a la aplicación de IVA)
-              </label>
-            </div>
-            <Textarea label="Notas" value={form.notas ?? ''} onChange={e => setForm(f=>({...f,notas:e.target.value}))} rows={2} placeholder="Observaciones…" />
+          <div className="flex gap-6 border-b border-[#30363d] mb-4">
+            {([['general', 'General'], ['contabilidad', 'Contabilidad']] as const).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setTab(id)}
+                className="pb-2.5 text-[15px] font-medium transition-colors"
+                style={{
+                  color: tab === id ? '#e6edf3' : '#8b949e',
+                  borderBottom: tab === id ? '2px solid #58a6ff' : '2px solid transparent',
+                  background: 'transparent',
+                }}
+              >
+                {label}
+              </button>
+            ))}
           </div>
+
+          {/* Los dos paneles ocupan la misma celda de grid (uno oculto con
+              visibility, no con display) para que el alto del diálogo lo
+              fije siempre el panel más alto (General) y no salte al
+              cambiar de pestaña. */}
+          <div style={{ display: 'grid' }}>
+            <div
+              className="flex flex-col gap-4"
+              style={{ gridArea: '1 / 1', visibility: tab === 'general' ? 'visible' : 'hidden', pointerEvents: tab === 'general' ? 'auto' : 'none' }}
+              aria-hidden={tab !== 'general'}
+            >
+              <div className="grid grid-cols-2 gap-4">
+                <Select label="Tipo de persona" value={form.tipo_persona ?? 'fisica'} onChange={e => setForm(f=>({...f,tipo_persona:e.target.value as 'fisica'|'juridica'}))}>
+                  <SelectOption value="fisica">Persona física</SelectOption>
+                  <SelectOption value="juridica">Persona jurídica</SelectOption>
+                </Select>
+                <Input label="NIF / NIE / CIF" value={formatNif(form.nif ?? '')} onChange={e => setForm(f=>({...f,nif:cleanNif(e.target.value)}))} placeholder="00.000.000-A" className="font-mono" error={errors.nif} />
+              </div>
+              <Input label="Nombre completo" required value={form.nombre ?? ''} onChange={e => setForm(f=>({...f,nombre:e.target.value}))} error={errors.nombre} placeholder="Nombre del arrendatario" />
+              <div className="grid grid-cols-2 gap-4">
+                <Input label="Teléfono" type="tel" value={form.telefono ?? ''} onChange={e => setForm(f=>({...f,telefono:e.target.value}))} placeholder="+34 600 000 000" />
+                <Input label="Email" type="email" value={form.email ?? ''} onChange={e => setForm(f=>({...f,email:e.target.value}))} placeholder="email@ejemplo.com" />
+              </div>
+              <Input label="Dirección" value={form.direccion ?? ''} onChange={e => setForm(f=>({...f,direccion:e.target.value}))} placeholder="Dirección de correspondencia" />
+              <div className="grid grid-cols-3 gap-4">
+                <Input label="Código postal" value={form.cp ?? ''} onChange={e => setForm(f=>({...f,cp:e.target.value}))} placeholder="28001" maxLength={10} />
+                <Input label="Municipio" value={form.municipio ?? ''} onChange={e => setForm(f=>({...f,municipio:e.target.value}))} placeholder="Madrid" />
+                <Input label="Provincia" value={form.provincia ?? ''} onChange={e => setForm(f=>({...f,provincia:e.target.value}))} placeholder="Madrid" />
+              </div>
+              <div className="flex items-center gap-2 py-1.5">
+                <input
+                  type="checkbox"
+                  id="es_empresario"
+                  checked={form.es_empresario ?? false}
+                  onChange={e => setForm(f=>({...f,es_empresario:e.target.checked}))}
+                  className="w-4 h-4 accent-[#58a6ff]"
+                />
+                <label htmlFor="es_empresario" className="text-[16px] text-[#e6edf3] cursor-pointer select-none">
+                  Es empresario / profesional (afecta a la aplicación de IVA)
+                </label>
+              </div>
+              <Textarea label="Notas" value={form.notas ?? ''} onChange={e => setForm(f=>({...f,notas:e.target.value}))} rows={2} placeholder="Observaciones…" />
+            </div>
+
+            <div
+              className="flex flex-col gap-4"
+              style={{ gridArea: '1 / 1', visibility: tab === 'contabilidad' ? 'visible' : 'hidden', pointerEvents: tab === 'contabilidad' ? 'auto' : 'none' }}
+              aria-hidden={tab !== 'contabilidad'}
+            >
+              <Select label="Forma de pago" value={form.forma_pago ?? 'transferencia'} onChange={e => setForm(f => ({ ...f, forma_pago: e.target.value }))}>
+                <SelectOption value="recibo">Recibo</SelectOption>
+                <SelectOption value="transferencia">Transferencia</SelectOption>
+                <SelectOption value="pagare">Pagaré</SelectOption>
+                <SelectOption value="efectivo">Efectivo</SelectOption>
+              </Select>
+
+              <Select
+                label="IVA por defecto al crear un contrato con él"
+                value={form.iva_defecto != null ? String(form.iva_defecto) : ''}
+                onChange={e => setForm(f => ({ ...f, iva_defecto: e.target.value === '' ? null : Number(e.target.value) }))}
+              >
+                <SelectOption value="">Sin indicar</SelectOption>
+                <SelectOption value="2100">21 % — General</SelectOption>
+                <SelectOption value="1000">10 % — Reducido</SelectOption>
+                <SelectOption value="400">4 % — Superreducido</SelectOption>
+                <SelectOption value="0">0 % — Exento</SelectOption>
+              </Select>
+
+              <Input
+                label="Retención IRPF por defecto (%) al crear un contrato con él"
+                type="number" min="0" max="100" step="0.01"
+                value={form.retencion_defecto != null ? String(form.retencion_defecto / 100) : ''}
+                onChange={e => {
+                  const v = e.target.value;
+                  setForm(f => ({ ...f, retencion_defecto: v === '' ? null : Math.round(parseFloat(v) * 100) }));
+                }}
+                placeholder="19"
+              />
+
+              {form.forma_pago === 'recibo' && (
+                <Input label="IBAN del arrendatario" value={formatIban(form.iban)} onChange={e => setForm(f => ({ ...f, iban: cleanIban(e.target.value) }))} placeholder="ES00 0000 0000 0000 0000 0000" className="font-mono" error={errors.iban} />
+              )}
+              {form.forma_pago === 'transferencia' && (
+                !editing ? (
+                  <p className="text-[14px] text-[#484f58]">Guarda el arrendatario primero para indicar a cuál de tus cuentas te ingresa.</p>
+                ) : !activoId ? (
+                  <p className="text-[14px] text-[#484f58]">Selecciona un titular para indicar a cuál de tus cuentas te ingresa este arrendatario.</p>
+                ) : (
+                  <Select
+                    label={`A cuál de tus cuentas te ingresa (${activo?.nombre})`}
+                    value={cuentaBancariaId !== null ? String(cuentaBancariaId) : ''}
+                    onChange={e => handleCuentaBancariaChange(e.target.value)}
+                    disabled={cuentaBancariaCargando}
+                  >
+                    <SelectOption value="">— Selecciona —</SelectOption>
+                    {cuentasBancarias.map(cb => (
+                      <SelectOption key={cb.id} value={String(cb.id)}>{cb.alias} — {formatIban(cb.iban)}</SelectOption>
+                    ))}
+                  </Select>
+                )
+              )}
+
+              {!editing ? (
+                <p className="text-[14px] text-[#484f58]">Guarda el arrendatario primero para poder indicar su cuenta de cliente.</p>
+              ) : !activoId ? (
+                <p className="text-[14px] text-[#484f58]">Selecciona un titular para configurar su cuenta de cliente con este arrendatario.</p>
+              ) : !activo?.contabilidad_activa ? (
+                <p className="text-[14px] text-[#484f58]">La contabilidad no está activada para "{activo?.nombre}" — no hace falta indicar cuenta de cliente.</p>
+              ) : (
+                <Select
+                  label={`Cuenta de cliente por defecto (para ${activo.nombre})`}
+                  value={cuentaClienteId !== null ? String(cuentaClienteId) : ''}
+                  onChange={e => handleCuentaClienteChange(e.target.value)}
+                  disabled={cuentaCargando}
+                >
+                  <SelectOption value="">Sin indicar — se usará la cuenta 430 genérica</SelectOption>
+                  {cuentasPlan.map(c => (
+                    <SelectOption key={c.id} value={String(c.id)}>{c.codigo} — {c.nombre}</SelectOption>
+                  ))}
+                </Select>
+              )}
+            </div>
+          </div>
+
           <DialogFooter>
             <DialogClose asChild>
               <Button size="sm" variant="secondary">Cancelar</Button>

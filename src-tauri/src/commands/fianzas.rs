@@ -193,3 +193,24 @@ pub fn actualizar_movimiento_fianza(id: i64, data: MovimientoFianzaUpdate, state
     recalcular_estado_fianza(&conn, fianza_id)?;
     Ok(())
 }
+
+#[tauri::command]
+pub fn eliminar_movimiento_fianza(id: i64, state: State<DbState>) -> Result<(), AppError> {
+    let conn = state.0.lock().unwrap();
+    let fianza_id: i64 = conn.query_row(
+        "SELECT fianza_id FROM fianza_movimiento WHERE id = ?1", params![id], |r| r.get(0),
+    )?;
+    conn.execute("DELETE FROM fianza_movimiento WHERE id = ?1", params![id])?;
+    recalcular_estado_fianza(&conn, fianza_id)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn eliminar_fianza(id: i64, state: State<DbState>) -> Result<(), AppError> {
+    let mut conn = state.0.lock().unwrap();
+    let tx = conn.transaction()?;
+    tx.execute("DELETE FROM fianza_movimiento WHERE fianza_id = ?1", params![id])?;
+    tx.execute("DELETE FROM fianza WHERE id = ?1", params![id])?;
+    tx.commit()?;
+    Ok(())
+}

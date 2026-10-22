@@ -1,7 +1,7 @@
 ﻿import { useEffect, useState, useCallback } from 'react';
 import {
   Plus, ArrowUpCircle, Search, CalendarClock, CheckCircle2, Clock, XCircle, Pause, Play, Flag, Trash2,
-  Paperclip, FileText, ExternalLink, Pencil,
+  Paperclip, FileText, ExternalLink, Pencil, BookOpen,
 } from 'lucide-react';
 import { PageHeader }  from '@/components/layout/PageHeader';
 import { Button }      from '@/components/ui/button';
@@ -12,9 +12,10 @@ import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/u
 import { confirm, message } from '@/components/ui/confirm-dialog';
 import {
   gastos as api, proveedores as apiProv, previsiones as apiPrev, documentos as apiDocs,
+  contabilidad as apiContabilidad,
   type GastoRegistrarInput, type GastoLineaInput, type GastoListItem, type DocItem,
   type PrevisionListItem, type PrevisionInput, type OcurrenciaPendiente,
-  type GastoDetalle,
+  type GastoDetalle, type CuentaContableItem,
 } from '@/api';
 import { open as openFileDialog } from '@tauri-apps/plugin-dialog';
 import type { Proveedor } from '@/types';
@@ -45,8 +46,49 @@ const PERIODICIDAD_LABEL: Record<string, string> = {
 // ── Página ────────────────────────────────────────────────────
 
 export function GastosPage() {
-  const { activoId } = useTitular();
+  const { activoId, activo } = useTitular();
   const [tab, setTab] = useState<'gastos' | 'previsiones'>('gastos');
+  const [cuentasContables, setCuentasContables] = useState<CuentaContableItem[]>([]);
+  const [contabilizando, setContabilizando] = useState<GastoListItem | null>(null);
+  const [cuentaPrompt, setCuentaPrompt] = useState('');
+
+  useEffect(() => {
+    if (activoId && activo?.contabilidad_activa) {
+      apiContabilidad.listarPlanCuentas(activoId).then(setCuentasContables).catch(() => {});
+    } else {
+      setCuentasContables([]);
+    }
+  }, [activoId, activo?.contabilidad_activa]);
+
+  async function handleContabilizar(g: GastoListItem) {
+    if (g.proveedor_id && activoId) {
+      try {
+        const actual = await apiProv.obtenerCuenta(g.proveedor_id, activoId, 'gasto');
+        if (actual) {
+          await api.contabilizar(g.id);
+          await load();
+          return;
+        }
+      } catch (e) { console.error(e); }
+    }
+    if (activoId) {
+      try { setCuentasContables(await apiContabilidad.listarPlanCuentas(activoId)); }
+      catch (e) { console.error(e); }
+    }
+    setCuentaPrompt('');
+    setContabilizando(g);
+  }
+
+  async function handleConfirmarContabilizar() {
+    if (!contabilizando || !cuentaPrompt) return;
+    try {
+      await api.contabilizar(contabilizando.id, Number(cuentaPrompt));
+      setContabilizando(null);
+      await load();
+    } catch (e: any) {
+      await message(e?.mensaje ?? String(e), { title: 'No se pudo contabilizar', kind: 'error' });
+    }
+  }
 
   const [items, setItems]   = useState<GastoListItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -64,6 +106,7 @@ export function GastosPage() {
     fecha_vencimiento: '',
     descripcion:       '',
     retencion_pct:     '0',
+    cuenta_contable_id: '',
     notas:             '',
   });
 
@@ -83,15 +126,40 @@ export function GastosPage() {
 
   function openNew() {
     apiProv.listar().then(setProvList);
+    if (activoId && activo?.contabilidad_activa) {
+      apiContabilidad.listarPlanCuentas(activoId).then(setCuentasContables).catch(() => {});
+    } else {
+      setCuentasContables([]);
+    }
     setEditingId(null);
     setForm({
       tipo_documento: 'factura', proveedor_id: '', numero_documento: '',
       fecha_documento: new Date().toISOString().slice(0, 10), fecha_vencimiento: '',
-      descripcion: '', retencion_pct: '0', notas: '',
+      descripcion: '', retencion_pct: '0', cuenta_contable_id: '', notas: '',
     });
     setLineas([{ ...LINEA_BLANK }]);
     setErrors({});
     setDialogOpen(true);
+  }
+
+  // Al elegir proveedor, precarga su cuenta de gasto por defecto (si tiene
+  // una configurada para el titular activo) para que la factura se
+  // contabilice sin tener que elegirla a mano cada vez.
+  async function handleProveedorChange(proveedorId: string) {
+    setForm(f => ({ ...f, proveedor_id: proveedorId }));
+    if (!proveedorId) return;
+
+    const proveedor = provList.find(p => p.id === Number(proveedorId));
+    if (proveedor?.iva_defecto != null) {
+      const pct = String(proveedor.iva_defecto / 100);
+      setLineas(ls => ls.map(l => ({ ...l, iva_pct: pct })));
+    }
+
+    if (!activoId || !activo?.contabilidad_activa) return;
+    try {
+      const actual = await apiProv.obtenerCuenta(Number(proveedorId), activoId, 'gasto');
+      setForm(f => ({ ...f, cuenta_contable_id: actual ? String(actual.cuenta_contable_id) : '' }));
+    } catch (e) { console.error(e); }
   }
 
   async function openEdit(g: GastoListItem) {
@@ -111,6 +179,7 @@ export function GastosPage() {
         retencion_pct:     detalle.retencion > 0
           ? String(detalle.retencion / (detalle.lineas.reduce((s, l) => s + l.base, 0) || 1) * 100)
           : '0',
+        cuenta_contable_id: '',
         notas:             detalle.notas ?? '',
       });
       setLineas(
@@ -155,6 +224,7 @@ export function GastosPage() {
         titular_id:        activoId!,
         lineas:            lineasInput,
         retencion,
+        cuenta_contable_id: form.cuenta_contable_id ? Number(form.cuenta_contable_id) : null,
         notas:             form.notas || null,
       };
       if (editingId !== null) {
@@ -311,6 +381,13 @@ export function GastosPage() {
                             className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#58a6ff]/10 hover:text-[#58a6ff]">
                             <Paperclip size={15} />
                           </button>
+                          {activo?.contabilidad_activa && !g.contabilizado && (
+                            <button onClick={e => { e.stopPropagation(); handleContabilizar(g); }}
+                              title="Contabilizar factura"
+                              className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#3fb950]/10 hover:text-[#3fb950]">
+                              <BookOpen size={15} />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -337,7 +414,7 @@ export function GastosPage() {
                 </div>
 
                 <Select label="Proveedor (opcional)" value={form.proveedor_id}
-                  onChange={e => setForm(f => ({ ...f, proveedor_id: e.target.value }))}>
+                  onChange={e => handleProveedorChange(e.target.value)}>
                   <option value="">— Sin proveedor —</option>
                   {provList.map(p => (
                     <SelectOption key={p.id} value={String(p.id)}>{p.nombre}</SelectOption>
@@ -416,6 +493,16 @@ export function GastosPage() {
                   )}
                 </div>
 
+                {editingId === null && cuentasContables.length > 0 && (
+                  <Select label="Cuenta de gasto (para contabilizar esta factura)" value={form.cuenta_contable_id}
+                    onChange={e => setForm(f => ({ ...f, cuenta_contable_id: e.target.value }))}>
+                    <SelectOption value="">Sin indicar — se registrará sin contabilizar</SelectOption>
+                    {cuentasContables.map(c => (
+                      <SelectOption key={c.id} value={String(c.id)}>{c.codigo} — {c.nombre}</SelectOption>
+                    ))}
+                  </Select>
+                )}
+
                 <Textarea label="Notas" value={form.notas} onChange={e => setForm(f => ({ ...f, notas: e.target.value }))} rows={2} />
               </div>
               <DialogFooter>
@@ -458,6 +545,28 @@ export function GastosPage() {
                   <Paperclip size={14} /> Adjuntar PDF
                 </Button>
                 <DialogClose asChild><Button size="sm" variant="primary">Cerrar</Button></DialogClose>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+
+          {/* ── Diálogo: pedir cuenta de gasto al contabilizar ── */}
+          <Dialog open={!!contabilizando} onOpenChange={o => { if (!o) setContabilizando(null); }}>
+            <DialogContent
+              title="Contabilizar factura"
+              description={contabilizando ? `${contabilizando.codigo} — este proveedor no tiene cuenta de gasto configurada` : undefined}
+              className="max-w-sm"
+            >
+              <Select label="Cuenta de gasto" value={cuentaPrompt} onChange={e => setCuentaPrompt(e.target.value)}>
+                <SelectOption value="">— Selecciona —</SelectOption>
+                {cuentasContables.map(c => (
+                  <SelectOption key={c.id} value={String(c.id)}>{c.codigo} — {c.nombre}</SelectOption>
+                ))}
+              </Select>
+              <DialogFooter>
+                <DialogClose asChild><Button size="sm" variant="secondary">Cancelar</Button></DialogClose>
+                <Button size="sm" variant="primary" onClick={handleConfirmarContabilizar} disabled={!cuentaPrompt}>
+                  Contabilizar
+                </Button>
               </DialogFooter>
             </DialogContent>
           </Dialog>

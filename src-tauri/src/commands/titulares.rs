@@ -36,6 +36,7 @@ pub struct Titular {
     pub idioma:            String,
     pub plazo_pago_dias:   i64,
     pub carpeta_documentos: Option<String>,
+    pub contabilidad_activa: bool,
     pub estado:            String,
     pub notas:             Option<String>,
     pub creado_en:         String,
@@ -89,11 +90,12 @@ fn map_titular(row: &rusqlite::Row) -> rusqlite::Result<Titular> {
         idioma:            row.get(18)?,
         plazo_pago_dias:   row.get(19)?,
         carpeta_documentos: row.get(20)?,
-        estado:            row.get(21)?,
-        notas:             row.get(22)?,
-        creado_en:         row.get(23)?,
-        modificado_en:     row.get(24)?,
-        archivado_en:      row.get(25)?,
+        contabilidad_activa: row.get(21)?,
+        estado:            row.get(22)?,
+        notas:             row.get(23)?,
+        creado_en:         row.get(24)?,
+        modificado_en:     row.get(25)?,
+        archivado_en:      row.get(26)?,
     })
 }
 
@@ -101,7 +103,8 @@ const SELECT_COLS: &str =
     "id, codigo, tipo_persona, nombre, nif, nombre_comercial, telefono, email,
      direccion, cp, municipio, provincia, domicilio_fiscal, pais_residencia,
      regimen_iva, deducibilidad_iva, email_facturacion, logotipo_ruta, idioma,
-     plazo_pago_dias, carpeta_documentos, estado, notas, creado_en, modificado_en, archivado_en";
+     plazo_pago_dias, carpeta_documentos, contabilidad_activa, estado, notas,
+     creado_en, modificado_en, archivado_en";
 
 #[tauri::command]
 pub fn listar_titulares(state: State<DbState>) -> Result<Vec<Titular>, AppError> {
@@ -203,12 +206,34 @@ pub fn archivar_titular(id: i64, state: State<DbState>) -> Result<(), AppError> 
 
 #[tauri::command]
 pub fn eliminar_titular(id: i64, state: State<DbState>) -> Result<(), AppError> {
-    let conn = state.0.lock().unwrap();
-    match conn.execute("DELETE FROM titular WHERE id = ?1", params![id]) {
-        Ok(_) => Ok(()),
+    let mut conn = state.0.lock().unwrap();
+    let tx = conn.transaction()?;
+
+    // Configuración propia del titular (series de facturación, cuentas
+    // bancarias, prorrateos) — se elimina junto con él, no bloquea el borrado.
+    // Los vínculos a cuenta_bancaria se borran antes que las propias cuentas,
+    // porque las referencian por FK.
+    tx.execute("DELETE FROM serie_factura WHERE titular_id = ?1", params![id])?;
+    tx.execute("DELETE FROM serie_factura_config WHERE titular_id = ?1", params![id])?;
+    tx.execute("DELETE FROM proveedor_cuenta_bancaria WHERE titular_id = ?1", params![id])?;
+    tx.execute("DELETE FROM arrendatario_cuenta_bancaria WHERE titular_id = ?1", params![id])?;
+    tx.execute("DELETE FROM cuenta_bancaria WHERE titular_id = ?1", params![id])?;
+    tx.execute("DELETE FROM prorrata_titular WHERE titular_id = ?1", params![id])?;
+
+    // Plan de cuentas y numeración de asientos del módulo de contabilidad —
+    // estructura propia del titular; si tiene asientos confirmados, el
+    // DELETE FROM titular de más abajo fallará por FK (igual que con
+    // inmuebles/facturas), indicando que hay que archivar en su lugar.
+    tx.execute("DELETE FROM proveedor_cuenta_contable WHERE titular_id = ?1", params![id])?;
+    tx.execute("DELETE FROM arrendatario_cuenta_contable WHERE titular_id = ?1", params![id])?;
+    tx.execute("DELETE FROM cuenta_contable WHERE titular_id = ?1", params![id])?;
+    tx.execute("DELETE FROM serie_asiento WHERE titular_id = ?1", params![id])?;
+
+    match tx.execute("DELETE FROM titular WHERE id = ?1", params![id]) {
+        Ok(_) => { tx.commit()?; Ok(()) }
         Err(e) if crate::db::es_violacion_fk(&e) => Err(AppError {
             codigo:  "EN_USO".into(),
-            mensaje: "No se puede eliminar: el titular tiene inmuebles, facturas, cobros o gastos vinculados. Archívalo en su lugar.".into(),
+            mensaje: "No se puede eliminar: el titular tiene inmuebles, facturas, cobros, gastos o asientos contables vinculados. Archívalo en su lugar.".into(),
         }),
         Err(e) => Err(e.into()),
     }

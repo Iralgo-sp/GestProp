@@ -13,8 +13,25 @@ fn mapear_error<E: std::fmt::Display>(e: E) -> AppError {
     AppError { codigo: "PDF_ERROR".into(), mensaje: e.to_string() }
 }
 
+/// Formato español: punto como separador de miles, coma como decimal
+/// (p. ej. 1234567 céntimos → "12.345,67 €").
 fn eur(centimos: i64) -> String {
-    format!("{:.2} €", centimos as f64 / 100.0)
+    let negativo = centimos < 0;
+    let abs = centimos.unsigned_abs();
+    let euros = abs / 100;
+    let cents = abs % 100;
+
+    let digitos: Vec<char> = euros.to_string().chars().collect();
+    let mut agrupado = String::new();
+    for (i, c) in digitos.iter().rev().enumerate() {
+        if i > 0 && i % 3 == 0 {
+            agrupado.push('.');
+        }
+        agrupado.push(*c);
+    }
+    let euros_fmt: String = agrupado.chars().rev().collect();
+
+    format!("{}{},{:02} €", if negativo { "-" } else { "" }, euros_fmt, cents)
 }
 
 fn sanear(s: &str) -> String {

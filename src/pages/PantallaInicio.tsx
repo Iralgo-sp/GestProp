@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Building2, FolderOpen, Plus, X, AlertTriangle, FileX } from 'lucide-react';
+import { Building2, FolderOpen, Plus, X, AlertTriangle, FileX, LogOut } from 'lucide-react';
 import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
+import { invoke } from '@tauri-apps/api/core';
 import { archivos as api, type ArchivoReciente } from '@/api';
 
 interface Props {
@@ -71,6 +72,8 @@ export function PantallaInicio({ onAbrir }: Props) {
     });
     if (ruta) abrirArchivo(ruta);
   }, [abrirArchivo]);
+
+  const salir = useCallback(() => { invoke('sair_app'); }, []);
 
   return (
     <div style={{
@@ -308,6 +311,40 @@ export function PantallaInicio({ onAbrir }: Props) {
           >
             <Plus size={15} />
             Nuevo en blanco
+          </button>
+
+          <button
+            onClick={salir}
+            disabled={!!abriendo}
+            title="Salir de la aplicación"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 7,
+              padding: '9px 14px',
+              borderRadius: 7,
+              border: '1px solid transparent',
+              background: 'transparent',
+              color: 'var(--color-muted)',
+              fontSize: 13,
+              fontWeight: 500,
+              cursor: abriendo ? 'not-allowed' : 'pointer',
+              opacity: abriendo ? 0.5 : 1,
+            }}
+            onMouseEnter={e => {
+              if (!abriendo) {
+                (e.currentTarget as HTMLButtonElement).style.background = 'var(--color-surface2)';
+                (e.currentTarget as HTMLButtonElement).style.color = 'var(--color-danger)';
+              }
+            }}
+            onMouseLeave={e => {
+              (e.currentTarget as HTMLButtonElement).style.background = 'transparent';
+              (e.currentTarget as HTMLButtonElement).style.color = 'var(--color-muted)';
+            }}
+          >
+            <LogOut size={15} />
+            Salir
           </button>
         </div>
 

@@ -23,6 +23,13 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("V16__renta_milcentimos",              include_str!("../../migrations/V16__renta_milcentimos.sql")),
     ("V17__proveedor_direccion_estructurada", include_str!("../../migrations/V17__proveedor_direccion_estructurada.sql")),
     ("V18__gasto_lineas",                    include_str!("../../migrations/V18__gasto_lineas.sql")),
+    ("V19__contabilidad",                    include_str!("../../migrations/V19__contabilidad.sql")),
+    ("V20__contabilidad_rol_fiscal",         include_str!("../../migrations/V20__contabilidad_rol_fiscal.sql")),
+    ("V21__proveedor_cuenta_gasto",          include_str!("../../migrations/V21__proveedor_cuenta_gasto.sql")),
+    ("V22__cuentas_cliente_acreedor",        include_str!("../../migrations/V22__cuentas_cliente_acreedor.sql")),
+    ("V23__forma_pago_cuentas",              include_str!("../../migrations/V23__forma_pago_cuentas.sql")),
+    ("V24__iva_defecto",                     include_str!("../../migrations/V24__iva_defecto.sql")),
+    ("V25__retencion_defecto_arrendatario",  include_str!("../../migrations/V25__retencion_defecto_arrendatario.sql")),
 ];
 
 pub fn abrir(ruta: &Path) -> Result<Connection> {

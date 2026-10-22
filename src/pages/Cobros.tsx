@@ -57,6 +57,16 @@ export function CobrosPage() {
 
   useEffect(() => { load(); }, [load]);
 
+  async function handleEliminar(c: CobroListItem) {
+    const ok = await confirm(
+      `¿Eliminar definitivamente el cobro anulado "${c.codigo}"? Se perderá su rastro de auditoría. Esta acción no se puede deshacer.`,
+      { title: 'Eliminar cobro', kind: 'warning' },
+    );
+    if (!ok) return;
+    try { await api.eliminar(c.id); await load(); }
+    catch (e: any) { await message(e?.mensaje ?? String(e), { title: 'No se pudo eliminar', kind: 'error' }); }
+  }
+
   async function handleAnular(c: CobroListItem) {
     const ok = await confirm(`¿Anular el cobro "${c.codigo}"? Esta acción no se puede deshacer.`, { title: 'Anular cobro', kind: 'warning' });
     if (!ok) return;
@@ -180,7 +190,7 @@ export function CobrosPage() {
                         </td>
                         <td className="px-8 py-3">
                           <div className="flex items-center gap-1.5 ">
-                            {c.estado !== 'anulado' && (
+                            {c.estado !== 'anulado' ? (
                               <>
                                 <AsignarCobroBtn cobro={c} onDone={load} />
                                 {c.estado === 'sin_asignar' && (
@@ -189,6 +199,10 @@ export function CobrosPage() {
                                   </button>
                                 )}
                               </>
+                            ) : (
+                              <button onClick={() => handleEliminar(c)} title="Eliminar definitivamente" className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
+                                <Trash2 size={15} />
+                              </button>
                             )}
                           </div>
                         </td>
