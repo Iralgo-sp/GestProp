@@ -12,13 +12,13 @@ import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/u
 import { confirm, message } from '@/components/ui/confirm-dialog';
 import {
   gastos as api, proveedores as apiProv, previsiones as apiPrev, documentos as apiDocs,
-  contabilidad as apiContabilidad,
+  contabilidad as apiContabilidad, config as apiConfig,
   type GastoRegistrarInput, type GastoLineaInput, type GastoListItem, type DocItem,
-  type PrevisionListItem, type PrevisionInput, type OcurrenciaPendiente,
+  type PrevisionListItem, type PrevisionInput, type PrevisionEdicion, type OcurrenciaPendiente,
   type GastoDetalle, type CuentaContableItem,
 } from '@/api';
 import { open as openFileDialog } from '@tauri-apps/plugin-dialog';
-import type { Proveedor } from '@/types';
+import type { Proveedor, Categoria } from '@/types';
 import { useTitular } from '@/context/TitularContext';
 import { eur, fDate } from '@/lib/utils';
 
@@ -97,6 +97,7 @@ export function GastosPage() {
   const [editingId, setEditingId]   = useState<number | null>(null);
   const [saving, setSaving]         = useState(false);
   const [provList, setProvList]     = useState<Proveedor[]>([]);
+  const [categoriasGasto, setCategoriasGasto] = useState<Categoria[]>([]);
 
   const [form, setForm] = useState({
     tipo_documento:    'factura',
@@ -108,6 +109,7 @@ export function GastosPage() {
     retencion_pct:     '0',
     cuenta_contable_id: '',
     notas:             '',
+    categoria_id:      '',
   });
 
   type LineaForm = { concepto: string; base: string; iva_pct: string };
@@ -126,6 +128,7 @@ export function GastosPage() {
 
   function openNew() {
     apiProv.listar().then(setProvList);
+    apiConfig.categorias().then(cs => setCategoriasGasto(cs.filter(c => c.tipo === 'gasto'))).catch(() => {});
     if (activoId && activo?.contabilidad_activa) {
       apiContabilidad.listarPlanCuentas(activoId).then(setCuentasContables).catch(() => {});
     } else {
@@ -135,7 +138,7 @@ export function GastosPage() {
     setForm({
       tipo_documento: 'factura', proveedor_id: '', numero_documento: '',
       fecha_documento: new Date().toISOString().slice(0, 10), fecha_vencimiento: '',
-      descripcion: '', retencion_pct: '0', cuenta_contable_id: '', notas: '',
+      descripcion: '', retencion_pct: '0', cuenta_contable_id: '', notas: '', categoria_id: '',
     });
     setLineas([{ ...LINEA_BLANK }]);
     setErrors({});
@@ -164,6 +167,7 @@ export function GastosPage() {
 
   async function openEdit(g: GastoListItem) {
     apiProv.listar().then(setProvList);
+    apiConfig.categorias().then(cs => setCategoriasGasto(cs.filter(c => c.tipo === 'gasto'))).catch(() => {});
     setEditingId(g.id);
     setErrors({});
     setDialogOpen(true);
@@ -181,6 +185,7 @@ export function GastosPage() {
           : '0',
         cuenta_contable_id: '',
         notas:             detalle.notas ?? '',
+        categoria_id:      detalle.categoria_id != null ? String(detalle.categoria_id) : '',
       });
       setLineas(
         detalle.lineas.length > 0
@@ -226,6 +231,7 @@ export function GastosPage() {
         retencion,
         cuenta_contable_id: form.cuenta_contable_id ? Number(form.cuenta_contable_id) : null,
         notas:             form.notas || null,
+        categoria_id:      form.categoria_id ? Number(form.categoria_id) : null,
       };
       if (editingId !== null) {
         await api.actualizar(editingId, input);
@@ -312,13 +318,13 @@ export function GastosPage() {
           : undefined}
       />
 
-      <div className="flex items-center gap-1.5 border-b border-[#30363d] py-2.5 text-[15px]" style={{ paddingLeft: '32px', paddingRight: '27px' }}>
+      <div className="flex items-center gap-6 border-b border-[#30363d] text-[15px]" style={{ paddingLeft: '32px', paddingRight: '27px' }}>
         <button onClick={() => setTab('gastos')}
-          className={`px-2.5 py-1.5 rounded transition-colors ${tab === 'gastos' ? 'bg-[#1f6feb]/20 text-[#58a6ff]' : 'text-[#8b949e] hover:text-[#e6edf3]'}`}>
+          className={`py-3 border-b-2 transition-colors ${tab === 'gastos' ? 'border-[#58a6ff] text-[#58a6ff]' : 'border-transparent text-[#8b949e] hover:text-[#e6edf3]'}`}>
           Gastos reales
         </button>
         <button onClick={() => setTab('previsiones')}
-          className={`px-2.5 py-1.5 rounded transition-colors ${tab === 'previsiones' ? 'bg-[#1f6feb]/20 text-[#58a6ff]' : 'text-[#8b949e] hover:text-[#e6edf3]'}`}>
+          className={`py-3 border-b-2 transition-colors ${tab === 'previsiones' ? 'border-[#58a6ff] text-[#58a6ff]' : 'border-transparent text-[#8b949e] hover:text-[#e6edf3]'}`}>
           Previsiones recurrentes
         </button>
       </div>
@@ -356,6 +362,7 @@ export function GastosPage() {
                       <td className="px-8 py-3 max-w-[200px]">
                         {g.numero_documento && <p className="font-mono text-[14px] text-[#484f58]">{g.numero_documento}</p>}
                         <p className="text-[#e6edf3] truncate">{g.descripcion ?? '—'}</p>
+                        {g.categoria_nombre && <p className="text-[13px] text-[#58a6ff] truncate">{g.categoria_nombre}</p>}
                       </td>
                       <td className="px-8 py-3 tabular-nums text-[#8b949e]">{eur(g.base)}</td>
                       <td className="px-8 py-3 tabular-nums text-[#8b949e]">{eur(g.cuota_iva)}</td>
@@ -418,6 +425,14 @@ export function GastosPage() {
                   <option value="">— Sin proveedor —</option>
                   {provList.map(p => (
                     <SelectOption key={p.id} value={String(p.id)}>{p.nombre}</SelectOption>
+                  ))}
+                </Select>
+
+                <Select label="Categoría" value={form.categoria_id}
+                  onChange={e => setForm(f => ({ ...f, categoria_id: e.target.value }))}>
+                  <option value="">— Sin categorizar —</option>
+                  {categoriasGasto.map(c => (
+                    <SelectOption key={c.id} value={String(c.id)}>{c.nombre}</SelectOption>
                   ))}
                 </Select>
 
@@ -586,19 +601,23 @@ function PrevisionesPanel() {
   const [ocurrencias, setOcurrencias] = useState<OcurrenciaPendiente[]>([]);
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [provList, setProvList] = useState<Proveedor[]>([]);
+  const [categoriasGasto, setCategoriasGasto] = useState<Categoria[]>([]);
 
-  const [form, setForm] = useState({
+  const FORM_BLANK = {
     descripcion:      '',
     proveedor_id:     '',
+    categoria_id:     '',
     importe_euros:    '',
     fijo_o_variable:  'fijo',
     periodicidad:     'mensual',
     fecha_inicio:     new Date().toISOString().slice(0, 10),
     fecha_fin:        '',
     notas:            '',
-  });
+  };
+  const [form, setForm] = useState(FORM_BLANK);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -614,9 +633,26 @@ function PrevisionesPanel() {
 
   function openNew() {
     apiProv.listar().then(setProvList);
+    apiConfig.categorias().then(cs => setCategoriasGasto(cs.filter(c => c.tipo === 'gasto'))).catch(() => {});
+    setEditingId(null);
+    setForm({ ...FORM_BLANK, fecha_inicio: new Date().toISOString().slice(0, 10) });
+    setDialogOpen(true);
+  }
+
+  function openEdit(p: PrevisionListItem) {
+    apiProv.listar().then(setProvList);
+    apiConfig.categorias().then(cs => setCategoriasGasto(cs.filter(c => c.tipo === 'gasto'))).catch(() => {});
+    setEditingId(p.id);
     setForm({
-      descripcion: '', proveedor_id: '', importe_euros: '', fijo_o_variable: 'fijo',
-      periodicidad: 'mensual', fecha_inicio: new Date().toISOString().slice(0, 10), fecha_fin: '', notas: '',
+      descripcion:     p.descripcion,
+      proveedor_id:    p.proveedor_id != null ? String(p.proveedor_id) : '',
+      categoria_id:    p.categoria_id != null ? String(p.categoria_id) : '',
+      importe_euros:   (p.importe_estimado / 100).toFixed(2),
+      fijo_o_variable: p.fijo_o_variable,
+      periodicidad:    p.periodicidad,
+      fecha_inicio:    p.fecha_inicio,
+      fecha_fin:       p.fecha_fin ?? '',
+      notas:           p.notas ?? '',
     });
     setDialogOpen(true);
   }
@@ -625,9 +661,10 @@ function PrevisionesPanel() {
     if (!form.descripcion.trim() || !form.importe_euros || Number(form.importe_euros) <= 0) return;
     setSaving(true);
     try {
-      const input: PrevisionInput = {
+      const base = {
         descripcion:      form.descripcion.trim(),
         proveedor_id:     form.proveedor_id ? Number(form.proveedor_id) : null,
+        categoria_id:     form.categoria_id ? Number(form.categoria_id) : null,
         importe_estimado: Math.round(parseFloat(form.importe_euros) * 100),
         fijo_o_variable:  form.fijo_o_variable,
         periodicidad:     form.periodicidad,
@@ -635,11 +672,15 @@ function PrevisionesPanel() {
         fecha_fin:        form.fecha_fin || null,
         notas:            form.notas || null,
       };
-      await apiPrev.crear(input);
+      if (editingId !== null) {
+        await apiPrev.editar(editingId, base as PrevisionEdicion);
+      } else {
+        await apiPrev.crear(base as PrevisionInput);
+      }
       setDialogOpen(false);
       await load();
     } catch (err: any) {
-      await message(err?.mensaje ?? String(err), { title: 'No se pudo crear', kind: 'error' });
+      await message(err?.mensaje ?? String(err), { title: editingId !== null ? 'No se pudo guardar' : 'No se pudo crear', kind: 'error' });
     } finally { setSaving(false); }
   }
 
@@ -745,6 +786,7 @@ function PrevisionesPanel() {
                     {(p.proveedor_nombre || p.inmueble_codigo) && (
                       <p className="text-[14px] text-[#484f58]">{[p.inmueble_codigo, p.proveedor_nombre].filter(Boolean).join(' · ')}</p>
                     )}
+                    {p.categoria_nombre && <p className="text-[13px] text-[#58a6ff]">{p.categoria_nombre}</p>}
                   </td>
                   <td className="px-8 py-3 tabular-nums text-[#e6edf3]">{eur(p.importe_estimado)}</td>
                   <td className="px-8 py-3"><Badge variant="muted">{PERIODICIDAD_LABEL[p.periodicidad] ?? p.periodicidad}</Badge></td>
@@ -753,7 +795,8 @@ function PrevisionesPanel() {
                     <Badge variant={p.estado === 'activa' ? 'ok' : p.estado === 'pausada' ? 'warn' : 'muted'}>{p.estado}</Badge>
                   </td>
                   <td className="px-8 py-3">
-                    <div className="flex items-center gap-1.5 ">
+                    <div className="flex items-center gap-1.5">
+                      <button onClick={() => openEdit(p)} title="Editar previsión" className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#58a6ff]/10 hover:text-[#58a6ff]"><Pencil size={15} /></button>
                       {p.estado === 'activa' && (
                         <button onClick={() => handleEstado(p, 'pausada')} title="Pausar" className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]"><Pause size={15} /></button>
                       )}
@@ -773,18 +816,31 @@ function PrevisionesPanel() {
       </section>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent title="Nueva previsión" description="Gasto recurrente que generará avisos para revisar y confirmar" className="max-w-xl">
+        <DialogContent
+          title={editingId !== null ? 'Editar previsión' : 'Nueva previsión'}
+          description="Gasto recurrente que generará avisos para revisar y confirmar"
+          className="max-w-xl"
+        >
           <div className="flex flex-col gap-4">
             <Input label="Descripción" required value={form.descripcion}
               onChange={e => setForm(f => ({ ...f, descripcion: e.target.value }))}
               placeholder="Seguro de hogar, IBI, comunidad…" />
-            <Select label="Proveedor (opcional)" value={form.proveedor_id}
-              onChange={e => setForm(f => ({ ...f, proveedor_id: e.target.value }))}>
-              <option value="">— Sin proveedor —</option>
-              {provList.map(p => (
-                <SelectOption key={p.id} value={String(p.id)}>{p.nombre}</SelectOption>
-              ))}
-            </Select>
+            <div className="grid grid-cols-2 gap-4">
+              <Select label="Proveedor (opcional)" value={form.proveedor_id}
+                onChange={e => setForm(f => ({ ...f, proveedor_id: e.target.value }))}>
+                <option value="">— Sin proveedor —</option>
+                {provList.map(p => (
+                  <SelectOption key={p.id} value={String(p.id)}>{p.nombre}</SelectOption>
+                ))}
+              </Select>
+              <Select label="Categoría" value={form.categoria_id}
+                onChange={e => setForm(f => ({ ...f, categoria_id: e.target.value }))}>
+                <option value="">— Sin categorizar —</option>
+                {categoriasGasto.map(c => (
+                  <SelectOption key={c.id} value={String(c.id)}>{c.nombre}</SelectOption>
+                ))}
+              </Select>
+            </div>
             <div className="grid grid-cols-3 gap-4">
               <MoneyInput label="Importe estimado (€)" required value={form.importe_euros}
                 onChange={v => setForm(f => ({ ...f, importe_euros: v }))} placeholder="0,00" />
@@ -811,7 +867,7 @@ function PrevisionesPanel() {
           <DialogFooter>
             <DialogClose asChild><Button size="sm" variant="secondary">Cancelar</Button></DialogClose>
             <Button size="sm" variant="primary" onClick={handleSave} disabled={saving}>
-              {saving ? 'Guardando…' : 'Crear previsión'}
+              {saving ? 'Guardando…' : editingId !== null ? 'Guardar cambios' : 'Crear previsión'}
             </Button>
           </DialogFooter>
         </DialogContent>

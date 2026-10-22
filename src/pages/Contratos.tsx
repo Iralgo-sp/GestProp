@@ -702,6 +702,8 @@ function EditarContratoBtn({ item, onDone }: { item: ContratoItem; onDone: () =>
   const [inmueblesList, setInmueblesList] = useState<Inmueble[]>([]);
   const [arrList, setArrList] = useState<Arrendatario[]>([]);
   const [cuentasList, setCuentasList] = useState<CuentaBancaria[]>([]);
+  const [corrigiendoRenta, setCorrigiendoRenta] = useState(false);
+  const [correccionEuros, setCorreccionEuros] = useState('');
   const [form, setForm] = useState({
     tipo:               'vivienda_habitual',
     fecha_inicio:       '',
@@ -762,6 +764,18 @@ function EditarContratoBtn({ item, onDone }: { item: ContratoItem; onDone: () =>
     } catch (e: any) {
       setOpen(false);
       await message(e?.mensaje ?? String(e), { title: 'No se pudo cargar el contrato', kind: 'error' });
+    }
+  }
+
+  async function handleCorregirRenta() {
+    const importe = Math.round(parseFloat(correccionEuros || '0') * 1000);
+    if (!importe || importe <= 0) return;
+    try {
+      await api.corregir_renta(item.id, importe);
+      setCorrigiendoRenta(false);
+      setForm(f => ({ ...f, renta_euros: correccionEuros }));
+    } catch (e: any) {
+      await message(e?.mensaje ?? String(e), { title: 'No se pudo corregir', kind: 'error' });
     }
   }
 
@@ -885,8 +899,26 @@ function EditarContratoBtn({ item, onDone }: { item: ContratoItem; onDone: () =>
                 <div style={{ gridArea: '1 / 1', visibility: dialogTab === 'renta' ? 'visible' : 'hidden', pointerEvents: dialogTab === 'renta' ? 'auto' : 'none' }}>
                   <div className="flex flex-col gap-4">
                     <div className="grid grid-cols-2 gap-4">
-                      <MoneyInput label="Renta mensual (€)" value={form.renta_euros} disabled={!editableCompleto}
-                        onChange={v => setForm(f => ({ ...f, renta_euros: v }))} />
+                      <div className="flex flex-col gap-1">
+                        <MoneyInput label="Renta mensual (€)" value={form.renta_euros} disabled={!editableCompleto}
+                          onChange={v => setForm(f => ({ ...f, renta_euros: v }))} />
+                        {!editableCompleto && !corrigiendoRenta && (
+                          <button type="button" onClick={() => { setCorreccionEuros(form.renta_euros); setCorrigiendoRenta(true); }}
+                            className="text-[13px] text-[#d29922] hover:underline self-start">
+                            ¿Importe incorrecto? Corregir dato
+                          </button>
+                        )}
+                        {!editableCompleto && corrigiendoRenta && (
+                          <div className="flex items-end gap-2 mt-1">
+                            <div className="flex-1">
+                              <MoneyInput label="Renta correcta (€)" value={correccionEuros}
+                                onChange={v => setCorreccionEuros(v)} />
+                            </div>
+                            <Button size="sm" variant="primary" type="button" onClick={handleCorregirRenta}>Aplicar</Button>
+                            <Button size="sm" variant="secondary" type="button" onClick={() => setCorrigiendoRenta(false)}>Cancelar</Button>
+                          </div>
+                        )}
+                      </div>
                       <Select label="Tipo de documento" value={form.tipo_documento_fiscal} disabled={!editableCompleto}
                         onChange={e => setForm(f => ({ ...f, tipo_documento_fiscal: e.target.value }))}>
                         <SelectOption value="recibo">Recibo (sin IVA)</SelectOption>
@@ -1563,7 +1595,7 @@ function MetodoRevisionCard({
       {estado.periodo && <p className="text-[13px] text-[#484f58]">Dato de {estado.periodo}</p>}
       {estado.error && <p className="text-[13px] text-[#f85149]">{estado.error}</p>}
       <p className="text-[14px] text-[#8b949e]">
-        Importe resultante: <span className="text-[#e6edf3] font-medium">{importe != null ? eur(importe) : '—'}</span>
+        Importe resultante: <span className="text-[#e6edf3] font-medium">{importe != null ? eurMc(importe) : '—'}</span>
       </p>
       <Button size="sm" variant="secondary" type="button" onClick={onUsar} disabled={importe == null} className="self-start">
         Usar este valor

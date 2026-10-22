@@ -1444,6 +1444,8 @@ pub struct GastoListItem {
     pub proveedor_nombre: Option<String>,
     pub proveedor_id:     Option<i64>,
     pub contabilizado:    bool,
+    pub categoria_id:     Option<i64>,
+    pub categoria_nombre: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1466,6 +1468,7 @@ pub struct GastoInput {
     pub retencion:         Option<i64>,
     pub cuenta_contable_id: Option<i64>,
     pub notas:             Option<String>,
+    pub categoria_id:      Option<i64>,
 }
 
 #[tauri::command]
@@ -1483,9 +1486,11 @@ pub fn listar_gastos(titular_id: Option<i64>, state: State<DbState>) -> Result<V
                g.total - COALESCE((SELECT SUM(pa.importe) FROM pago_asignacion pa
                                    WHERE pa.gasto_id = g.id AND pa.anulada = 0), 0) AS pendiente,
                p.nombre, g.proveedor_id,
-               EXISTS (SELECT 1 FROM asiento_contable WHERE documento_origen_tipo='gasto' AND documento_origen_id=g.id AND estado='confirmado') AS contabilizado
+               EXISTS (SELECT 1 FROM asiento_contable WHERE documento_origen_tipo='gasto' AND documento_origen_id=g.id AND estado='confirmado') AS contabilizado,
+               g.categoria_id, c.nombre
         FROM gasto g
         LEFT JOIN proveedor p ON p.id = g.proveedor_id
+        LEFT JOIN categoria c ON c.id = g.categoria_id
         WHERE g.estado != 'anulado' {}
         ORDER BY g.fecha_documento DESC NULLS LAST, g.id DESC
         LIMIT 200
@@ -1508,6 +1513,8 @@ pub fn listar_gastos(titular_id: Option<i64>, state: State<DbState>) -> Result<V
         proveedor_nombre: row.get(13)?,
         proveedor_id:     row.get(14)?,
         contabilizado:    row.get(15)?,
+        categoria_id:     row.get(16)?,
+        categoria_nombre: row.get(17)?,
     }))?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
@@ -1536,12 +1543,12 @@ pub fn registrar_gasto(data: GastoInput, state: State<DbState>) -> Result<GastoL
         "INSERT INTO gasto (codigo, tipo_documento, proveedor_id, numero_documento,
              fecha_documento, fecha_vencimiento, descripcion, titular_id,
              base, cuota_iva, otros_impuestos, retencion, total,
-             iva_deducible, iva_no_deducible, revision_fiscal, repercutible, estado, notas, cuenta_contable_id)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,0,?11,?12,?10,0,'pendiente','revisar','registrado',?13,?14)",
+             iva_deducible, iva_no_deducible, revision_fiscal, repercutible, estado, notas, cuenta_contable_id, categoria_id)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,0,?11,?12,?10,0,'pendiente','revisar','registrado',?13,?14,?15)",
         params![
             codigo, data.tipo_documento, data.proveedor_id, data.numero_documento,
             data.fecha_documento, data.fecha_vencimiento, data.descripcion,
-            titular_id, base_total, iva_total, ret, total, data.notas, cuenta_resuelta,
+            titular_id, base_total, iva_total, ret, total, data.notas, cuenta_resuelta, data.categoria_id,
         ],
     )?;
     let gasto_id = conn.last_insert_rowid();
@@ -1597,6 +1604,8 @@ pub fn registrar_gasto(data: GastoInput, state: State<DbState>) -> Result<GastoL
         proveedor_nombre: None,
         proveedor_id: data.proveedor_id,
         contabilizado: cuenta_resuelta.is_some(),
+        categoria_id:     data.categoria_id,
+        categoria_nombre: None,
     })
 }
 
@@ -1687,6 +1696,7 @@ pub struct GastoDetalle {
     pub retencion:         i64,
     pub notas:             Option<String>,
     pub lineas:            Vec<GastoLineaItem>,
+    pub categoria_id:      Option<i64>,
 }
 
 #[tauri::command]
@@ -1694,7 +1704,7 @@ pub fn obtener_gasto(id: i64, state: State<DbState>) -> Result<GastoDetalle, App
     let conn = state.0.lock().unwrap();
     let mut detalle: GastoDetalle = conn.query_row(
         "SELECT id, tipo_documento, proveedor_id, numero_documento,
-                fecha_documento, fecha_vencimiento, descripcion, retencion, notas
+                fecha_documento, fecha_vencimiento, descripcion, retencion, notas, categoria_id
          FROM gasto WHERE id = ?1",
         [id],
         |row| Ok(GastoDetalle {
@@ -1708,6 +1718,7 @@ pub fn obtener_gasto(id: i64, state: State<DbState>) -> Result<GastoDetalle, App
             retencion:         row.get(7)?,
             notas:             row.get(8)?,
             lineas:            vec![],
+            categoria_id:      row.get(9)?,
         }),
     )?;
     let mut stmt = conn.prepare(
@@ -1736,12 +1747,12 @@ pub fn actualizar_gasto(id: i64, data: GastoInput, state: State<DbState>) -> Res
     conn.execute(
         "UPDATE gasto SET tipo_documento=?1, proveedor_id=?2, numero_documento=?3,
                 fecha_documento=?4, fecha_vencimiento=?5, descripcion=?6,
-                base=?7, cuota_iva=?8, total=?9, retencion=?10, notas=?11
-         WHERE id=?12",
+                base=?7, cuota_iva=?8, total=?9, retencion=?10, notas=?11, categoria_id=?12
+         WHERE id=?13",
         params![
             data.tipo_documento, data.proveedor_id, data.numero_documento,
             data.fecha_documento, data.fecha_vencimiento, data.descripcion,
-            base_total, iva_total, total, ret, data.notas,
+            base_total, iva_total, total, ret, data.notas, data.categoria_id,
             id,
         ],
     )?;
@@ -1788,6 +1799,8 @@ pub fn actualizar_gasto(id: i64, data: GastoInput, state: State<DbState>) -> Res
         proveedor_nombre,
         proveedor_id: data.proveedor_id,
         contabilizado,
+        categoria_id:     data.categoria_id,
+        categoria_nombre: None,
     })
 }
 

@@ -428,9 +428,9 @@ pub fn exportar_informe_gastos_pdf(
 
 #[derive(Debug, Serialize)]
 pub struct InformeIrpfInmueble {
-    pub inmueble_id:             i64,
+    pub inmueble_id:             Option<i64>, // None → fila "Sin inmueble asignado"
     pub codigo:                  String,
-    pub direccion:                Option<String>,
+    pub direccion:               Option<String>,
     pub ingresos_integros:       i64,
     pub gastos_deducibles:       i64,
     pub rendimiento_neto_previo: i64,
@@ -482,14 +482,23 @@ pub fn calcular_informe_irpf(
 
     let mut ingresos: HashMap<i64, i64> = HashMap::new();
     {
+        // Ingresos proporcionales por inmueble: para contratos con varios
+        // inmuebles se reparte cada factura según el peso de cada inmueble.
         let mut stmt = conn.prepare(&format!(
-            "SELECT f.inmueble_id, COALESCE(SUM(f.base_total), 0)
+            "SELECT ci.inmueble_id,
+                    COALESCE(CAST(SUM(
+                        CAST(f.base_total AS REAL) * ci.importe / NULLIF(ci_sum.total, 0)
+                    ) AS INTEGER), 0)
              FROM factura f
+             JOIN contrato_inmueble ci ON ci.contrato_id = f.contrato_id
+             JOIN (
+                 SELECT contrato_id, SUM(importe) AS total
+                 FROM contrato_inmueble GROUP BY contrato_id
+             ) ci_sum ON ci_sum.contrato_id = f.contrato_id
              WHERE f.estado IN {}
-               AND f.inmueble_id IS NOT NULL
                AND (?1 IS NULL OR f.titular_id = ?1)
                AND f.fecha_emision >= ?2 AND f.fecha_emision <= ?3
-             GROUP BY f.inmueble_id",
+             GROUP BY ci.inmueble_id",
             ESTADOS_INCLUIDOS
         ))?;
         for fila in stmt.query_map(params![titular_id, desde, hasta], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))? {
@@ -546,7 +555,7 @@ pub fn calcular_informe_irpf(
     ids.sort_unstable();
     ids.dedup();
 
-    let mut por_inmueble = Vec::with_capacity(ids.len());
+    let mut por_inmueble = Vec::with_capacity(ids.len() + 1);
     let mut total_ingresos = 0i64;
     let mut total_gastos = 0i64;
     for id in ids {
@@ -558,12 +567,25 @@ pub fn calcular_informe_irpf(
         total_ingresos += ing;
         total_gastos += gas;
         por_inmueble.push(InformeIrpfInmueble {
-            inmueble_id: id, codigo, direccion,
+            inmueble_id: Some(id), codigo, direccion,
             ingresos_integros: ing, gastos_deducibles: gas,
             rendimiento_neto_previo: ing - gas,
         });
     }
     por_inmueble.sort_by(|a, b| b.ingresos_integros.cmp(&a.ingresos_integros));
+
+    // Gastos sin inmueble asignado: van al final de la tabla, no solo como nota al pie
+    if gastos_sin_inmueble > 0 {
+        por_inmueble.push(InformeIrpfInmueble {
+            inmueble_id: None,
+            codigo:      "—".into(),
+            direccion:   Some("Gastos generales sin inmueble asignado".into()),
+            ingresos_integros:       0,
+            gastos_deducibles:       gastos_sin_inmueble,
+            rendimiento_neto_previo: -gastos_sin_inmueble,
+        });
+        total_gastos += gastos_sin_inmueble;
+    }
 
     Ok(InformeIrpf {
         anio,
@@ -756,10 +778,23 @@ pub fn calcular_informe_ocupacion(
         let dias_vacios = (dias_periodo - dias_ocupados).max(0);
         let tasa_ocupacion = if dias_periodo > 0 { dias_ocupados as f64 / dias_periodo as f64 * 100.0 } else { 0.0 };
 
+        // Ingresos proporcionales: para contratos con varios inmuebles, el
+        // importe de cada factura se reparte según el peso de cada inmueble
+        // en el contrato (contrato_inmueble.importe / suma total del contrato).
+        // Para facturas sin contrato asociado se usa factura.inmueble_id directamente.
         let ingresos: i64 = conn.query_row(
             &format!(
-                "SELECT COALESCE(SUM(f.base_total), 0) FROM factura f
-                 WHERE f.inmueble_id = ?1 AND f.estado IN {}
+                "SELECT COALESCE(CAST(SUM(
+                     CAST(f.base_total AS REAL) * ci.importe / NULLIF(ci_sum.total, 0)
+                 ) AS INTEGER), 0)
+                 FROM factura f
+                 JOIN contrato_inmueble ci
+                     ON ci.contrato_id = f.contrato_id AND ci.inmueble_id = ?1
+                 JOIN (
+                     SELECT contrato_id, SUM(importe) AS total
+                     FROM contrato_inmueble GROUP BY contrato_id
+                 ) ci_sum ON ci_sum.contrato_id = f.contrato_id
+                 WHERE f.estado IN {}
                    AND f.fecha_emision >= ?2 AND f.fecha_emision <= ?3",
                 ESTADOS_INCLUIDOS
             ),

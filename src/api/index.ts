@@ -127,6 +127,7 @@ export const contratos = {
   finalizar:    (id: number, motivo?: string)                         => invoke<Contrato>('finalizar_contrato', { id, motivo: motivo ?? null }),
   activar:      (id: number)                                          => invoke<Contrato>('activar_contrato', { id }),
   eliminar:     (id: number)                                          => invoke<void>('eliminar_contrato', { id }),
+  corregir_renta: (id: number, importe: number)                       => invoke<void>('corregir_renta_contrato', { id, importe }),
   // legacy / future
   actualizar:   (id: number, data: Partial<ContratoInput>)            => invoke<Contrato>('actualizar_contrato', { id, data }),
   inmuebles:    (id: number)    => invoke<ContratoInmueble[]>('listar_contrato_inmuebles', { contratoId: id }),
@@ -421,6 +422,7 @@ export interface GastoRegistrarInput {
   retencion?:        number;  // céntimos
   cuenta_contable_id?: number | null;
   notas?:            string | null;
+  categoria_id?:     number | null;
 }
 
 /** Forma real devuelta por listar_gastos/registrar_gasto. */
@@ -441,6 +443,8 @@ export interface GastoListItem {
   proveedor_nombre:   string | null;
   proveedor_id:       number | null;
   contabilizado:      boolean;
+  categoria_id:       number | null;
+  categoria_nombre:   string | null;
 }
 
 export interface GastoLineaItem {
@@ -463,6 +467,7 @@ export interface GastoDetalle {
   retencion:         number; // céntimos
   notas:             string | null;
   lineas:            GastoLineaItem[];
+  categoria_id:      number | null;
 }
 
 export const gastos = {
@@ -552,10 +557,18 @@ export interface PrevisionListItem {
   descripcion:        string;
   importe_estimado:   number; // céntimos
   periodicidad:       string;
+  fijo_o_variable:    string;
+  fecha_inicio:       string;
+  fecha_fin:          string | null;
   estado:             string;
+  proveedor_id:       number | null;
   proveedor_nombre:   string | null;
+  inmueble_id:        number | null;
   inmueble_codigo:    string | null;
+  categoria_id:       number | null;
+  categoria_nombre:   string | null;
   proxima_ocurrencia: string | null;
+  notas:              string | null;
 }
 
 export interface PrevisionInput {
@@ -580,6 +593,19 @@ export interface PrevisionUpdate {
   notas?:            string | null;
 }
 
+export interface PrevisionEdicion {
+  descripcion:      string;
+  proveedor_id?:    number | null;
+  inmueble_id?:     number | null;
+  categoria_id?:    number | null;
+  importe_estimado: number; // céntimos
+  fijo_o_variable:  string;
+  periodicidad:     string;
+  fecha_inicio:     string;
+  fecha_fin?:       string | null;
+  notas?:           string | null;
+}
+
 /** Forma real devuelta por listar_ocurrencias_pendientes. */
 export interface OcurrenciaPendiente {
   id:               number;
@@ -593,8 +619,9 @@ export interface OcurrenciaPendiente {
 }
 
 export const previsiones = {
-  listar:    ()                          => invoke<PrevisionListItem[]>('listar_previsiones'),
-  crear:     (data: PrevisionInput)      => invoke<void>('crear_prevision', { data }),
+  listar:    ()                              => invoke<PrevisionListItem[]>('listar_previsiones'),
+  crear:     (data: PrevisionInput)          => invoke<void>('crear_prevision', { data }),
+  editar:    (id: number, data: PrevisionEdicion) => invoke<void>('editar_prevision', { id, data }),
   actualizar:(id: number, data: PrevisionUpdate) => invoke<void>('actualizar_prevision', { id, data }),
   ocurrencias_pendientes: ()             => invoke<OcurrenciaPendiente[]>('listar_ocurrencias_pendientes'),
   confirmar_ocurrencia: (id: number, titularId: number) => invoke<void>('confirmar_ocurrencia', { id, titularId }),
@@ -856,8 +883,22 @@ export const cuentas = {
   eliminar:   (id: number)                              => invoke<void>('eliminar_cuenta_bancaria', { id }),
 };
 
+export interface ResumenPeriodo {
+  ingresos_mes:    number;
+  ingresos_anno:   number;
+  num_cobros_mes:  number;
+  num_cobros_anno: number;
+  gastos_mes:      number;
+  gastos_anno:     number;
+  num_pagos_mes:   number;
+  num_pagos_anno:  number;
+  anno_mes:        string;
+  anno:            string;
+}
+
 export const dashboard = {
-  resumen: (titularId?: number | null) => invoke<ResumenDashboard>('resumen_dashboard', { titularId: titularId ?? null }),
+  resumen:  (titularId?: number | null) => invoke<ResumenDashboard>('resumen_dashboard', { titularId: titularId ?? null }),
+  periodo:  (titularId?: number | null) => invoke<ResumenPeriodo>('resumen_periodo_dashboard', { titularId: titularId ?? null }),
 };
 
 // ── Informes ──────────────────────────────────────────────────
@@ -938,7 +979,7 @@ export interface InformeGastos {
 }
 
 export interface InformeIrpfInmueble {
-  inmueble_id:             number;
+  inmueble_id:             number | null; // null → fila "Gastos sin inmueble"
   codigo:                  string;
   direccion:               string | null;
   ingresos_integros:       number; // céntimos

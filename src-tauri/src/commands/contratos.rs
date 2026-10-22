@@ -527,6 +527,30 @@ pub fn actualizar_contrato_basico(id: i64, data: ContratoBasicoUpdate, state: St
     Ok(())
 }
 
+/// Corrige directamente el importe de renta de un contrato, incluso si está
+/// bloqueado por facturas emitidas. Solo debe usarse para corregir datos
+/// erróneos (p. ej. duplicación de V16). No afecta a facturas ya emitidas.
+#[tauri::command]
+pub fn corregir_renta_contrato(id: i64, importe: i64, state: State<DbState>) -> Result<(), AppError> {
+    let conn = state.0.lock().unwrap();
+    let afectadas = conn.execute(
+        "UPDATE contrato_condicion SET importe = ?2
+         WHERE contrato_id = ?1 AND concepto = 'renta'
+           AND fecha_efecto = (
+               SELECT MAX(cc2.fecha_efecto) FROM contrato_condicion cc2
+               WHERE cc2.contrato_id = ?1 AND cc2.concepto = 'renta'
+           )",
+        params![id, importe],
+    )?;
+    if afectadas == 0 {
+        return Err(AppError {
+            codigo: "NO_ENCONTRADO".into(),
+            mensaje: "No se encontró la condición de renta para este contrato.".into(),
+        });
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn finalizar_contrato(id: i64, motivo: Option<String>, state: State<DbState>) -> Result<(), AppError> {
     let conn = state.0.lock().unwrap();

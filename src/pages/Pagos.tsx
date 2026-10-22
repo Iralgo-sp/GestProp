@@ -96,6 +96,7 @@ export function PagosPage() {
 
   async function handleSave() {
     const e: Record<string, string> = {};
+    if (!activoId)                                               e.fecha         = 'Selecciona un titular antes de registrar el pago';
     if (!form.fecha)                                             e.fecha         = 'La fecha es obligatoria';
     if (!form.importe_euros || Number(form.importe_euros) <= 0)  e.importe_euros = 'El importe debe ser mayor que 0';
     if (Object.keys(e).length > 0) { setErrors(e); return; }
@@ -105,7 +106,7 @@ export function PagosPage() {
         fecha:         form.fecha,
         importe:       Math.round(parseFloat(form.importe_euros) * 100),
         medio:         form.medio,
-        titular_id:    activoId!,
+        titular_id:    activoId as number,
         referencia:    form.referencia || null,
         proveedor_id:  form.proveedor_id ? Number(form.proveedor_id) : null,
         notas:         form.notas || null,
@@ -372,6 +373,10 @@ function PagarGastoBtn({ gasto, onDone }: { gasto: GastoListItem; onDone: () => 
   }
 
   async function handlePagar() {
+    if (!activoId) {
+      setError('Selecciona un titular antes de registrar el pago');
+      return;
+    }
     if (!form.importe_euros || Number(form.importe_euros) <= 0) {
       setError('El importe debe ser mayor que 0');
       return;
@@ -384,7 +389,7 @@ function PagarGastoBtn({ gasto, onDone }: { gasto: GastoListItem; onDone: () => 
         fecha:      form.fecha,
         importe,
         medio:      form.medio,
-        titular_id: activoId!,
+        titular_id: activoId as number,
         referencia: form.referencia || null,
         notas:      null,
         gasto_id:   gasto.id,

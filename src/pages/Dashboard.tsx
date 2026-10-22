@@ -12,12 +12,12 @@ import { AlertRow }    from '@/components/dashboard/AlertRow';
 import { Button }      from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/ui/dialog';
 import {
-  dashboard, type ResumenDashboard,
+  dashboard, type ResumenDashboard, type ResumenPeriodo,
   inmuebles as apiInm, facturas as apiFac, gastos as apiGas,
   type FacturaListItem, type GastoListItem,
 } from '@/api';
 import type { Inmueble } from '@/types';
-import { eur }         from '@/lib/utils';
+import { eur, cn }     from '@/lib/utils';
 import { useTitular }  from '@/context/TitularContext';
 
 const HOY = new Date().toISOString().slice(0, 10);
@@ -45,8 +45,16 @@ const EMPTY: ResumenDashboard = {
   revisiones_proximas: 0, contratos_por_vencer: 0, previsiones_pendientes: 0,
 };
 
+const EMPTY_PERIODO: ResumenPeriodo = {
+  ingresos_mes: 0, ingresos_anno: 0, num_cobros_mes: 0, num_cobros_anno: 0,
+  gastos_mes: 0, gastos_anno: 0, num_pagos_mes: 0, num_pagos_anno: 0,
+  anno_mes: '', anno: '',
+};
+
+
 export function DashboardPage() {
-  const [data, setData]   = useState<ResumenDashboard>(EMPTY);
+  const [data, setData]       = useState<ResumenDashboard>(EMPTY);
+  const [periodo, setPeriodo] = useState<ResumenPeriodo>(EMPTY_PERIODO);
   const [loading, setLoading] = useState(true);
   const navigate = useNavigate();
   const { activoId } = useTitular();
@@ -56,8 +64,11 @@ export function DashboardPage() {
 
   useEffect(() => {
     setLoading(true);
-    dashboard.resumen(activoId)
-      .then(setData)
+    Promise.all([
+      dashboard.resumen(activoId),
+      dashboard.periodo(activoId),
+    ])
+      .then(([res, per]) => { setData(res); setPeriodo(per); })
       .catch(console.error)
       .finally(() => setLoading(false));
   }, [activoId]);
@@ -143,7 +154,6 @@ export function DashboardPage() {
             <KpiCard
               label="Alquilados"
               value={data.inmuebles_ocupados}
-              sub={totalInmuebles ? `${Math.round(data.inmuebles_ocupados / totalInmuebles * 100)} % del total` : undefined}
               icon={Building2}
               variant="ok"
               onClick={() => abrirInmuebles('Inmuebles alquilados', i => i.estado_ocupacion === 'alquilado')}
@@ -166,52 +176,55 @@ export function DashboardPage() {
         </section>
 
         {/* ── KPIs económicos ───────────────────────────────── */}
-        <section>
+        <section style={{ marginTop: 24 }}>
           <SectionTitle>Posición económica</SectionTitle>
-          <div className="grid grid-cols-2 gap-4 mt-3">
-            <KpiCard
-              label="Facturas pendientes"
-              value={eur(data.facturas_pendientes_importe)}
-              sub={`${data.facturas_pendientes} factura${data.facturas_pendientes !== 1 ? 's' : ''}`}
-              icon={Receipt}
-              variant={data.facturas_pendientes > 0 ? 'warn' : 'default'}
-              onClick={() => abrirFacturas(
-                'Facturas pendientes de cobro',
-                f => ['emitida', 'cobro_parcial'].includes(f.estado) && f.pendiente > 0 && (!f.fecha_vencimiento || f.fecha_vencimiento >= HOY),
-              )}
-            />
-            <KpiCard
-              label="Facturas vencidas"
-              value={eur(data.facturas_vencidas_importe)}
-              sub={`${data.facturas_vencidas} factura${data.facturas_vencidas !== 1 ? 's' : ''}`}
-              icon={TrendingDown}
-              variant={data.facturas_vencidas > 0 ? 'danger' : 'ok'}
-              onClick={() => abrirFacturas(
-                'Facturas vencidas sin cobrar',
-                f => ['emitida', 'cobro_parcial'].includes(f.estado) && f.pendiente > 0 && !!f.fecha_vencimiento && f.fecha_vencimiento < HOY,
-              )}
-            />
-            <KpiCard
-              label="Gastos pendientes de pago"
-              value={eur(data.gastos_pendientes_importe)}
-              sub={`${data.gastos_pendientes} gasto${data.gastos_pendientes !== 1 ? 's' : ''}`}
-              icon={ArrowUpFromLine}
-              variant={data.gastos_pendientes > 0 ? 'warn' : 'default'}
-              onClick={() => abrirGastos(
-                'Gastos pendientes de pago',
-                g => g.estado === 'registrado' && g.pendiente > 0 && (!g.fecha_vencimiento || g.fecha_vencimiento >= HOY),
-              )}
-            />
-            <KpiCard
-              label="Gastos vencidos"
-              value={eur(data.gastos_vencidos_importe)}
-              sub={`${data.gastos_vencidos} gasto${data.gastos_vencidos !== 1 ? 's' : ''}`}
-              icon={TrendingUp}
-              variant={data.gastos_vencidos > 0 ? 'danger' : 'ok'}
-              onClick={() => abrirGastos(
-                'Gastos vencidos sin pagar',
-                g => g.estado === 'registrado' && g.pendiente > 0 && !!g.fecha_vencimiento && g.fecha_vencimiento < HOY,
-              )}
+          <div className="grid gap-4 mt-3" style={{ gridTemplateColumns: '1fr 1fr 1fr', alignItems: 'start' }}>
+            <div className="col-span-2 grid grid-cols-2 gap-4">
+              <KpiCard
+                label="Facturas pendientes"
+                value={eur(data.facturas_pendientes_importe)}
+                icon={Receipt}
+                variant={data.facturas_pendientes > 0 ? 'warn' : 'default'}
+                onClick={() => abrirFacturas(
+                  'Facturas pendientes de cobro',
+                  f => ['emitida', 'cobro_parcial'].includes(f.estado) && f.pendiente > 0 && (!f.fecha_vencimiento || f.fecha_vencimiento >= HOY),
+                )}
+              />
+              <KpiCard
+                label="Facturas vencidas"
+                value={eur(data.facturas_vencidas_importe)}
+                icon={TrendingDown}
+                variant={data.facturas_vencidas > 0 ? 'danger' : 'ok'}
+                onClick={() => abrirFacturas(
+                  'Facturas vencidas sin cobrar',
+                  f => ['emitida', 'cobro_parcial'].includes(f.estado) && f.pendiente > 0 && !!f.fecha_vencimiento && f.fecha_vencimiento < HOY,
+                )}
+              />
+              <KpiCard
+                label="Gastos pendientes de pago"
+                value={eur(data.gastos_pendientes_importe)}
+                icon={ArrowUpFromLine}
+                variant={data.gastos_pendientes > 0 ? 'warn' : 'default'}
+                onClick={() => abrirGastos(
+                  'Gastos pendientes de pago',
+                  g => g.estado === 'registrado' && g.pendiente > 0 && (!g.fecha_vencimiento || g.fecha_vencimiento >= HOY),
+                )}
+              />
+              <KpiCard
+                label="Gastos vencidos"
+                value={eur(data.gastos_vencidos_importe)}
+                icon={TrendingUp}
+                variant={data.gastos_vencidos > 0 ? 'danger' : 'ok'}
+                onClick={() => abrirGastos(
+                  'Gastos vencidos sin pagar',
+                  g => g.estado === 'registrado' && g.pendiente > 0 && !!g.fecha_vencimiento && g.fecha_vencimiento < HOY,
+                )}
+              />
+            </div>
+            <PanelGrafico
+              anno={periodo.anno}
+              ingresos={periodo.ingresos_anno}
+              gastos={periodo.gastos_anno}
             />
           </div>
         </section>
@@ -221,41 +234,41 @@ export function DashboardPage() {
           <section>
             <SectionTitle>Alertas</SectionTitle>
             <div className="mt-3 grid grid-cols-2 gap-3">
-              <AlertRow
-                icon={Clock}
-                text="Facturas vencidas sin cobrar"
-                count={data.facturas_vencidas}
-                severity="danger"
-                onClick={() => navigate('/facturacion')}
-              />
-              <AlertRow
-                icon={Clock}
-                text="Gastos vencidos sin pagar"
-                count={data.gastos_vencidos}
-                severity="danger"
-                onClick={() => navigate('/gastos')}
-              />
-              <AlertRow
-                icon={RotateCcw}
-                text="Revisiones de renta próximas"
-                count={data.revisiones_proximas}
-                severity="warn"
-                onClick={() => navigate('/contratos')}
-              />
-              <AlertRow
-                icon={CalendarClock}
-                text="Contratos próximos a vencer"
-                count={data.contratos_por_vencer}
-                severity="warn"
-                onClick={() => navigate('/contratos')}
-              />
-              <AlertRow
-                icon={ClipboardList}
-                text="Previsiones de gasto pendientes"
-                count={data.previsiones_pendientes}
-                severity="info"
-                onClick={() => navigate('/gastos')}
-              />
+                <AlertRow
+                  icon={Clock}
+                  text="Facturas vencidas sin cobrar"
+                  count={data.facturas_vencidas}
+                  severity="danger"
+                  onClick={() => navigate('/facturacion')}
+                />
+                <AlertRow
+                  icon={Clock}
+                  text="Gastos vencidos sin pagar"
+                  count={data.gastos_vencidos}
+                  severity="danger"
+                  onClick={() => navigate('/gastos')}
+                />
+                <AlertRow
+                  icon={RotateCcw}
+                  text="Revisiones de renta próximas"
+                  count={data.revisiones_proximas}
+                  severity="warn"
+                  onClick={() => navigate('/contratos')}
+                />
+                <AlertRow
+                  icon={CalendarClock}
+                  text="Contratos próximos a vencer"
+                  count={data.contratos_por_vencer}
+                  severity="warn"
+                  onClick={() => navigate('/contratos')}
+                />
+                <AlertRow
+                  icon={ClipboardList}
+                  text="Previsiones de gasto pendientes"
+                  count={data.previsiones_pendientes}
+                  severity="info"
+                  onClick={() => navigate('/gastos')}
+                />
             </div>
           </section>
         )}
@@ -307,6 +320,98 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
     <h2 className="text-[15px] font-semibold uppercase tracking-widest text-[#484f58]">
       {children}
     </h2>
+  );
+}
+
+function PanelGrafico({ anno, ingresos, gastos }: { anno: string; ingresos: number; gastos: number }) {
+  const [hover, setHover] = useState<'ingresos' | 'gastos' | null>(null);
+
+  const cx = 100, cy = 100, ro = 88, ri = 44;
+  const total = ingresos + gastos;
+
+  function polar(r: number, deg: number) {
+    const rad = (deg - 90) * Math.PI / 180;
+    return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
+  }
+
+  function donutSlice(startDeg: number, spanDeg: number): string {
+    if (spanDeg <= 0) return '';
+    const span = Math.min(spanDeg, 359.9999);
+    const large = span > 180 ? 1 : 0;
+    const os = polar(ro, startDeg);
+    const oe = polar(ro, startDeg + span);
+    const ie = polar(ri, startDeg + span);
+    const is = polar(ri, startDeg);
+    return `M ${f(os.x)} ${f(os.y)} A ${ro} ${ro} 0 ${large} 1 ${f(oe.x)} ${f(oe.y)} L ${f(ie.x)} ${f(ie.y)} A ${ri} ${ri} 0 ${large} 0 ${f(is.x)} ${f(is.y)} Z`;
+  }
+
+  function f(n: number) { return n.toFixed(2); }
+
+  const ingDeg = total > 0 ? (ingresos / total) * 360 : 0;
+  const gasDeg = total > 0 ? (gastos / total) * 360 : 0;
+
+  const hoverColor = hover === 'ingresos' ? '#3fb950' : hover === 'gastos' ? '#f85149' : undefined;
+  const hoverLabel = hover === 'ingresos' ? 'Ingresos' : hover === 'gastos' ? 'Gastos' : null;
+  const hoverVal   = hover === 'ingresos' ? eur(ingresos) : hover === 'gastos' ? eur(gastos) : null;
+
+  return (
+    <div
+      className="rounded-lg border border-[#30363d]"
+      style={{ background: 'var(--color-surface)' }}
+    >
+      <svg
+        viewBox="0 0 200 200"
+        style={{ display: 'block', width: '100%', aspectRatio: '1' }}
+      >
+        {total === 0 ? (
+          <>
+            <circle cx={cx} cy={cy} r={ro} fill="#21262d" />
+            <circle cx={cx} cy={cy} r={ri} fill="var(--color-surface)" />
+            <text x={cx} y={cy + 5} textAnchor="middle" fill="#484f58" fontSize="13" fontFamily="inherit">
+              Sin datos
+            </text>
+          </>
+        ) : (
+          <>
+            <path
+              d={donutSlice(0, ingDeg)}
+              fill="#3fb950"
+              opacity={hover === 'gastos' ? 0.35 : 1}
+              style={{ cursor: 'default', transition: 'opacity 0.15s' }}
+              onMouseEnter={() => setHover('ingresos')}
+              onMouseLeave={() => setHover(null)}
+            />
+            <path
+              d={donutSlice(ingDeg, gasDeg)}
+              fill="#f85149"
+              opacity={hover === 'ingresos' ? 0.35 : 1}
+              style={{ cursor: 'default', transition: 'opacity 0.15s' }}
+              onMouseEnter={() => setHover('gastos')}
+              onMouseLeave={() => setHover(null)}
+            />
+          </>
+        )}
+
+        {/* Hueco central */}
+        <circle cx={cx} cy={cy} r={ri} fill="var(--color-surface)" style={{ pointerEvents: 'none' }} />
+
+        {/* Texto central */}
+        {hoverLabel ? (
+          <>
+            <text x={cx} y={cy - 8} textAnchor="middle" fill={hoverColor} fontSize="14" fontFamily="inherit" fontWeight="600">
+              {hoverLabel}
+            </text>
+            <text x={cx} y={cy + 12} textAnchor="middle" fill="var(--color-text)" fontSize="13" fontFamily="inherit" fontWeight="500">
+              {hoverVal}
+            </text>
+          </>
+        ) : (
+          <text x={cx} y={cy + 5} textAnchor="middle" fill="#484f58" fontSize="13" fontFamily="inherit">
+            {anno ? `${anno}` : ''}
+          </text>
+        )}
+      </svg>
+    </div>
   );
 }
 

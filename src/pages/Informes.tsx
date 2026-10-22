@@ -139,7 +139,7 @@ export function InformesPage() {
       </Dialog>
 
       <Dialog open={abierto === 'ocupacion'} onOpenChange={open => !open && setAbierto(null)}>
-        <DialogContent title="Ocupación y disponibilidad" description="Tasa de ocupación, días vacíos y rentabilidad por inmueble" className="max-w-4xl">
+        <DialogContent title="Ocupación y disponibilidad" description="Tasa de ocupación, días vacíos y rentabilidad por inmueble" className="max-w-5xl">
           <InformeOcupacionView />
         </DialogContent>
       </Dialog>
@@ -573,21 +573,21 @@ function InformeIrpfView() {
                   </thead>
                   <tbody>
                     {data.por_inmueble.map(fila => (
-                      <tr key={fila.inmueble_id} className="border-b border-[#21262d] last:border-b-0">
-                        <td className="px-4 py-3 text-[#e6edf3]">{fila.direccion ?? fila.codigo} <span className="text-[#484f58]">({fila.codigo})</span></td>
-                        <td className="px-4 py-3 text-right text-[#e6edf3]">{eur(fila.ingresos_integros)}</td>
-                        <td className="px-4 py-3 text-right text-[#e6edf3]">{eur(fila.gastos_deducibles)}</td>
+                      <tr key={fila.inmueble_id ?? 'sin-inmueble'} className={`border-b border-[#21262d] last:border-b-0 ${fila.inmueble_id === null ? 'bg-[#161b22]' : ''}`}>
+                        <td className="px-4 py-3 text-[#e6edf3]">
+                          {fila.inmueble_id === null
+                            ? <span className="italic text-[#8b949e]">{fila.direccion}</span>
+                            : <>{fila.direccion ?? fila.codigo} <span className="text-[#484f58]">({fila.codigo})</span></>
+                          }
+                        </td>
+                        <td className="px-4 py-3 text-right text-[#e6edf3]">{fila.ingresos_integros > 0 ? eur(fila.ingresos_integros) : '—'}</td>
+                        <td className="px-4 py-3 text-right text-[#e6edf3]">{fila.gastos_deducibles > 0 ? eur(fila.gastos_deducibles) : '—'}</td>
                         <td className={`px-4 py-3 text-right font-medium ${fila.rendimiento_neto_previo >= 0 ? 'text-[#3fb950]' : 'text-[#f85149]'}`}>{eur(fila.rendimiento_neto_previo)}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-            )}
-            {data.resumen.gastos_sin_inmueble !== 0 && (
-              <p className="mt-2 text-[12px] text-[#8b949e]">
-                Gastos sin inmueble asignado (no incluidos arriba): {eur(data.resumen.gastos_sin_inmueble)}
-              </p>
             )}
           </section>
         </>
@@ -659,13 +659,13 @@ function InformeOcupacionView() {
                 <table className="w-full text-[13px]">
                   <thead>
                     <tr className="border-b border-[#30363d] text-left bg-[#161b22]">
-                      <th className="px-4 py-3 text-[11px] font-semibold uppercase tracking-widest text-[#484f58]">Inmueble</th>
-                      <th className="px-4 py-3 text-[11px] font-semibold uppercase tracking-widest text-[#484f58]">Ocupación</th>
-                      <th className="px-4 py-3 text-[11px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Días vacíos</th>
-                      <th className="px-4 py-3 text-[11px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Ingresos</th>
-                      <th className="px-4 py-3 text-[11px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Gastos</th>
-                      <th className="px-4 py-3 text-[11px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Rent. neta/año</th>
-                      <th className="px-4 py-3 text-[11px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Rent. acumulada</th>
+                      <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-wide text-[#484f58] whitespace-nowrap">Inmueble</th>
+                      <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-wide text-[#484f58] whitespace-nowrap">Ocupación</th>
+                      <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-wide text-[#484f58] text-right leading-tight">Días<br/>vacíos</th>
+                      <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-wide text-[#484f58] text-right whitespace-nowrap">Ingresos</th>
+                      <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-wide text-[#484f58] text-right whitespace-nowrap">Gastos</th>
+                      <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-wide text-[#484f58] text-right leading-tight">Rent.<br/>neta/año</th>
+                      <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-wide text-[#484f58] text-right leading-tight">Rent.<br/>acumulada</th>
                     </tr>
                   </thead>
                   <tbody>

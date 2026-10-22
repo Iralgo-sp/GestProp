@@ -15,10 +15,18 @@ pub struct PrevisionListItem {
     pub descripcion:        String,
     pub importe_estimado:   i64,
     pub periodicidad:       String,
+    pub fijo_o_variable:    String,
+    pub fecha_inicio:       String,
+    pub fecha_fin:          Option<String>,
     pub estado:             String,
+    pub proveedor_id:       Option<i64>,
     pub proveedor_nombre:   Option<String>,
+    pub inmueble_id:        Option<i64>,
     pub inmueble_codigo:    Option<String>,
+    pub categoria_id:       Option<i64>,
+    pub categoria_nombre:   Option<String>,
     pub proxima_ocurrencia: Option<String>,
+    pub notas:              Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -110,12 +118,15 @@ pub fn listar_previsiones(state: State<DbState>) -> Result<Vec<PrevisionListItem
     let conn = state.0.lock().unwrap();
     generar_ocurrencias_pendientes(&conn)?;
     let mut stmt = conn.prepare(
-        "SELECT pg.id, pg.codigo, pg.descripcion, pg.importe_estimado, pg.periodicidad, pg.estado,
-                pr.nombre, i.codigo,
+        "SELECT pg.id, pg.codigo, pg.descripcion, pg.importe_estimado, pg.periodicidad,
+                pg.fijo_o_variable, pg.fecha_inicio, pg.fecha_fin, pg.estado, pg.notas,
+                pg.proveedor_id, pr.nombre, pg.inmueble_id, i.codigo,
+                pg.categoria_id, c.nombre,
                 (SELECT MIN(fecha_prevista) FROM prevision_ocurrencia WHERE prevision_id = pg.id AND estado = 'pendiente')
          FROM prevision_gasto pg
          LEFT JOIN proveedor pr ON pr.id = pg.proveedor_id
          LEFT JOIN inmueble i ON i.id = pg.inmueble_id
+         LEFT JOIN categoria c ON c.id = pg.categoria_id
          ORDER BY (pg.estado = 'activa') DESC, pg.descripcion",
     )?;
     let rows = stmt.query_map([], |row| Ok(PrevisionListItem {
@@ -124,10 +135,18 @@ pub fn listar_previsiones(state: State<DbState>) -> Result<Vec<PrevisionListItem
         descripcion:        row.get(2)?,
         importe_estimado:   row.get(3)?,
         periodicidad:       row.get(4)?,
-        estado:             row.get(5)?,
-        proveedor_nombre:   row.get(6)?,
-        inmueble_codigo:    row.get(7)?,
-        proxima_ocurrencia: row.get(8)?,
+        fijo_o_variable:    row.get(5)?,
+        fecha_inicio:       row.get(6)?,
+        fecha_fin:          row.get(7)?,
+        estado:             row.get(8)?,
+        notas:              row.get(9)?,
+        proveedor_id:       row.get(10)?,
+        proveedor_nombre:   row.get(11)?,
+        inmueble_id:        row.get(12)?,
+        inmueble_codigo:    row.get(13)?,
+        categoria_id:       row.get(14)?,
+        categoria_nombre:   row.get(15)?,
+        proxima_ocurrencia: row.get(16)?,
     }))?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
@@ -164,6 +183,47 @@ pub fn actualizar_prevision(id: i64, data: PrevisionUpdate, state: State<DbState
          WHERE id = ?1",
         params![id, data.descripcion, data.importe_estimado, data.periodicidad, data.fecha_fin, data.estado, data.notas],
     )?;
+    Ok(())
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PrevisionEdicion {
+    pub descripcion:      String,
+    pub proveedor_id:     Option<i64>,
+    pub inmueble_id:      Option<i64>,
+    pub categoria_id:     Option<i64>,
+    pub importe_estimado: i64,
+    pub fijo_o_variable:  String,
+    pub periodicidad:     String,
+    pub fecha_inicio:     String,
+    pub fecha_fin:        Option<String>,
+    pub notas:            Option<String>,
+}
+
+#[tauri::command]
+pub fn editar_prevision(id: i64, data: PrevisionEdicion, state: State<DbState>) -> Result<(), AppError> {
+    let conn = state.0.lock().unwrap();
+    let afectadas = conn.execute(
+        "UPDATE prevision_gasto SET
+             descripcion      = ?2,
+             proveedor_id     = ?3,
+             inmueble_id      = ?4,
+             categoria_id     = ?5,
+             importe_estimado = ?6,
+             fijo_o_variable  = ?7,
+             periodicidad     = ?8,
+             fecha_inicio     = ?9,
+             fecha_fin        = ?10,
+             notas            = ?11,
+             modificado_en    = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id = ?1",
+        params![id, data.descripcion, data.proveedor_id, data.inmueble_id, data.categoria_id,
+                data.importe_estimado, data.fijo_o_variable, data.periodicidad,
+                data.fecha_inicio, data.fecha_fin, data.notas],
+    )?;
+    if afectadas == 0 {
+        return Err(AppError { codigo: "NO_ENCONTRADO".into(), mensaje: "Previsión no encontrada.".into() });
+    }
     Ok(())
 }
 

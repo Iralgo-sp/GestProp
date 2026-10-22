@@ -94,6 +94,7 @@ pub fn run() {
             commands::contratos::finalizar_contrato,
             commands::contratos::activar_contrato,
             commands::contratos::eliminar_contrato,
+            commands::contratos::corregir_renta_contrato,
             // Config
             commands::config::listar_configuracion,
             commands::config::obtener_config,
@@ -137,6 +138,7 @@ pub fn run() {
             commands::economico::anular_asignacion_pago,
             // Dashboard
             commands::dashboard::resumen_dashboard,
+            commands::dashboard::resumen_periodo_dashboard,
             // Informes
             commands::informes::informe_facturacion,
             commands::informes::exportar_informe_facturacion_pdf,
@@ -153,6 +155,7 @@ pub fn run() {
             // Previsiones
             commands::previsiones::listar_previsiones,
             commands::previsiones::crear_prevision,
+            commands::previsiones::editar_prevision,
             commands::previsiones::actualizar_prevision,
             commands::previsiones::listar_ocurrencias_pendientes,
             commands::previsiones::confirmar_ocurrencia,

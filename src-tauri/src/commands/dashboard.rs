@@ -232,3 +232,67 @@ pub fn resumen_dashboard(titular_id: Option<i64>, state: State<DbState>) -> Resu
         previsiones_pendientes,
     })
 }
+
+#[derive(Debug, Serialize)]
+pub struct ResumenPeriodo {
+    pub ingresos_mes:    i64,
+    pub ingresos_anno:   i64,
+    pub num_cobros_mes:  i64,
+    pub num_cobros_anno: i64,
+    pub gastos_mes:      i64,
+    pub gastos_anno:     i64,
+    pub num_pagos_mes:   i64,
+    pub num_pagos_anno:  i64,
+    pub anno_mes:        String,
+    pub anno:            String,
+}
+
+#[tauri::command]
+pub fn resumen_periodo_dashboard(titular_id: Option<i64>, state: State<DbState>) -> Result<ResumenPeriodo, AppError> {
+    let conn = state.0.lock().unwrap();
+
+    let filtro = if let Some(tid) = titular_id {
+        format!("AND titular_id = {}", tid)
+    } else { String::new() };
+
+    let (ingresos_mes, num_cobros_mes): (i64, i64) = conn.query_row(
+        &format!("SELECT COALESCE(SUM(importe), 0), COUNT(*)
+         FROM cobro WHERE estado != 'anulado'
+           AND strftime('%Y-%m', fecha) = strftime('%Y-%m', 'now') {}", filtro),
+        [], |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+
+    let (ingresos_anno, num_cobros_anno): (i64, i64) = conn.query_row(
+        &format!("SELECT COALESCE(SUM(importe), 0), COUNT(*)
+         FROM cobro WHERE estado != 'anulado'
+           AND strftime('%Y', fecha) = strftime('%Y', 'now') {}", filtro),
+        [], |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+
+    let (gastos_mes, num_pagos_mes): (i64, i64) = conn.query_row(
+        &format!("SELECT COALESCE(SUM(importe), 0), COUNT(*)
+         FROM pago WHERE estado != 'anulado'
+           AND strftime('%Y-%m', fecha) = strftime('%Y-%m', 'now') {}", filtro),
+        [], |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+
+    let (gastos_anno, num_pagos_anno): (i64, i64) = conn.query_row(
+        &format!("SELECT COALESCE(SUM(importe), 0), COUNT(*)
+         FROM pago WHERE estado != 'anulado'
+           AND strftime('%Y', fecha) = strftime('%Y', 'now') {}", filtro),
+        [], |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+
+    let anno_mes: String = conn.query_row(
+        "SELECT strftime('%Y-%m', 'now')", [], |r| r.get(0),
+    )?;
+    let anno: String = conn.query_row(
+        "SELECT strftime('%Y', 'now')", [], |r| r.get(0),
+    )?;
+
+    Ok(ResumenPeriodo {
+        ingresos_mes, ingresos_anno, num_cobros_mes, num_cobros_anno,
+        gastos_mes, gastos_anno, num_pagos_mes, num_pagos_anno,
+        anno_mes, anno,
+    })
+}
