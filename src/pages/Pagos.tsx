@@ -8,8 +8,8 @@ import { Select, SelectOption } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/ui/dialog';
 import { confirm, message } from '@/components/ui/confirm-dialog';
 import {
-  pagos as api, proveedores as apiProv, gastos as apiGas,
-  type PagoRegistrarInput, type PagoListItem, type GastoListItem, type PagoAsignacionItem,
+  pagos as api, proveedores as apiProv, gastos as apiGas, cuentas as apiCuentas,
+  type PagoRegistrarInput, type PagoListItem, type GastoListItem, type PagoAsignacionItem, type CuentaBancaria, type CuentaBancariaRef,
 } from '@/api';
 import type { Proveedor } from '@/types';
 import { useTitular } from '@/context/TitularContext';
@@ -50,6 +50,7 @@ export function PagosPage() {
   const [dialogOpen, setDialogOpen]           = useState(false);
   const [saving, setSaving]                   = useState(false);
   const [provList, setProvList]               = useState<Proveedor[]>([]);
+  const [cuentasBancarias, setCuentasBancarias] = useState<CuentaBancaria[]>([]);
 
   const [form, setForm] = useState({
     fecha:          new Date().toISOString().slice(0, 10),
@@ -58,6 +59,7 @@ export function PagosPage() {
     referencia:     '',
     proveedor_id:   '',
     notas:          '',
+    cuenta_bancaria_id: '' as number | '',
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -79,9 +81,14 @@ export function PagosPage() {
 
   function openNew() {
     apiProv.listar().then(setProvList);
+    if (activoId) apiCuentas.listar(activoId).then(cs => {
+      setCuentasBancarias(cs);
+      setForm(f => ({ ...f, cuenta_bancaria_id: cs.find(c => c.es_predeterminada)?.id ?? '' }));
+    });
     setForm({
       fecha: new Date().toISOString().slice(0, 10),
       importe_euros: '', medio: 'transferencia', referencia: '', proveedor_id: '', notas: '',
+      cuenta_bancaria_id: '',
     });
     setErrors({});
     setDialogOpen(true);
@@ -102,6 +109,7 @@ export function PagosPage() {
         referencia:    form.referencia || null,
         proveedor_id:  form.proveedor_id ? Number(form.proveedor_id) : null,
         notas:         form.notas || null,
+        cuenta_bancaria_id: form.medio === 'efectivo' || form.cuenta_bancaria_id === '' ? null : Number(form.cuenta_bancaria_id),
       };
       await api.registrar(input);
       setDialogOpen(false);
@@ -298,6 +306,13 @@ export function PagosPage() {
                 <SelectOption key={p.id} value={String(p.id)}>{p.nombre}</SelectOption>
               ))}
             </Select>
+            {form.medio !== 'efectivo' && cuentasBancarias.length > 0 && (
+              <Select label="Cuenta bancaria" value={form.cuenta_bancaria_id === '' ? '' : String(form.cuenta_bancaria_id)}
+                onChange={e => setForm(f => ({ ...f, cuenta_bancaria_id: e.target.value === '' ? '' : Number(e.target.value) }))}>
+                <SelectOption value="">— Sin especificar —</SelectOption>
+                {cuentasBancarias.map(c => <SelectOption key={c.id} value={String(c.id)}>{c.alias}</SelectOption>)}
+              </Select>
+            )}
             <Textarea label="Notas" value={form.notas} onChange={e => setForm(f => ({ ...f, notas: e.target.value }))} rows={2} />
           </div>
           <DialogFooter>
@@ -319,20 +334,38 @@ function PagarGastoBtn({ gasto, onDone }: { gasto: GastoListItem; onDone: () => 
   const [open, setOpen]     = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError]   = useState<string | null>(null);
+  const [cuentasBancarias, setCuentasBancarias] = useState<CuentaBancaria[]>([]);
+  const [cuentaAsignada, setCuentaAsignada] = useState<CuentaBancariaRef | null>(null);
 
   const [form, setForm] = useState({
     fecha:         new Date().toISOString().slice(0, 10),
     importe_euros: '',
     medio:         'transferencia',
     referencia:    '',
+    cuenta_bancaria_id: '' as number | '',
   });
 
   function openDialog() {
+    setCuentaAsignada(null);
+    if (activoId && gasto.proveedor_id) {
+      apiProv.obtenerCuentaBancaria(gasto.proveedor_id, activoId).then(ref => {
+        if (ref) {
+          setCuentaAsignada(ref);
+          setForm(f => ({ ...f, medio: 'recibo', cuenta_bancaria_id: ref.cuenta_bancaria_id }));
+        } else {
+          apiCuentas.listar(activoId).then(cs => {
+            setCuentasBancarias(cs);
+            setForm(f => ({ ...f, cuenta_bancaria_id: cs.find(c => c.es_predeterminada)?.id ?? '' }));
+          });
+        }
+      });
+    }
     setForm({
       fecha:         new Date().toISOString().slice(0, 10),
       importe_euros: (gasto.pendiente / 100).toFixed(2),
       medio:         'transferencia',
       referencia:    '',
+      cuenta_bancaria_id: '',
     });
     setError(null);
     setOpen(true);
@@ -347,20 +380,15 @@ function PagarGastoBtn({ gasto, onDone }: { gasto: GastoListItem; onDone: () => 
     setError(null);
     try {
       const importe = Math.round(parseFloat(form.importe_euros) * 100);
-      const pago = await api.registrar({
-        fecha:        form.fecha,
+      await api.pagarDirecto({
+        fecha:      form.fecha,
         importe,
-        medio:        form.medio,
-        titular_id:   activoId!,
-        referencia:   form.referencia || null,
-        proveedor_id: gasto.proveedor_id ?? null,
-        notas:        null,
-      });
-      await api.asignar({
-        pago_id:  pago.id,
-        gasto_id: gasto.id,
-        importe,
-        fecha:    form.fecha,
+        medio:      form.medio,
+        titular_id: activoId!,
+        referencia: form.referencia || null,
+        notas:      null,
+        gasto_id:   gasto.id,
+        cuenta_bancaria_id: form.medio === 'efectivo' || form.cuenta_bancaria_id === '' ? null : Number(form.cuenta_bancaria_id),
       });
       setOpen(false);
       onDone();
@@ -398,6 +426,20 @@ function PagarGastoBtn({ gasto, onDone }: { gasto: GastoListItem; onDone: () => 
               <Input label="Referencia / concepto" value={form.referencia}
                 onChange={e => setForm(f => ({ ...f, referencia: e.target.value }))} placeholder="REF-001" />
             </div>
+            {form.medio !== 'efectivo' && cuentaAsignada ? (
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[14px] font-medium text-[#8b949e]">Cuenta bancaria</span>
+                <p className="text-[15px] text-[#e6edf3]">
+                  {cuentaAsignada.alias} <span className="text-[14px] text-[#484f58]">— asignada en la ficha del proveedor</span>
+                </p>
+              </div>
+            ) : form.medio !== 'efectivo' && cuentasBancarias.length > 0 && (
+              <Select label="Cuenta bancaria" value={form.cuenta_bancaria_id === '' ? '' : String(form.cuenta_bancaria_id)}
+                onChange={e => setForm(f => ({ ...f, cuenta_bancaria_id: e.target.value === '' ? '' : Number(e.target.value) }))}>
+                <SelectOption value="">— Sin especificar —</SelectOption>
+                {cuentasBancarias.map(c => <SelectOption key={c.id} value={String(c.id)}>{c.alias}</SelectOption>)}
+              </Select>
+            )}
             {error && (
               <div className="rounded-md border border-[#f85149]/40 bg-[#f85149]/10 px-4 py-3 text-[15px] text-[#f85149]">
                 {error}

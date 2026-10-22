@@ -30,6 +30,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("V23__forma_pago_cuentas",              include_str!("../../migrations/V23__forma_pago_cuentas.sql")),
     ("V24__iva_defecto",                     include_str!("../../migrations/V24__iva_defecto.sql")),
     ("V25__retencion_defecto_arrendatario",  include_str!("../../migrations/V25__retencion_defecto_arrendatario.sql")),
+    ("V26__cuenta_bancaria_cuenta_contable", include_str!("../../migrations/V26__cuenta_bancaria_cuenta_contable.sql")),
 ];
 
 pub fn abrir(ruta: &Path) -> Result<Connection> {
@@ -70,5 +71,14 @@ pub fn es_violacion_fk(e: &rusqlite::Error) -> bool {
     matches!(
         e,
         rusqlite::Error::SqliteFailure(_, Some(msg)) if msg.contains("FOREIGN KEY constraint failed")
+    )
+}
+
+/// True si el error de rusqlite corresponde a una violación de restricción
+/// UNIQUE (p. ej. al intentar dar de alta un código que ya existe).
+pub fn es_violacion_unique(e: &rusqlite::Error) -> bool {
+    matches!(
+        e,
+        rusqlite::Error::SqliteFailure(_, Some(msg)) if msg.contains("UNIQUE constraint failed")
     )
 }

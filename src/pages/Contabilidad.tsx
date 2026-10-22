@@ -1,5 +1,5 @@
-import { useEffect, useState, useCallback, Fragment } from 'react';
-import { Plus, Trash2, Download, ChevronDown, ChevronUp, Ban, PencilLine, Archive, Minus } from 'lucide-react';
+import { useEffect, useState, useCallback, useRef, forwardRef, useImperativeHandle, Fragment } from 'react';
+import { Plus, Trash2, Download, ChevronDown, ChevronUp, Ban, PencilLine, Archive, Minus, Check, X } from 'lucide-react';
 import { save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/button';
@@ -37,6 +37,7 @@ const ESTADO_LABEL: Record<string, string> = {
 export function ContabilidadPage() {
   const { activoId, activo } = useTitular();
   const [tab, setTab] = useState<'diario' | 'plan' | 'nuevo'>('diario');
+  const planCuentasRef = useRef<{ openNew: () => void }>(null);
 
   if (!activoId || !activo) {
     return (
@@ -64,26 +65,33 @@ export function ContabilidadPage() {
   return (
     <>
       <PageHeader title="Contabilidad" subtitle={activo.nombre} />
-      <div className="flex gap-8 border-b border-[#30363d]" style={{ paddingLeft: '32px', paddingTop: '14px' }}>
-        {([['diario', 'Libro diario'], ['plan', 'Plan de cuentas'], ['nuevo', 'Nuevo asiento manual']] as const).map(([id, label]) => (
-          <button
-            key={id}
-            onClick={() => setTab(id)}
-            className="pb-3 text-[16px] font-medium transition-colors"
-            style={{
-              color: tab === id ? '#e6edf3' : '#8b949e',
-              borderBottom: tab === id ? '2px solid #58a6ff' : '2px solid transparent',
-              background: 'transparent',
-              letterSpacing: '0.01em',
-            }}
-          >
-            {label}
-          </button>
-        ))}
+      <div className="flex items-center justify-between border-b border-[#30363d]" style={{ paddingLeft: '32px', paddingRight: '27px', paddingTop: '14px' }}>
+        <div className="flex gap-8">
+          {([['diario', 'Libro diario'], ['plan', 'Plan de cuentas'], ['nuevo', 'Nuevo asiento manual']] as const).map(([id, label]) => (
+            <button
+              key={id}
+              onClick={() => setTab(id)}
+              className="pb-3 text-[16px] font-medium transition-colors"
+              style={{
+                color: tab === id ? '#e6edf3' : '#8b949e',
+                borderBottom: tab === id ? '2px solid #58a6ff' : '2px solid transparent',
+                background: 'transparent',
+                letterSpacing: '0.01em',
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {tab === 'plan' && (
+          <Button size="sm" variant="secondary" onClick={() => planCuentasRef.current?.openNew()} className="mb-2">
+            <Plus size={15} /> Nueva cuenta
+          </Button>
+        )}
       </div>
       <div className="flex-1 overflow-y-auto">
         {tab === 'diario' && <LibroDiarioTab titularId={activoId} />}
-        {tab === 'plan' && <PlanCuentasTab titularId={activoId} />}
+        {tab === 'plan' && <PlanCuentasTab ref={planCuentasRef} titularId={activoId} />}
         {tab === 'nuevo' && <NuevoAsientoTab titularId={activoId} onCreado={() => setTab('diario')} />}
       </div>
     </>
@@ -91,6 +99,14 @@ export function ContabilidadPage() {
 }
 
 // ── Libro diario ──────────────────────────────────────────────
+
+interface ApunteEdit {
+  id:             number | null; // null = línea nueva, aún no guardada
+  cuenta_id:      number | '';
+  lado:           'debe' | 'haber';
+  importe_euros:  string;
+  concepto_linea: string;
+}
 
 function LibroDiarioTab({ titularId }: { titularId: number }) {
   const [items, setItems]         = useState<AsientoListItem[]>([]);
@@ -102,6 +118,17 @@ function LibroDiarioTab({ titularId }: { titularId: number }) {
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [detalle, setDetalle]     = useState<AsientoDetalle | null>(null);
   const [exportando, setExportando] = useState(false);
+  const [editandoConcepto, setEditandoConcepto] = useState(false);
+  const [conceptoTexto, setConceptoTexto] = useState('');
+  const [editandoApunteId, setEditandoApunteId] = useState<number | null>(null);
+  const [conceptoLineaTexto, setConceptoLineaTexto] = useState('');
+  const [cuentasPlan, setCuentasPlan] = useState<CuentaContableItem[]>([]);
+  const [editandoApuntes, setEditandoApuntes] = useState(false);
+  const [apuntesEdit, setApuntesEdit] = useState<ApunteEdit[]>([]);
+  const [guardandoApuntes, setGuardandoApuntes] = useState(false);
+  const [focusedIdxEdit, setFocusedIdxEdit] = useState<number | null>(null);
+
+  useEffect(() => { api.listarPlanCuentas(titularId).then(setCuentasPlan).catch(() => {}); }, [titularId]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -117,10 +144,94 @@ function LibroDiarioTab({ titularId }: { titularId: number }) {
   useEffect(() => { load(); }, [load]);
 
   async function toggleExpand(a: AsientoListItem) {
+    setEditandoConcepto(false); setEditandoApunteId(null); setEditandoApuntes(false);
     if (expandedId === a.id) { setExpandedId(null); setDetalle(null); return; }
     setExpandedId(a.id);
     try { setDetalle(await api.obtenerAsiento(a.id)); }
     catch (e) { console.error(e); }
+  }
+
+  function iniciarEdicionApuntes(d: AsientoDetalle) {
+    setApuntesEdit(d.apuntes.map(ap => ({
+      id: ap.id,
+      cuenta_id: ap.cuenta_id,
+      lado: ap.debe > 0 ? 'debe' : 'haber',
+      importe_euros: ((ap.debe > 0 ? ap.debe : ap.haber) / 100).toFixed(2),
+      concepto_linea: ap.concepto_linea ?? '',
+    })));
+    setEditandoApuntes(true);
+  }
+
+  function actualizarLineaEdit(idx: number, patch: Partial<ApunteEdit>) {
+    setApuntesEdit(ls => ls.map((l, i) => (i === idx ? { ...l, ...patch } : l)));
+  }
+  function addLineaEdit() {
+    setApuntesEdit(ls => [...ls, { id: null, cuenta_id: '', lado: 'debe', importe_euros: '', concepto_linea: '' }]);
+  }
+  function quitarLineaEdit(idx: number) {
+    setApuntesEdit(ls => ls.filter((_, i) => i !== idx));
+  }
+
+  function handleCuadrarEdit() {
+    if (focusedIdxEdit === null) return;
+    const objetivo = apuntesEdit[focusedIdxEdit];
+    if (!objetivo) return;
+    const importeCent = (l: ApunteEdit) => Math.round((parseFloat(l.importe_euros || '0') || 0) * 100);
+    const totalDebeOtras  = apuntesEdit.reduce((s, l, i) => s + (i !== focusedIdxEdit && l.lado === 'debe'  ? importeCent(l) : 0), 0);
+    const totalHaberOtras = apuntesEdit.reduce((s, l, i) => s + (i !== focusedIdxEdit && l.lado === 'haber' ? importeCent(l) : 0), 0);
+    const necesario = objetivo.lado === 'debe' ? totalHaberOtras - totalDebeOtras : totalDebeOtras - totalHaberOtras;
+    actualizarLineaEdit(focusedIdxEdit, { importe_euros: (Math.max(necesario, 0) / 100).toFixed(2) });
+  }
+
+  async function handleGuardarApuntes(asientoId: number, original: AsientoDetalle) {
+    const importeCent = (l: ApunteEdit) => Math.round((parseFloat(l.importe_euros || '0') || 0) * 100);
+    const validas = apuntesEdit.filter(l => l.cuenta_id !== '' && importeCent(l) > 0);
+    setGuardandoApuntes(true);
+    try {
+      // Primero se añaden las líneas nuevas y se actualizan las existentes
+      // (el recuento de líneas nunca baja), y solo al final se borran las
+      // que ya no están — así nunca se pasa por debajo del mínimo de 2.
+      for (const l of validas) {
+        const data = {
+          cuenta_id: Number(l.cuenta_id),
+          debe: l.lado === 'debe' ? importeCent(l) : 0,
+          haber: l.lado === 'haber' ? importeCent(l) : 0,
+          concepto_linea: l.concepto_linea.trim() || null,
+        };
+        if (l.id === null) await api.agregarApunte(asientoId, data);
+        else await api.actualizarApunte(l.id, data);
+      }
+      const idsFinales = new Set(validas.filter(l => l.id !== null).map(l => l.id as number));
+      for (const ap of original.apuntes) {
+        if (!idsFinales.has(ap.id)) await api.eliminarApunte(ap.id);
+      }
+      setEditandoApuntes(false);
+      setDetalle(await api.obtenerAsiento(asientoId));
+      await load();
+    } catch (e: any) {
+      await message(e?.mensaje ?? String(e), { title: 'No se pudo guardar', kind: 'error' });
+    } finally { setGuardandoApuntes(false); }
+  }
+
+  async function handleGuardarConcepto(asientoId: number) {
+    try {
+      await api.actualizarConcepto(asientoId, conceptoTexto.trim());
+      setEditandoConcepto(false);
+      setDetalle(await api.obtenerAsiento(asientoId));
+      await load();
+    } catch (e: any) {
+      await message(e?.mensaje ?? String(e), { title: 'No se pudo guardar', kind: 'error' });
+    }
+  }
+
+  async function handleGuardarConceptoLinea(asientoId: number, apunteId: number) {
+    try {
+      await api.actualizarConceptoApunte(apunteId, conceptoLineaTexto.trim() || null);
+      setEditandoApunteId(null);
+      setDetalle(await api.obtenerAsiento(asientoId));
+    } catch (e: any) {
+      await message(e?.mensaje ?? String(e), { title: 'No se pudo guardar', kind: 'error' });
+    }
   }
 
   async function handleAnular(a: AsientoListItem) {
@@ -172,6 +283,12 @@ function LibroDiarioTab({ titularId }: { titularId: number }) {
     } finally { setExportando(false); }
   }
 
+  const importeCentimosEdit = (l: ApunteEdit) => Math.round((parseFloat(l.importe_euros || '0') || 0) * 100);
+  const totalDebeEdit  = apuntesEdit.reduce((s, l) => s + (l.lado === 'debe' ? importeCentimosEdit(l) : 0), 0);
+  const totalHaberEdit = apuntesEdit.reduce((s, l) => s + (l.lado === 'haber' ? importeCentimosEdit(l) : 0), 0);
+  const lineasValidasEdit = apuntesEdit.filter(l => l.cuenta_id !== '' && importeCentimosEdit(l) > 0);
+  const cuadraEdit = totalDebeEdit === totalHaberEdit && totalDebeEdit > 0 && lineasValidasEdit.length >= 2;
+
   return (
     <div className="flex flex-col gap-4 py-6" style={{ paddingLeft: '32px', paddingRight: '27px' }}>
       <div className="flex items-end gap-3 flex-wrap">
@@ -210,8 +327,8 @@ function LibroDiarioTab({ titularId }: { titularId: number }) {
               <th className="px-3 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58]">Concepto</th>
               <th className="px-3 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58]">Origen</th>
               <th className="px-3 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Debe</th>
-              <th className="px-3 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Haber</th>
-              <th className="px-3 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58]">Estado</th>
+              <th className="pl-3 pr-6 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Haber</th>
+              <th className="pl-3 pr-3 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58]">Estado</th>
               <th className="px-3 py-2 w-24"></th>
             </tr>
           </thead>
@@ -226,8 +343,8 @@ function LibroDiarioTab({ titularId }: { titularId: number }) {
                   </td>
                   <td className="px-3 py-2"><Badge variant="muted">{ORIGEN_LABEL[a.origen] ?? a.origen}</Badge></td>
                   <td className="px-3 py-2 text-right tabular-nums">{eur(a.total_debe)}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{eur(a.total_haber)}</td>
-                  <td className="px-3 py-2"><Badge variant={ESTADO_VARIANT[a.estado] ?? 'muted'}>{ESTADO_LABEL[a.estado] ?? a.estado}</Badge></td>
+                  <td className="pl-3 pr-6 py-2 text-right tabular-nums">{eur(a.total_haber)}</td>
+                  <td className="pl-3 pr-3 py-2"><Badge variant={ESTADO_VARIANT[a.estado] ?? 'muted'}>{ESTADO_LABEL[a.estado] ?? a.estado}</Badge></td>
                   <td className="px-3 py-2">
                     <div className="flex items-center gap-1">
                       <button onClick={() => toggleExpand(a)} className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d]">
@@ -252,26 +369,133 @@ function LibroDiarioTab({ titularId }: { titularId: number }) {
                       {detalle.motivo_anulacion && (
                         <p className="text-[14px] text-[#f85149] mb-2">Motivo de anulación: {detalle.motivo_anulacion}</p>
                       )}
-                      <table className="w-full text-[14px]">
-                        <thead>
-                          <tr className="text-left text-[#484f58]">
-                            <th className="py-1 pr-3">Cuenta</th>
-                            <th className="py-1 pr-3">Concepto</th>
-                            <th className="py-1 pr-3 text-right">Debe</th>
-                            <th className="py-1 text-right">Haber</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {detalle.apuntes.map(ap => (
-                            <tr key={ap.id}>
-                              <td className="py-1 pr-3 font-mono text-[#e6edf3]">{ap.cuenta_codigo} — {ap.cuenta_nombre}</td>
-                              <td className="py-1 pr-3 text-[#8b949e]">{ap.concepto_linea ?? '—'}</td>
-                              <td className="py-1 pr-3 text-right tabular-nums">{ap.debe > 0 ? eur(ap.debe) : ''}</td>
-                              <td className="py-1 text-right tabular-nums">{ap.haber > 0 ? eur(ap.haber) : ''}</td>
-                            </tr>
+
+                      <div className="flex items-center gap-2 mb-3">
+                        {editandoConcepto ? (
+                          <>
+                            <Input value={conceptoTexto} onChange={e => setConceptoTexto(e.target.value)} className="flex-1" />
+                            <Button size="sm" variant="primary" onClick={() => handleGuardarConcepto(detalle.id)}>Guardar</Button>
+                            <Button size="sm" variant="secondary" onClick={() => setEditandoConcepto(false)}>Cancelar</Button>
+                          </>
+                        ) : (
+                          <>
+                            <span className="flex-1 text-[15px] text-[#e6edf3]">{detalle.concepto}</span>
+                            <button
+                              onClick={() => { setEditandoConcepto(true); setConceptoTexto(detalle.concepto); }}
+                              title="Editar concepto del asiento"
+                              className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]"
+                            >
+                              <PencilLine size={14} />
+                            </button>
+                            {!editandoApuntes && detalle.estado !== 'anulado' && (
+                              <Button size="sm" variant="secondary" onClick={() => iniciarEdicionApuntes(detalle)}>
+                                Editar importes / cuentas
+                              </Button>
+                            )}
+                          </>
+                        )}
+                      </div>
+
+                      {editandoApuntes ? (
+                        <div className="flex flex-col gap-2">
+                          {apuntesEdit.map((l, idx) => (
+                            <div key={idx} className="grid items-end gap-2" style={{ gridTemplateColumns: '2fr 100px 140px 1.5fr 40px' }}>
+                              <Select label={idx === 0 ? 'Cuenta' : undefined} value={l.cuenta_id === '' ? '' : String(l.cuenta_id)}
+                                onChange={e => actualizarLineaEdit(idx, { cuenta_id: e.target.value === '' ? '' : Number(e.target.value) })}>
+                                <SelectOption value="">— Selecciona —</SelectOption>
+                                {cuentasPlan.map(c => <SelectOption key={c.id} value={String(c.id)}>{c.codigo} — {c.nombre}</SelectOption>)}
+                              </Select>
+                              <Select label={idx === 0 ? 'Lado' : undefined} value={l.lado} onChange={e => actualizarLineaEdit(idx, { lado: e.target.value as 'debe' | 'haber' })}>
+                                <SelectOption value="debe">Debe</SelectOption>
+                                <SelectOption value="haber">Haber</SelectOption>
+                              </Select>
+                              <MoneyInput label={idx === 0 ? 'Importe (€)' : undefined} value={l.importe_euros} onChange={v => actualizarLineaEdit(idx, { importe_euros: v })}
+                                onFocus={() => setFocusedIdxEdit(idx)} onBlur={() => setFocusedIdxEdit(null)} />
+                              <Input label={idx === 0 ? 'Concepto de línea' : undefined} value={l.concepto_linea} onChange={e => actualizarLineaEdit(idx, { concepto_linea: e.target.value })} placeholder="Opcional" />
+                              <button onClick={() => quitarLineaEdit(idx)} disabled={apuntesEdit.length <= 2} title="Quitar línea"
+                                className="flex h-9 w-9 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149] disabled:opacity-30">
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
                           ))}
-                        </tbody>
-                      </table>
+
+                          <div className="flex items-center gap-2">
+                            <Button size="sm" variant="secondary" onClick={addLineaEdit} className="self-start">
+                              <Plus size={15} /> Añadir línea
+                            </Button>
+                            <Button size="sm" variant="secondary" disabled={focusedIdxEdit === null} onMouseDown={e => e.preventDefault()} onClick={handleCuadrarEdit}
+                              title="Rellena la casilla Debe/Haber activa con el importe que falta para cuadrar">
+                              Cuadrar
+                            </Button>
+                          </div>
+
+                          <div className="flex items-center justify-between rounded-md border border-[#30363d] px-4 py-3">
+                            <span className="text-[15px] text-[#8b949e]">Debe: <span className="text-[#e6edf3] font-medium">{eur(totalDebeEdit)}</span></span>
+                            <span className="text-[15px] text-[#8b949e]">Haber: <span className="text-[#e6edf3] font-medium">{eur(totalHaberEdit)}</span></span>
+                            <Badge variant={cuadraEdit ? 'ok' : 'warn'}>{cuadraEdit ? 'Cuadra' : 'No cuadra'}</Badge>
+                          </div>
+
+                          <div className="flex justify-end gap-2">
+                            <Button size="sm" variant="secondary" onClick={() => setEditandoApuntes(false)}>Cancelar</Button>
+                            <Button size="sm" variant="primary" disabled={!cuadraEdit || guardandoApuntes} onClick={() => handleGuardarApuntes(detalle.id, detalle)}>
+                              {guardandoApuntes ? 'Guardando…' : 'Guardar'}
+                            </Button>
+                          </div>
+                        </div>
+                      ) : (
+                        <table className="w-full text-[14px]">
+                          <thead>
+                            <tr className="text-left text-[#484f58]">
+                              <th className="py-1 pr-3">Cuenta</th>
+                              <th className="py-1 pr-3">Concepto</th>
+                              <th className="py-1 pr-3 text-right">Debe</th>
+                              <th className="py-1 text-right">Haber</th>
+                              <th className="py-1 w-8"></th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {detalle.apuntes.map(ap => (
+                              <tr key={ap.id}>
+                                <td className="py-1 pr-3 font-mono text-[#e6edf3]">{ap.cuenta_codigo} — {ap.cuenta_nombre}</td>
+                                <td className="py-1 pr-3 text-[#8b949e]">
+                                  {editandoApunteId === ap.id ? (
+                                    <div className="flex items-center gap-1.5">
+                                      <input
+                                        value={conceptoLineaTexto}
+                                        onChange={e => setConceptoLineaTexto(e.target.value)}
+                                        autoFocus
+                                        className="h-7 flex-1 rounded border border-[#30363d] bg-[#0d1117] text-[14px] text-[#e6edf3] outline-none focus:border-[#58a6ff]"
+                                        style={{ paddingLeft: '8px', paddingRight: '8px' }}
+                                      />
+                                      <button onClick={() => handleGuardarConceptoLinea(detalle.id, ap.id)} title="Guardar" className="text-[#3fb950] hover:text-[#56d364]">
+                                        <Check size={14} />
+                                      </button>
+                                      <button onClick={() => setEditandoApunteId(null)} title="Cancelar" className="text-[#8b949e] hover:text-[#e6edf3]">
+                                        <X size={14} />
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    ap.concepto_linea ?? '—'
+                                  )}
+                                </td>
+                                <td className="py-1 pr-3 text-right tabular-nums">{ap.debe > 0 ? eur(ap.debe) : ''}</td>
+                                <td className="py-1 text-right tabular-nums">{ap.haber > 0 ? eur(ap.haber) : ''}</td>
+                                <td className="py-1 text-right">
+                                  {editandoApunteId !== ap.id && (
+                                    <button
+                                      onClick={() => { setEditandoApunteId(ap.id); setConceptoLineaTexto(ap.concepto_linea ?? ''); }}
+                                      title="Editar concepto de la línea"
+                                      className="flex h-6 w-6 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]"
+                                    >
+                                      <PencilLine size={12} />
+                                    </button>
+                                  )}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      )}
                     </td>
                   </tr>
                 )}
@@ -319,7 +543,7 @@ function filasVisibles(nodos: CuentaNode[], depth: number, expandidos: Set<numbe
   return resultado;
 }
 
-function PlanCuentasTab({ titularId }: { titularId: number }) {
+const PlanCuentasTab = forwardRef<{ openNew: () => void }, { titularId: number }>(function PlanCuentasTab({ titularId }, ref) {
   const [items, setItems]       = useState<CuentaContableItem[]>([]);
   const [loading, setLoading]   = useState(true);
   const [expandidos, setExpandidos] = useState<Set<number>>(new Set());
@@ -347,6 +571,8 @@ function PlanCuentasTab({ titularId }: { titularId: number }) {
     setForm({ codigo: '', nombre: '', naturaleza: 'deudora', grupo: '6', rol_fiscal: '' });
     setDialogOpen(true);
   }
+  useImperativeHandle(ref, () => ({ openNew }));
+
   function openEdit(c: CuentaContableItem) {
     setEditing(c);
     setForm({ codigo: c.codigo, nombre: c.nombre, naturaleza: c.naturaleza, grupo: String(c.grupo), rol_fiscal: c.rol_fiscal ?? '' });
@@ -388,22 +614,18 @@ function PlanCuentasTab({ titularId }: { titularId: number }) {
 
   return (
     <div className="flex flex-col gap-4 py-6" style={{ paddingLeft: '32px', paddingRight: '27px' }}>
-      <Button size="sm" variant="secondary" onClick={openNew} className="self-start">
-        <Plus size={15} /> Nueva cuenta
-      </Button>
-
       {loading ? (
         <div className="py-8 text-center text-[16px] text-[#484f58]">Cargando…</div>
       ) : (
         <table className="w-full text-[15px]">
           <thead>
             <tr className="border-b border-[#30363d] text-left">
-              <th className="px-3 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58]">Código</th>
-              <th className="px-3 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58]">Nombre</th>
-              <th className="px-3 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58]">Naturaleza</th>
-              <th className="px-3 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58]">Rol fiscal</th>
-              <th className="px-3 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58]">Estado</th>
-              <th className="px-3 py-2 w-24"></th>
+              <th className="sticky top-0 z-10 bg-[#0d1117] px-3 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58]">Código</th>
+              <th className="sticky top-0 z-10 bg-[#0d1117] px-3 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58]">Nombre</th>
+              <th className="sticky top-0 z-10 bg-[#0d1117] pl-3 pr-6 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58]">Naturaleza</th>
+              <th className="sticky top-0 z-10 bg-[#0d1117] pl-3 pr-3 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58]">Rol fiscal</th>
+              <th className="sticky top-0 z-10 bg-[#0d1117] px-3 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58]">Estado</th>
+              <th className="sticky top-0 z-10 bg-[#0d1117] px-3 py-2 w-24"></th>
             </tr>
           </thead>
           <tbody>
@@ -424,8 +646,8 @@ function PlanCuentasTab({ titularId }: { titularId: number }) {
                     {c.nombre}
                   </button>
                 </td>
-                <td className="px-3 py-2 text-[#8b949e]">{c.naturaleza === 'deudora' ? 'Deudora' : 'Acreedora'}</td>
-                <td className="px-3 py-2">{c.rol_fiscal ? <Badge variant="default">{ROL_FISCAL_LABEL[c.rol_fiscal]}</Badge> : <span className="text-[#484f58]">—</span>}</td>
+                <td className="pl-3 pr-6 py-2 text-[#8b949e]">{c.naturaleza === 'deudora' ? 'Deudora' : 'Acreedora'}</td>
+                <td className="pl-3 pr-3 py-2">{c.rol_fiscal ? <Badge variant="default">{ROL_FISCAL_LABEL[c.rol_fiscal]}</Badge> : <span className="text-[#484f58]">—</span>}</td>
                 <td className="px-3 py-2"><Badge variant={c.activa ? 'ok' : 'muted'}>{c.activa ? 'Activa' : 'Archivada'}</Badge></td>
                 <td className="px-3 py-2">
                   <div className="flex items-center gap-1">
@@ -482,7 +704,7 @@ function PlanCuentasTab({ titularId }: { titularId: number }) {
       {extracto && <ExtractoCuentaDialog cuenta={extracto} onClose={() => setExtracto(null)} />}
     </div>
   );
-}
+});
 
 // ── Extracto de cuenta ────────────────────────────────────────
 
@@ -578,6 +800,7 @@ function NuevoAsientoTab({ titularId, onCreado }: { titularId: number; onCreado:
   const [concepto, setConcepto] = useState('');
   const [lineas, setLineas]   = useState<LineaForm[]>([lineaVacia('debe'), lineaVacia('haber')]);
   const [saving, setSaving]   = useState(false);
+  const [focusedIdx, setFocusedIdx] = useState<number | null>(null);
 
   useEffect(() => { api.listarPlanCuentas(titularId).then(setCuentas).catch(() => {}); }, [titularId]);
 
@@ -592,6 +815,16 @@ function NuevoAsientoTab({ titularId, onCreado }: { titularId: number; onCreado:
   const totalHaber = lineas.reduce((s, l) => s + (l.lado === 'haber' ? importeCentimos(l) : 0), 0);
   const lineasValidas = lineas.filter(l => l.cuenta_id !== '' && importeCentimos(l) > 0);
   const cuadra = totalDebe === totalHaber && totalDebe > 0 && lineasValidas.length >= 2;
+
+  function handleCuadrar() {
+    if (focusedIdx === null) return;
+    const objetivo = lineas[focusedIdx];
+    if (!objetivo) return;
+    const totalDebeOtras  = lineas.reduce((s, l, i) => s + (i !== focusedIdx && l.lado === 'debe'  ? importeCentimos(l) : 0), 0);
+    const totalHaberOtras = lineas.reduce((s, l, i) => s + (i !== focusedIdx && l.lado === 'haber' ? importeCentimos(l) : 0), 0);
+    const necesario = objetivo.lado === 'debe' ? totalHaberOtras - totalDebeOtras : totalDebeOtras - totalHaberOtras;
+    actualizarLinea(focusedIdx, { importe_euros: (Math.max(necesario, 0) / 100).toFixed(2) });
+  }
 
   async function handleCrear() {
     if (!concepto.trim() || !cuadra) return;
@@ -635,7 +868,8 @@ function NuevoAsientoTab({ titularId, onCreado }: { titularId: number; onCreado:
               <SelectOption value="debe">Debe</SelectOption>
               <SelectOption value="haber">Haber</SelectOption>
             </Select>
-            <MoneyInput label={idx === 0 ? 'Importe (€)' : undefined} value={l.importe_euros} onChange={v => actualizarLinea(idx, { importe_euros: v })} />
+            <MoneyInput label={idx === 0 ? 'Importe (€)' : undefined} value={l.importe_euros} onChange={v => actualizarLinea(idx, { importe_euros: v })}
+              onFocus={() => setFocusedIdx(idx)} onBlur={() => setFocusedIdx(null)} />
             <Input label={idx === 0 ? 'Concepto de línea' : undefined} value={l.concepto_linea} onChange={e => actualizarLinea(idx, { concepto_linea: e.target.value })} placeholder="Opcional" />
             <button onClick={() => quitarLinea(idx)} disabled={lineas.length <= 2} title="Quitar línea"
               className="flex h-9 w-9 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149] disabled:opacity-30">
@@ -645,9 +879,15 @@ function NuevoAsientoTab({ titularId, onCreado }: { titularId: number; onCreado:
         ))}
       </div>
 
-      <Button size="sm" variant="secondary" onClick={addLinea} className="self-start">
-        <Plus size={15} /> Añadir línea
-      </Button>
+      <div className="flex items-center gap-2">
+        <Button size="sm" variant="secondary" onClick={addLinea} className="self-start">
+          <Plus size={15} /> Añadir línea
+        </Button>
+        <Button size="sm" variant="secondary" disabled={focusedIdx === null} onMouseDown={e => e.preventDefault()} onClick={handleCuadrar}
+          title="Rellena la casilla Debe/Haber activa con el importe que falta para cuadrar">
+          Cuadrar
+        </Button>
+      </div>
 
       <div className="flex items-center justify-between rounded-md border border-[#30363d] px-4 py-3">
         <span className="text-[15px] text-[#8b949e]">Debe: <span className="text-[#e6edf3] font-medium">{eur(totalDebe)}</span></span>

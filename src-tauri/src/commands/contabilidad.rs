@@ -4,16 +4,19 @@
 /// una factura/gasto), además de permitir asientos manuales independientes
 /// y exportar el libro diario para la asesoría.
 ///
-/// Dos mecanismos de anulación según lo que le pase al documento origen:
-/// - Anulación lógica (el documento se queda marcado `anulado` en su tabla):
-///   el asiento tampoco se borra — se genera una reversa (Debe/Haber
-///   intercambiados) y el original pasa a `estado='anulado'`.
-/// - Borrado físico del documento (DELETE real, solo permitido ya hoy en
-///   los casos seguros: última factura de la serie sin cobro, cobro ya
-///   anulado...): el asiento y sus apuntes se borran físicamente también
-///   (incluida cualquier reversa que ya tuviera), porque no queda ningún
-///   documento que explicar.
-use rusqlite::{params, Connection, Transaction};
+/// Los asientos generados automáticamente a partir de una operación
+/// (factura, gasto, cobro, pago, o la asignación de un cobro/pago a su
+/// factura/gasto) desaparecen por completo —borrado físico del asiento y
+/// sus apuntes, incluida cualquier reversa que ya tuviera— tanto si esa
+/// operación se borra de verdad como si simplemente se deshace/anula de
+/// forma lógica (el documento se queda marcado `anulado` en su tabla, pero
+/// no hay razón contable para conservar un asiento de algo que, dentro de
+/// la propia aplicación, se está retractando como si no hubiera ocurrido).
+/// Esto es distinto de anular un asiento ya confirmado directamente desde
+/// el libro diario (`anular_asiento`), que sí genera una reversa (Debe/
+/// Haber intercambiados): ahí el asiento no tiene una operación que
+/// deshacer, así que borrarlo sin más perdería la referencia contable.
+use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
@@ -71,11 +74,18 @@ pub fn listar_plan_cuentas(titular_id: i64, incluir_inactivas: Option<bool>, sta
 #[tauri::command]
 pub fn crear_cuenta_contable(titular_id: i64, data: CuentaContableInput, state: State<DbState>) -> Result<CuentaContableItem, AppError> {
     let conn = state.0.lock().unwrap();
-    conn.execute(
+    match conn.execute(
         "INSERT INTO cuenta_contable (titular_id, codigo, nombre, naturaleza, grupo, activa, rol_fiscal)
          VALUES (?1,?2,?3,?4,?5,1,?6)",
         params![titular_id, data.codigo, data.nombre, data.naturaleza, data.grupo, data.rol_fiscal],
-    )?;
+    ) {
+        Ok(_) => {}
+        Err(e) if crate::db::es_violacion_unique(&e) => return Err(AppError {
+            codigo:  "CODIGO_DUPLICADO".into(),
+            mensaje: format!("Ya existe una cuenta con el código {} en el plan de cuentas de este titular.", data.codigo),
+        }),
+        Err(e) => return Err(e.into()),
+    }
     let id = conn.last_insert_rowid();
     Ok(conn.query_row(&format!("SELECT {} FROM cuenta_contable WHERE id = ?1", CUENTA_COLS), params![id], map_cuenta)?)
 }
@@ -83,11 +93,17 @@ pub fn crear_cuenta_contable(titular_id: i64, data: CuentaContableInput, state: 
 #[tauri::command]
 pub fn actualizar_cuenta_contable(id: i64, data: CuentaContableInput, state: State<DbState>) -> Result<(), AppError> {
     let conn = state.0.lock().unwrap();
-    conn.execute(
+    match conn.execute(
         "UPDATE cuenta_contable SET codigo=?1, nombre=?2, naturaleza=?3, grupo=?4, rol_fiscal=?5 WHERE id=?6",
         params![data.codigo, data.nombre, data.naturaleza, data.grupo, data.rol_fiscal, id],
-    )?;
-    Ok(())
+    ) {
+        Ok(_) => Ok(()),
+        Err(e) if crate::db::es_violacion_unique(&e) => Err(AppError {
+            codigo:  "CODIGO_DUPLICADO".into(),
+            mensaje: format!("Ya existe otra cuenta con el código {} en el plan de cuentas de este titular.", data.codigo),
+        }),
+        Err(e) => Err(e.into()),
+    }
 }
 
 #[tauri::command]
@@ -276,10 +292,14 @@ pub fn generar_asiento_automatico(
     Ok(Some(asiento_id))
 }
 
-/// Anulación lógica: busca el asiento `confirmado` de ese documento origen
-/// y, si existe, genera su reversa (Debe/Haber intercambiados) y marca el
-/// original como `anulado`. Si no hay ningún asiento (p. ej. el módulo no
-/// estaba activo cuando ocurrió el hecho original), no hace nada.
+/// Usado solo por `anular_asiento` (anulación manual de un asiento ya
+/// confirmado desde el propio libro diario): busca el asiento `confirmado`
+/// de ese documento origen y, si existe, genera su reversa (Debe/Haber
+/// intercambiados) y marca el original como `anulado`. Si no hay ningún
+/// asiento (p. ej. el módulo no estaba activo cuando ocurrió el hecho
+/// original), no hace nada. Las anulaciones de la propia operación de
+/// negocio (cobro/pago/asignación) usan en su lugar
+/// `eliminar_asientos_de_documento`, que borra el asiento sin reversa.
 pub fn anular_asiento_de_documento(
     conn: &Connection,
     documento_origen_tipo: &str,
@@ -334,21 +354,24 @@ pub fn anular_asiento_de_documento(
     Ok(Some(reversa_id))
 }
 
-/// Borrado físico: se usa cuando el propio documento origen se borra de
-/// verdad (no una anulación lógica) — borra el asiento y sus apuntes sin
-/// dejar rastro, incluida cualquier reversa que ya tuviera (comparte el
-/// mismo documento_origen_tipo/id).
+/// Borrado físico: se usa tanto cuando el propio documento origen se borra
+/// de verdad como cuando se deshace/anula lógicamente la operación que
+/// generó el asiento (p. ej. anular un cobro o una asignación de cobro) —
+/// en ambos casos el asiento automático debe desaparecer sin dejar rastro
+/// (a diferencia de anular un asiento manual desde el libro diario, que sí
+/// genera una reversa). Borra también cualquier reversa que ya tuviera
+/// (comparte el mismo documento_origen_tipo/id).
 pub fn eliminar_asientos_de_documento(
-    tx: &Transaction,
+    conn: &Connection,
     documento_origen_tipo: &str,
     documento_origen_id: i64,
 ) -> rusqlite::Result<()> {
-    tx.execute(
+    conn.execute(
         "DELETE FROM apunte_contable WHERE asiento_id IN
          (SELECT id FROM asiento_contable WHERE documento_origen_tipo = ?1 AND documento_origen_id = ?2)",
         params![documento_origen_tipo, documento_origen_id],
     )?;
-    tx.execute(
+    conn.execute(
         "DELETE FROM asiento_contable WHERE documento_origen_tipo = ?1 AND documento_origen_id = ?2",
         params![documento_origen_tipo, documento_origen_id],
     )?;
@@ -541,6 +564,24 @@ fn exigir_borrador(conn: &Connection, asiento_id: i64) -> Result<(), AppError> {
     Ok(())
 }
 
+/// Más permisivo que `exigir_borrador`: permite editar las líneas (cuenta,
+/// importes, altas y bajas) de un asiento ya confirmado — para poder
+/// corregir un error sin tener que anularlo y rehacerlo — pero no de uno ya
+/// anulado, porque su reversa es una fotografía de sus líneas en el momento
+/// de anular; editarlas después descuadraría esa pareja original/reversa.
+fn exigir_editable(conn: &Connection, asiento_id: i64) -> Result<(), AppError> {
+    let estado: String = conn.query_row(
+        "SELECT estado FROM asiento_contable WHERE id = ?1", params![asiento_id], |r| r.get(0),
+    )?;
+    if estado == "anulado" {
+        return Err(AppError {
+            codigo:  "ASIENTO_ANULADO".into(),
+            mensaje: "Este asiento está anulado y no se puede editar — su reversa quedaría descuadrada. Crea un asiento manual si hace falta corregir algo más.".into(),
+        });
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn actualizar_cabecera_asiento(id: i64, fecha: String, concepto: String, state: State<DbState>) -> Result<(), AppError> {
     let conn = state.0.lock().unwrap();
@@ -554,10 +595,38 @@ pub fn actualizar_cabecera_asiento(id: i64, fecha: String, concepto: String, sta
     Ok(())
 }
 
+/// A diferencia de `actualizar_cabecera_asiento` (que además cambia la fecha
+/// y por tanto el ejercicio/numeración, solo seguro en borrador), esto solo
+/// toca el texto del concepto — no afecta a ningún importe ni cuenta, así
+/// que se permite en cualquier estado (confirmado, anulado o borrador) y
+/// tanto en asientos manuales como automáticos, para poder corregir una
+/// descripción mal escrita sin tener que anular ni recrear el asiento.
+#[tauri::command]
+pub fn actualizar_concepto_asiento(id: i64, concepto: String, state: State<DbState>) -> Result<(), AppError> {
+    let conn = state.0.lock().unwrap();
+    conn.execute(
+        "UPDATE asiento_contable SET concepto = ?2, modificado_en = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?1",
+        params![id, concepto],
+    )?;
+    Ok(())
+}
+
+/// Igual que `actualizar_concepto_asiento` pero para el concepto de una
+/// línea (apunte) concreta — solo texto, permitido en cualquier estado.
+#[tauri::command]
+pub fn actualizar_concepto_apunte(id: i64, concepto_linea: Option<String>, state: State<DbState>) -> Result<(), AppError> {
+    let conn = state.0.lock().unwrap();
+    conn.execute(
+        "UPDATE apunte_contable SET concepto_linea = ?2 WHERE id = ?1",
+        params![id, concepto_linea],
+    )?;
+    Ok(())
+}
+
 #[tauri::command]
 pub fn agregar_apunte(asiento_id: i64, data: ApunteInput, state: State<DbState>) -> Result<ApunteItem, AppError> {
     let conn = state.0.lock().unwrap();
-    exigir_borrador(&conn, asiento_id)?;
+    exigir_editable(&conn, asiento_id)?;
     if (data.debe > 0) == (data.haber > 0) {
         return Err(AppError { codigo: "LINEA_INVALIDA".into(), mensaje: "Cada línea debe tener importe en Debe o en Haber, pero no en ambos ni en ninguno.".into() });
     }
@@ -585,7 +654,7 @@ pub fn agregar_apunte(asiento_id: i64, data: ApunteInput, state: State<DbState>)
 pub fn actualizar_apunte(id: i64, data: ApunteInput, state: State<DbState>) -> Result<(), AppError> {
     let conn = state.0.lock().unwrap();
     let asiento_id: i64 = conn.query_row("SELECT asiento_id FROM apunte_contable WHERE id = ?1", params![id], |r| r.get(0))?;
-    exigir_borrador(&conn, asiento_id)?;
+    exigir_editable(&conn, asiento_id)?;
     if (data.debe > 0) == (data.haber > 0) {
         return Err(AppError { codigo: "LINEA_INVALIDA".into(), mensaje: "Cada línea debe tener importe en Debe o en Haber, pero no en ambos ni en ninguno.".into() });
     }
@@ -600,7 +669,13 @@ pub fn actualizar_apunte(id: i64, data: ApunteInput, state: State<DbState>) -> R
 pub fn eliminar_apunte(id: i64, state: State<DbState>) -> Result<(), AppError> {
     let conn = state.0.lock().unwrap();
     let asiento_id: i64 = conn.query_row("SELECT asiento_id FROM apunte_contable WHERE id = ?1", params![id], |r| r.get(0))?;
-    exigir_borrador(&conn, asiento_id)?;
+    exigir_editable(&conn, asiento_id)?;
+    let total: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM apunte_contable WHERE asiento_id = ?1", params![asiento_id], |r| r.get(0),
+    )?;
+    if total <= 2 {
+        return Err(AppError { codigo: "MINIMO_APUNTES".into(), mensaje: "Un asiento necesita al menos 2 líneas.".into() });
+    }
     conn.execute("DELETE FROM apunte_contable WHERE id = ?1", params![id])?;
     Ok(())
 }

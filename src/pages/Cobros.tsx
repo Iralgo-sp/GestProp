@@ -8,8 +8,8 @@ import { Select, SelectOption } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/ui/dialog';
 import { confirm, message } from '@/components/ui/confirm-dialog';
 import {
-  cobros as api, facturas as apiFac,
-  type CobroListItem, type FacturaListItem, type CobroAsignacionItem,
+  cobros as api, facturas as apiFac, cuentas as apiCuentas, arrendatariosContabilidad as apiArrCont,
+  type CobroListItem, type FacturaListItem, type CobroAsignacionItem, type CuentaBancaria, type CuentaBancariaRef,
 } from '@/api';
 import { useTitular } from '@/context/TitularContext';
 import { eur, fDate } from '@/lib/utils';
@@ -225,20 +225,38 @@ function CobrarFacturaBtn({ factura, onDone }: { factura: FacturaListItem; onDon
   const { activoId } = useTitular();
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [cuentasBancarias, setCuentasBancarias] = useState<CuentaBancaria[]>([]);
+  const [cuentaAsignada, setCuentaAsignada] = useState<CuentaBancariaRef | null>(null);
   const [form, setForm] = useState({
     fecha: new Date().toISOString().slice(0, 10),
     importe_euros: '',
     medio: 'transferencia',
     referencia: '',
+    cuenta_bancaria_id: '' as number | '',
   });
 
   function openDialog() {
     setOpen(true);
+    setCuentaAsignada(null);
+    if (activoId && factura.arrendatario_id) {
+      apiArrCont.obtenerCuentaBancaria(factura.arrendatario_id, activoId).then(ref => {
+        if (ref) {
+          setCuentaAsignada(ref);
+          setForm(f => ({ ...f, medio: 'transferencia', cuenta_bancaria_id: ref.cuenta_bancaria_id }));
+        } else {
+          apiCuentas.listar(activoId).then(cs => {
+            setCuentasBancarias(cs);
+            setForm(f => ({ ...f, cuenta_bancaria_id: cs.find(c => c.es_predeterminada)?.id ?? '' }));
+          });
+        }
+      });
+    }
     setForm({
       fecha: new Date().toISOString().slice(0, 10),
       importe_euros: (factura.pendiente / 100).toFixed(2),
       medio: 'transferencia',
       referencia: '',
+      cuenta_bancaria_id: '',
     });
   }
 
@@ -247,7 +265,7 @@ function CobrarFacturaBtn({ factura, onDone }: { factura: FacturaListItem; onDon
     setSaving(true);
     try {
       const importe = Math.round(parseFloat(form.importe_euros) * 100);
-      const cobro = await api.registrar({
+      await api.cobrarDirecto({
         fecha: form.fecha,
         importe,
         medio: form.medio,
@@ -255,8 +273,9 @@ function CobrarFacturaBtn({ factura, onDone }: { factura: FacturaListItem; onDon
         arrendatario_id: factura.arrendatario_id,
         referencia: form.referencia || null,
         notas: null,
+        factura_id: factura.id,
+        cuenta_bancaria_id: form.medio === 'efectivo' || form.cuenta_bancaria_id === '' ? null : Number(form.cuenta_bancaria_id),
       });
-      await api.asignar({ cobro_id: cobro.id, factura_id: factura.id, importe, fecha: form.fecha });
       setOpen(false);
       onDone();
     } catch (e: any) {
@@ -289,6 +308,20 @@ function CobrarFacturaBtn({ factura, onDone }: { factura: FacturaListItem; onDon
               <Input label="Referencia (opcional)" value={form.referencia}
                 onChange={e => setForm(f => ({ ...f, referencia: e.target.value }))} placeholder="REF-001" />
             </div>
+            {form.medio !== 'efectivo' && cuentaAsignada ? (
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[14px] font-medium text-[#8b949e]">Cuenta bancaria</span>
+                <p className="text-[15px] text-[#e6edf3]">
+                  {cuentaAsignada.alias} <span className="text-[14px] text-[#484f58]">— asignada en la ficha del arrendatario</span>
+                </p>
+              </div>
+            ) : form.medio !== 'efectivo' && cuentasBancarias.length > 0 && (
+              <Select label="Cuenta bancaria" value={form.cuenta_bancaria_id === '' ? '' : String(form.cuenta_bancaria_id)}
+                onChange={e => setForm(f => ({ ...f, cuenta_bancaria_id: e.target.value === '' ? '' : Number(e.target.value) }))}>
+                <SelectOption value="">— Sin especificar —</SelectOption>
+                {cuentasBancarias.map(c => <SelectOption key={c.id} value={String(c.id)}>{c.alias}</SelectOption>)}
+              </Select>
+            )}
             {Number(form.importe_euros) > factura.pendiente / 100 && (
               <p className="text-[14px] text-[#d29922]">
                 El importe supera lo pendiente de esta factura; el resto quedará disponible en el cobro para asignar a otra.

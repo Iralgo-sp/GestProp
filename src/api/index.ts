@@ -285,13 +285,14 @@ export const facturas = {
 // ── Cobros ────────────────────────────────────────────────────
 
 export interface CobroRegistrarInput {
-  fecha:            string;
-  importe:          number; // céntimos
-  medio:            string;
-  titular_id:       number;
-  referencia?:      string | null;
-  arrendatario_id?: number | null;
-  notas?:           string | null;
+  fecha:               string;
+  importe:             number; // céntimos
+  medio:               string;
+  titular_id:          number;
+  referencia?:         string | null;
+  arrendatario_id?:    number | null;
+  notas?:              string | null;
+  cuenta_bancaria_id?: number | null;
 }
 
 /** Forma real devuelta por listar_cobros/obtener_cobro/registrar_cobro. */
@@ -327,6 +328,18 @@ export interface AsignarCobroInput {
   fecha:      string;
 }
 
+export interface CobroDirectoInput {
+  fecha:               string;
+  importe:             number; // céntimos
+  medio:               string;
+  titular_id:          number;
+  arrendatario_id?:    number | null;
+  referencia?:         string | null;
+  notas?:              string | null;
+  factura_id:          number;
+  cuenta_bancaria_id?: number | null;
+}
+
 export const cobros = {
   listar:    (titularId?: number | null) => invoke<CobroListItem[]>('listar_cobros', { titularId: titularId ?? null }),
   registrar: (data: CobroRegistrarInput) => invoke<CobroListItem>('registrar_cobro', { data }),
@@ -336,6 +349,7 @@ export const cobros = {
   asignaciones: (cobroId: number)             => invoke<CobroAsignacionItem[]>('listar_asignaciones_cobro', { cobroId }),
   asignar:   (data: AsignarCobroInput)        => invoke<void>('asignar_cobro', { data }),
   anular_asignacion: (id: number, motivo?: string) => invoke<void>('anular_asignacion_cobro', { id, motivo: motivo ?? null }),
+  cobrarDirecto: (data: CobroDirectoInput)    => invoke<CobroListItem>('cobrar_factura_directo', { data }),
 };
 
 // ── Proveedores ───────────────────────────────────────────────
@@ -466,13 +480,14 @@ export const gastos = {
 // ── Pagos ─────────────────────────────────────────────────────
 
 export interface PagoRegistrarInput {
-  fecha:          string;
-  importe:        number; // céntimos
-  medio:          string;
-  titular_id:     number;
-  referencia?:    string | null;
-  proveedor_id?:  number | null;
-  notas?:         string | null;
+  fecha:               string;
+  importe:             number; // céntimos
+  medio:               string;
+  titular_id:          number;
+  referencia?:         string | null;
+  proveedor_id?:       number | null;
+  notas?:              string | null;
+  cuenta_bancaria_id?: number | null;
 }
 
 /** Forma real devuelta por listar_pagos/obtener_pago/registrar_pago. */
@@ -506,6 +521,17 @@ export interface AsignarPagoInput {
   fecha:    string;
 }
 
+export interface PagoDirectoInput {
+  fecha:               string;
+  importe:             number; // céntimos
+  medio:               string;
+  titular_id:          number;
+  referencia?:         string | null;
+  notas?:              string | null;
+  gasto_id:            number;
+  cuenta_bancaria_id?: number | null;
+}
+
 export const pagos = {
   listar:    (titularId?: number | null) => invoke<PagoListItem[]>('listar_pagos', { titularId: titularId ?? null }),
   registrar: (data: PagoRegistrarInput)  => invoke<PagoListItem>('registrar_pago', { data }),
@@ -514,6 +540,7 @@ export const pagos = {
   asignaciones: (pagoId: number)              => invoke<PagoAsignacionItem[]>('listar_asignaciones_pago', { pagoId }),
   asignar:   (data: AsignarPagoInput)         => invoke<void>('asignar_pago', { data }),
   anular_asignacion: (id: number, motivo?: string) => invoke<void>('anular_asignacion_pago', { id, motivo: motivo ?? null }),
+  pagarDirecto: (data: PagoDirectoInput)      => invoke<PagoListItem>('pagar_gasto_directo', { data }),
 };
 
 // ── Previsiones ───────────────────────────────────────────────
@@ -810,6 +837,7 @@ export interface CuentaBancaria {
   iban:                string;
   es_predeterminada:  boolean;
   notas:              string | null;
+  cuenta_contable_id: number | null;
 }
 
 export interface CuentaBancariaInput {
@@ -818,6 +846,7 @@ export interface CuentaBancariaInput {
   iban:                string;
   es_predeterminada:  boolean;
   notas:              string | null;
+  cuenta_contable_id: number | null;
 }
 
 export const cuentas = {
@@ -1159,6 +1188,10 @@ export const contabilidad = {
     }),
   actualizarCabecera: (id: number, fecha: string, concepto: string) =>
     invoke<void>('actualizar_cabecera_asiento', { id, fecha, concepto }),
+  actualizarConcepto: (id: number, concepto: string) =>
+    invoke<void>('actualizar_concepto_asiento', { id, concepto }),
+  actualizarConceptoApunte: (id: number, conceptoLinea: string | null) =>
+    invoke<void>('actualizar_concepto_apunte', { id, conceptoLinea }),
   agregarApunte: (asientoId: number, data: ApunteInput) =>
     invoke<ApunteItem>('agregar_apunte', { asientoId, data }),
   actualizarApunte: (id: number, data: ApunteInput) => invoke<void>('actualizar_apunte', { id, data }),

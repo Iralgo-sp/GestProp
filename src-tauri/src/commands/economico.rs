@@ -1039,13 +1039,14 @@ pub struct CobroListItem {
 
 #[derive(Debug, Deserialize)]
 pub struct CobroInput {
-    pub fecha:           String,
-    pub importe:         i64,    // céntimos
-    pub medio:           String,
-    pub referencia:      Option<String>,
-    pub arrendatario_id: Option<i64>,
-    pub titular_id:      i64,
-    pub notas:           Option<String>,
+    pub fecha:              String,
+    pub importe:            i64,    // céntimos
+    pub medio:              String,
+    pub referencia:         Option<String>,
+    pub arrendatario_id:    Option<i64>,
+    pub titular_id:         i64,
+    pub notas:              Option<String>,
+    pub cuenta_bancaria_id: Option<i64>,
 }
 
 #[tauri::command]
@@ -1095,11 +1096,11 @@ pub fn registrar_cobro(data: CobroInput, state: State<DbState>) -> Result<CobroL
     let codigo = crate::db::siguiente_codigo(&conn, "COB", "cobro")?;
     conn.execute(
         "INSERT INTO cobro (codigo, fecha, importe, medio, referencia,
-             arrendatario_id, titular_id, estado, notas)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,'sin_asignar',?8)",
+             arrendatario_id, titular_id, estado, notas, cuenta_bancaria_id)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,'sin_asignar',?8,?9)",
         params![
             codigo, data.fecha, data.importe, data.medio,
-            data.referencia, data.arrendatario_id, data.titular_id, data.notas,
+            data.referencia, data.arrendatario_id, data.titular_id, data.notas, data.cuenta_bancaria_id,
         ],
     )?;
     let id = conn.last_insert_rowid();
@@ -1108,11 +1109,11 @@ pub fn registrar_cobro(data: CobroInput, state: State<DbState>) -> Result<CobroL
     // activa). Se aplicará a una factura concreta después, en asignar_cobro.
     {
         use crate::commands::contabilidad::{generar_asiento_automatico, ApunteNuevo};
-        let cuenta_tesoreria = if data.medio == "efectivo" { "570" } else { "572" };
+        let cuenta_tesoreria = crate::commands::cuentas::resolver_cuenta_tesoreria(&conn, &data.medio, data.cuenta_bancaria_id)?;
         generar_asiento_automatico(
             &conn, data.titular_id, &data.fecha, &format!("Cobro {} ({})", codigo, data.medio), "cobro", "cobro", id,
             vec![
-                ApunteNuevo::con_signo(cuenta_tesoreria, data.importe, true),
+                ApunteNuevo::con_signo(&cuenta_tesoreria, data.importe, true),
                 ApunteNuevo::con_signo("555", data.importe, false),
             ],
         )?;
@@ -1177,9 +1178,7 @@ pub fn anular_cobro(id: i64, motivo: Option<String>, state: State<DbState>) -> R
          WHERE id = ?1",
         params![id, motivo],
     )?;
-    crate::commands::contabilidad::anular_asiento_de_documento(
-        &conn, "cobro", id, motivo.as_deref().unwrap_or("Cobro anulado"),
-    )?;
+    crate::commands::contabilidad::eliminar_asientos_de_documento(&conn, "cobro", id)?;
     Ok(())
 }
 
@@ -1326,6 +1325,92 @@ pub fn asignar_cobro(data: AsignarCobroInput, state: State<DbState>) -> Result<(
     Ok(())
 }
 
+#[derive(Debug, Deserialize)]
+pub struct CobroDirectoInput {
+    pub fecha:              String,
+    pub importe:            i64,    // céntimos
+    pub medio:              String,
+    pub titular_id:         i64,
+    pub arrendatario_id:    Option<i64>,
+    pub referencia:         Option<String>,
+    pub notas:              Option<String>,
+    pub factura_id:         i64,
+    pub cuenta_bancaria_id: Option<i64>,
+}
+
+/// Cobra una factura "al momento": registra el cobro y lo aplica a la
+/// factura en un único paso (en vez de `registrar_cobro` + `asignar_cobro`
+/// por separado). Como se sabe de entrada a qué factura corresponde, genera
+/// un único asiento Banco↔Cliente, sin pasar por la cuenta puente 555 (que
+/// solo hace falta cuando el cobro y su aplicación ocurren en momentos
+/// distintos, p. ej. un cobro sin asignar que se casa con una factura más
+/// tarde).
+#[tauri::command]
+pub fn cobrar_factura_directo(data: CobroDirectoInput, state: State<DbState>) -> Result<CobroListItem, AppError> {
+    if data.importe <= 0 {
+        return Err(AppError { codigo: "IMPORTE_INVALIDO".into(), mensaje: "El importe debe ser mayor que 0.".into() });
+    }
+    let conn = state.0.lock().unwrap();
+
+    let (factura_total, factura_estado, factura_numero): (i64, String, String) = conn.query_row(
+        "SELECT total, estado, COALESCE(numero_completo, codigo) FROM factura WHERE id = ?1",
+        params![data.factura_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    if !matches!(factura_estado.as_str(), "emitida" | "cobro_parcial") {
+        return Err(AppError {
+            codigo:  "FACTURA_NO_COBRABLE".into(),
+            mensaje: "Solo se pueden cobrar facturas emitidas o parcialmente cobradas.".into(),
+        });
+    }
+    let asignado_factura: i64 = conn.query_row(
+        "SELECT COALESCE(SUM(importe),0) FROM cobro_asignacion WHERE factura_id=?1 AND anulada=0",
+        params![data.factura_id], |row| row.get(0),
+    )?;
+    let pendiente_factura = factura_total - asignado_factura;
+    if data.importe > pendiente_factura {
+        return Err(AppError {
+            codigo:  "EXCEDE_FACTURA".into(),
+            mensaje: format!("El importe supera el saldo pendiente de la factura ({:.2} €).", pendiente_factura as f64 / 100.0),
+        });
+    }
+
+    let codigo = crate::db::siguiente_codigo(&conn, "COB", "cobro")?;
+    conn.execute(
+        "INSERT INTO cobro (codigo, fecha, importe, medio, referencia, arrendatario_id, titular_id, estado, notas, cuenta_bancaria_id)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,'asignado',?8,?9)",
+        params![codigo, data.fecha, data.importe, data.medio, data.referencia, data.arrendatario_id, data.titular_id, data.notas, data.cuenta_bancaria_id],
+    )?;
+    let cobro_id = conn.last_insert_rowid();
+
+    conn.execute(
+        "INSERT INTO cobro_asignacion (cobro_id, factura_id, importe, fecha) VALUES (?1,?2,?3,?4)",
+        params![cobro_id, data.factura_id, data.importe, data.fecha],
+    )?;
+    let asignacion_id = conn.last_insert_rowid();
+
+    {
+        use crate::commands::contabilidad::{generar_asiento_automatico, ApunteNuevo};
+        let cuenta_tesoreria = crate::commands::cuentas::resolver_cuenta_tesoreria(&conn, &data.medio, data.cuenta_bancaria_id)?;
+        let cuenta_cliente = codigo_cuenta_cliente(&conn, data.titular_id, data.factura_id)?;
+        generar_asiento_automatico(
+            &conn, data.titular_id, &data.fecha,
+            &format!("Cobro directo factura {} ({})", factura_numero, data.medio), "cobro", "cobro_asignacion", asignacion_id,
+            vec![
+                ApunteNuevo::con_signo(&cuenta_tesoreria, data.importe, true),
+                ApunteNuevo::con_signo(&cuenta_cliente, data.importe, false),
+            ],
+        )?;
+    }
+
+    recalcular_estado_factura(&conn, data.factura_id)?;
+
+    Ok(CobroListItem {
+        id: cobro_id, codigo, fecha: data.fecha, importe: data.importe, medio: data.medio,
+        referencia: data.referencia, estado: "asignado".into(), asignado: data.importe, pendiente: 0,
+        arrendatario_nombre: None, factura_numero: Some(factura_numero), num_facturas: 1,
+    })
+}
+
 #[tauri::command]
 pub fn anular_asignacion_cobro(id: i64, motivo: Option<String>, state: State<DbState>) -> Result<(), AppError> {
     let conn = state.0.lock().unwrap();
@@ -1333,9 +1418,7 @@ pub fn anular_asignacion_cobro(id: i64, motivo: Option<String>, state: State<DbS
         "SELECT cobro_id, factura_id FROM cobro_asignacion WHERE id = ?1", params![id], |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
     conn.execute("UPDATE cobro_asignacion SET anulada = 1, motivo = ?2 WHERE id = ?1", params![id, motivo])?;
-    crate::commands::contabilidad::anular_asiento_de_documento(
-        &conn, "cobro_asignacion", id, motivo.as_deref().unwrap_or("Asignación de cobro anulada"),
-    )?;
+    crate::commands::contabilidad::eliminar_asientos_de_documento(&conn, "cobro_asignacion", id)?;
     recalcular_estado_cobro(&conn, cobro_id)?;
     recalcular_estado_factura(&conn, factura_id)?;
     Ok(())
@@ -1726,13 +1809,14 @@ pub struct PagoListItem {
 
 #[derive(Debug, Deserialize)]
 pub struct PagoInput {
-    pub fecha:        String,
-    pub importe:      i64,    // céntimos
-    pub medio:        String,
-    pub referencia:   Option<String>,
-    pub proveedor_id: Option<i64>,
-    pub titular_id:   i64,
-    pub notas:        Option<String>,
+    pub fecha:              String,
+    pub importe:            i64,    // céntimos
+    pub medio:              String,
+    pub referencia:         Option<String>,
+    pub proveedor_id:       Option<i64>,
+    pub titular_id:         i64,
+    pub notas:              Option<String>,
+    pub cuenta_bancaria_id: Option<i64>,
 }
 
 #[tauri::command]
@@ -1775,11 +1859,11 @@ pub fn registrar_pago(data: PagoInput, state: State<DbState>) -> Result<PagoList
     let conn = state.0.lock().unwrap();
     let codigo = crate::db::siguiente_codigo(&conn, "PAG", "pago")?;
     conn.execute(
-        "INSERT INTO pago (codigo, fecha, importe, medio, referencia, proveedor_id, titular_id, estado, notas)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,'sin_asignar',?8)",
+        "INSERT INTO pago (codigo, fecha, importe, medio, referencia, proveedor_id, titular_id, estado, notas, cuenta_bancaria_id)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,'sin_asignar',?8,?9)",
         params![
             codigo, data.fecha, data.importe, data.medio,
-            data.referencia, data.proveedor_id, data.titular_id, data.notas,
+            data.referencia, data.proveedor_id, data.titular_id, data.notas, data.cuenta_bancaria_id,
         ],
     )?;
     let id = conn.last_insert_rowid();
@@ -1788,12 +1872,12 @@ pub fn registrar_pago(data: PagoInput, state: State<DbState>) -> Result<PagoList
     // activa). Se aplicará a un gasto concreto después, en asignar_pago.
     {
         use crate::commands::contabilidad::{generar_asiento_automatico, ApunteNuevo};
-        let cuenta_tesoreria = if data.medio == "efectivo" { "570" } else { "572" };
+        let cuenta_tesoreria = crate::commands::cuentas::resolver_cuenta_tesoreria(&conn, &data.medio, data.cuenta_bancaria_id)?;
         generar_asiento_automatico(
             &conn, data.titular_id, &data.fecha, &format!("Pago {} ({})", codigo, data.medio), "pago", "pago", id,
             vec![
                 ApunteNuevo::con_signo("555", data.importe, true),
-                ApunteNuevo::con_signo(cuenta_tesoreria, data.importe, false),
+                ApunteNuevo::con_signo(&cuenta_tesoreria, data.importe, false),
             ],
         )?;
     }
@@ -1850,9 +1934,7 @@ pub fn anular_pago(id: i64, motivo: Option<String>, state: State<DbState>) -> Re
          WHERE id = ?1",
         params![id, motivo],
     )?;
-    crate::commands::contabilidad::anular_asiento_de_documento(
-        &conn, "pago", id, motivo.as_deref().unwrap_or("Pago anulado"),
-    )?;
+    crate::commands::contabilidad::eliminar_asientos_de_documento(&conn, "pago", id)?;
     Ok(())
 }
 
@@ -1963,6 +2045,85 @@ pub fn asignar_pago(data: AsignarPagoInput, state: State<DbState>) -> Result<(),
     Ok(())
 }
 
+#[derive(Debug, Deserialize)]
+pub struct PagoDirectoInput {
+    pub fecha:              String,
+    pub importe:            i64,    // céntimos
+    pub medio:              String,
+    pub titular_id:         i64,
+    pub referencia:         Option<String>,
+    pub notas:              Option<String>,
+    pub gasto_id:           i64,
+    pub cuenta_bancaria_id: Option<i64>,
+}
+
+/// Paga un gasto "al momento": registra el pago y lo aplica al gasto en un
+/// único paso (en vez de `registrar_pago` + `asignar_pago` por separado).
+/// Igual que `cobrar_factura_directo`: un único asiento Acreedor↔Banco, sin
+/// pasar por la cuenta puente 555.
+#[tauri::command]
+pub fn pagar_gasto_directo(data: PagoDirectoInput, state: State<DbState>) -> Result<PagoListItem, AppError> {
+    if data.importe <= 0 {
+        return Err(AppError { codigo: "IMPORTE_INVALIDO".into(), mensaje: "El importe debe ser mayor que 0.".into() });
+    }
+    let conn = state.0.lock().unwrap();
+
+    let (gasto_total, gasto_estado, gasto_codigo, gasto_proveedor_id): (i64, String, String, Option<i64>) = conn.query_row(
+        "SELECT total, estado, codigo, proveedor_id FROM gasto WHERE id = ?1",
+        params![data.gasto_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+    )?;
+    if gasto_estado == "anulado" {
+        return Err(AppError { codigo: "GASTO_ANULADO".into(), mensaje: "Este gasto está anulado.".into() });
+    }
+    let asignado_gasto: i64 = conn.query_row(
+        "SELECT COALESCE(SUM(importe),0) FROM pago_asignacion WHERE gasto_id=?1 AND anulada=0",
+        params![data.gasto_id], |row| row.get(0),
+    )?;
+    let pendiente_gasto = gasto_total - asignado_gasto;
+    if data.importe > pendiente_gasto {
+        return Err(AppError {
+            codigo:  "EXCEDE_GASTO".into(),
+            mensaje: format!("El importe supera el saldo pendiente del gasto ({:.2} €).", pendiente_gasto as f64 / 100.0),
+        });
+    }
+
+    let codigo = crate::db::siguiente_codigo(&conn, "PAG", "pago")?;
+    conn.execute(
+        "INSERT INTO pago (codigo, fecha, importe, medio, referencia, proveedor_id, titular_id, estado, notas, cuenta_bancaria_id)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,'asignado',?8,?9)",
+        params![codigo, data.fecha, data.importe, data.medio, data.referencia, gasto_proveedor_id, data.titular_id, data.notas, data.cuenta_bancaria_id],
+    )?;
+    let pago_id = conn.last_insert_rowid();
+
+    conn.execute(
+        "INSERT INTO pago_asignacion (pago_id, gasto_id, importe, fecha) VALUES (?1,?2,?3,?4)",
+        params![pago_id, data.gasto_id, data.importe, data.fecha],
+    )?;
+    let asignacion_id = conn.last_insert_rowid();
+
+    {
+        use crate::commands::contabilidad::{generar_asiento_automatico, ApunteNuevo};
+        let cuenta_tesoreria = crate::commands::cuentas::resolver_cuenta_tesoreria(&conn, &data.medio, data.cuenta_bancaria_id)?;
+        let cuenta_acreedor = codigo_cuenta_acreedor(&conn, data.titular_id, gasto_proveedor_id)?;
+        generar_asiento_automatico(
+            &conn, data.titular_id, &data.fecha,
+            &format!("Pago directo gasto {} ({})", gasto_codigo, data.medio), "pago", "pago_asignacion", asignacion_id,
+            vec![
+                ApunteNuevo::con_signo(&cuenta_acreedor, data.importe, true),
+                ApunteNuevo::con_signo(&cuenta_tesoreria, data.importe, false),
+            ],
+        )?;
+    }
+
+    recalcular_estado_pago(&conn, pago_id)?;
+
+    Ok(PagoListItem {
+        id: pago_id, codigo, fecha: data.fecha, importe: data.importe, medio: data.medio,
+        referencia: data.referencia, estado: "asignado".into(), asignado: data.importe, pendiente: 0,
+        proveedor_nombre: None,
+    })
+}
+
 #[tauri::command]
 pub fn anular_asignacion_pago(id: i64, motivo: Option<String>, state: State<DbState>) -> Result<(), AppError> {
     let conn = state.0.lock().unwrap();
@@ -1970,9 +2131,7 @@ pub fn anular_asignacion_pago(id: i64, motivo: Option<String>, state: State<DbSt
         "SELECT pago_id FROM pago_asignacion WHERE id = ?1", params![id], |row| row.get(0),
     )?;
     conn.execute("UPDATE pago_asignacion SET anulada = 1, motivo = ?2 WHERE id = ?1", params![id, motivo])?;
-    crate::commands::contabilidad::anular_asiento_de_documento(
-        &conn, "pago_asignacion", id, motivo.as_deref().unwrap_or("Asignación de pago anulada"),
-    )?;
+    crate::commands::contabilidad::eliminar_asientos_de_documento(&conn, "pago_asignacion", id)?;
     recalcular_estado_pago(&conn, pago_id)?;
     Ok(())
 }
