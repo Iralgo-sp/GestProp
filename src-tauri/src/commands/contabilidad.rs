@@ -71,8 +71,19 @@ pub fn listar_plan_cuentas(titular_id: i64, incluir_inactivas: Option<bool>, sta
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
+fn validar_codigo_cuenta(codigo: &str) -> Result<(), AppError> {
+    if codigo.is_empty() || codigo.len() > 8 || !codigo.chars().all(|c| c.is_ascii_digit()) {
+        return Err(AppError {
+            codigo:  "CODIGO_INVALIDO".into(),
+            mensaje: "El código de cuenta debe contener solo dígitos, con un máximo de 8.".into(),
+        });
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn crear_cuenta_contable(titular_id: i64, data: CuentaContableInput, state: State<DbState>) -> Result<CuentaContableItem, AppError> {
+    validar_codigo_cuenta(&data.codigo)?;
     let conn = state.0.lock().unwrap();
     match conn.execute(
         "INSERT INTO cuenta_contable (titular_id, codigo, nombre, naturaleza, grupo, activa, rol_fiscal)
@@ -92,6 +103,7 @@ pub fn crear_cuenta_contable(titular_id: i64, data: CuentaContableInput, state: 
 
 #[tauri::command]
 pub fn actualizar_cuenta_contable(id: i64, data: CuentaContableInput, state: State<DbState>) -> Result<(), AppError> {
+    validar_codigo_cuenta(&data.codigo)?;
     let conn = state.0.lock().unwrap();
     match conn.execute(
         "UPDATE cuenta_contable SET codigo=?1, nombre=?2, naturaleza=?3, grupo=?4, rol_fiscal=?5 WHERE id=?6",

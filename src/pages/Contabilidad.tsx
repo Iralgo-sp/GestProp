@@ -580,11 +580,16 @@ const PlanCuentasTab = forwardRef<{ openNew: () => void }, { titularId: number }
   }
 
   async function handleGuardar() {
-    if (!form.codigo.trim() || !form.nombre.trim()) return;
+    const codigo = form.codigo.trim();
+    if (!codigo || !form.nombre.trim()) return;
+    if (!/^\d{1,8}$/.test(codigo)) {
+      await message('El código de cuenta debe contener solo dígitos, con un máximo de 8.', { title: 'Código inválido', kind: 'error' });
+      return;
+    }
     setSaving(true);
     try {
       const data = {
-        codigo: form.codigo.trim(), nombre: form.nombre.trim(), naturaleza: form.naturaleza,
+        codigo, nombre: form.nombre.trim(), naturaleza: form.naturaleza,
         grupo: Number(form.grupo), rol_fiscal: form.rol_fiscal || null,
       };
       if (editing) await api.actualizarCuenta(editing.id, data);
@@ -674,7 +679,8 @@ const PlanCuentasTab = forwardRef<{ openNew: () => void }, { titularId: number }
         <DialogContent title={editing ? 'Editar cuenta' : 'Nueva cuenta'} className="max-w-md">
           <div className="flex flex-col gap-3">
             <div className="grid grid-cols-2 gap-3">
-              <Input label="Código" value={form.codigo} onChange={e => setForm(f => ({ ...f, codigo: e.target.value }))} placeholder="430" />
+              <Input label="Código" value={form.codigo} maxLength={8}
+                onChange={e => setForm(f => ({ ...f, codigo: e.target.value.replace(/\D/g, '').slice(0, 8) }))} placeholder="430" />
               <Select label="Grupo" value={form.grupo} onChange={e => setForm(f => ({ ...f, grupo: e.target.value }))}>
                 {[1, 2, 3, 4, 5, 6, 7].map(g => <SelectOption key={g} value={String(g)}>{g}</SelectOption>)}
               </Select>
