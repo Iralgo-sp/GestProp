@@ -2,7 +2,6 @@
 import { Plus, PencilLine, Archive, Mail, Phone, Search, Truck } from 'lucide-react';
 import { PageHeader }  from '@/components/layout/PageHeader';
 import { Button }      from '@/components/ui/button';
-import { Badge }       from '@/components/ui/badge';
 import { Input, Textarea } from '@/components/ui/input';
 import { Select, SelectOption } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/ui/dialog';

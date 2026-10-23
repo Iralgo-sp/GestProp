@@ -17,7 +17,7 @@ import {
   type FacturaListItem, type GastoListItem,
 } from '@/api';
 import type { Inmueble } from '@/types';
-import { eur, cn }     from '@/lib/utils';
+import { eur }         from '@/lib/utils';
 import { useTitular }  from '@/context/TitularContext';
 
 const HOY = new Date().toISOString().slice(0, 10);

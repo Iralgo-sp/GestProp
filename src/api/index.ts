@@ -1,20 +1,11 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
-  Titular, TitularInput, ProrrataTitular, SerieFatura,
+  Titular, TitularInput,
   Inmueble, InmuebleInput, Titularidad,
-  Arrendatario, ArrendatarioInput, Contacto,
-  Contrato, ContratoInput, ContratoInmueble, ContratoCondicion,
-  ContratoParticipante,
-  Factura, FacturaLinea,
-  Cobro, CobroAsignacion,
+  Arrendatario, ArrendatarioInput,
+  Contrato,
   Proveedor, ProveedorInput,
-  Gasto, GastoImputacion, GastoRepercusion,
-  Pago, PagoAsignacion,
-  PrevisionGasto, PrevisionOcurrencia,
-  Fianza, FianzaMovimiento,
-  Incidencia,
   Categoria, Configuracion,
-  Pagina,
 } from '../types';
 
 // ── Titulares ────────────────────────────────────────────────
@@ -27,9 +18,6 @@ export const titulares = {
   archivar:    (id: number)                 => invoke<void>('archivar_titular', { id }),
   desarchivar: (id: number)                 => invoke<void>('desarchivar_titular', { id }),
   eliminar:    (id: number)                 => invoke<void>('eliminar_titular', { id }),
-  series:   (id: number)                   => invoke<SerieFatura[]>('listar_series_titular', { titularId: id }),
-  prorrata: (id: number, ejercicio: number) => invoke<ProrrataTitular | null>('obtener_prorrata_titular', { titularId: id, ejercicio }),
-  guardar_prorrata: (data: Omit<ProrrataTitular,'id'>) => invoke<ProrrataTitular>('guardar_prorrata_titular', { data }),
 };
 
 // ── Inmuebles ─────────────────────────────────────────────────
@@ -68,7 +56,6 @@ export const arrendatarios = {
   actualizar:(id: number, data: Partial<ArrendatarioInput>) => invoke<Arrendatario>('actualizar_arrendatario', { id, data }),
   archivar: (id: number)                     => invoke<void>('archivar_arrendatario', { id }),
   eliminar: (id: number)                     => invoke<void>('eliminar_arrendatario', { id }),
-  contactos:(id: number)                     => invoke<Contacto[]>('listar_contactos', { entidadTipo: 'arrendatario', entidadId: id }),
 };
 
 // ── Contratos ─────────────────────────────────────────────────
@@ -128,11 +115,6 @@ export const contratos = {
   activar:      (id: number)                                          => invoke<Contrato>('activar_contrato', { id }),
   eliminar:     (id: number)                                          => invoke<void>('eliminar_contrato', { id }),
   corregir_renta: (id: number, importe: number)                       => invoke<void>('corregir_renta_contrato', { id, importe }),
-  // legacy / future
-  actualizar:   (id: number, data: Partial<ContratoInput>)            => invoke<Contrato>('actualizar_contrato', { id, data }),
-  inmuebles:    (id: number)    => invoke<ContratoInmueble[]>('listar_contrato_inmuebles', { contratoId: id }),
-  participantes:(id: number)    => invoke<ContratoParticipante[]>('listar_participantes', { contratoId: id }),
-  condiciones:  (id: number)    => invoke<ContratoCondicion[]>('listar_condiciones', { contratoId: id }),
 };
 
 // ── Revisiones de renta ──────────────────────────────────────────
@@ -477,9 +459,6 @@ export const gastos = {
   actualizar:(id: number, data: GastoRegistrarInput) => invoke<GastoListItem>('actualizar_gasto', { id, data }),
   contabilizar: (id: number, cuentaContableId?: number | null) =>
     invoke<void>('contabilizar_gasto', { id, cuentaContableId: cuentaContableId ?? null }),
-  // pendientes de implementar en backend (imputación/repercusión/anulación de gasto)
-  imputaciones: (id: number) => invoke<GastoImputacion[]>('listar_imputaciones_gasto', { gastoId: id }),
-  repercusiones:(id: number) => invoke<GastoRepercusion[]>('listar_repercusiones_gasto', { gastoId: id }),
 };
 
 // ── Pagos ─────────────────────────────────────────────────────

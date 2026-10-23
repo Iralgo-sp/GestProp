@@ -556,13 +556,13 @@ function ContratoRow({
           )}
         </div>
       </td>
-      <td className="px-8 py-3 text-[#e6edf3] font-medium tabular-nums">
+      <td className="py-3 text-right text-[#e6edf3] font-medium tabular-nums" style={{ paddingLeft: '12px', paddingRight: '16px' }}>
         {c.renta_importe != null ? eurMc(c.renta_importe) + '/mes' : '—'}
       </td>
-      <td className="px-8 py-3 text-center w-28">
+      <td className="py-3 text-center" style={{ paddingLeft: '16px', paddingRight: '16px' }}>
         <Badge variant={ESTADO_VARIANT[c.estado] ?? 'muted'}>{ESTADO_LABEL[c.estado] ?? c.estado}</Badge>
       </td>
-      <td className="pl-10 pr-6 py-3">
+      <td className="py-3 border-l border-[#21262d]" style={{ paddingLeft: '64px', paddingRight: '24px' }}>
         <div className="flex items-center gap-1.5">
           <DocumentosBtn entidadTipo="contrato" entidadId={c.id} />
           <EditarContratoBtn item={c} onDone={onLoad} />
@@ -616,15 +616,33 @@ function ContratoTable({
       <h3 className="py-2.5 text-[13px] font-semibold uppercase tracking-widest text-[#484f58] border-b border-[#21262d]" style={{ paddingLeft: '32px' }}>
         {title} ({items.length})
       </h3>
-      <table className="w-full text-[16px]">
+      <table className="w-full text-[16px]" style={{ tableLayout: 'fixed' }}>
+        <colgroup>
+          <col style={{ width: '9%' }} />
+          <col style={{ width: '8%' }} />
+          <col style={{ width: '18%' }} />
+          <col style={{ width: '13%' }} />
+          <col style={{ width: '12%' }} />
+          <col style={{ width: '13%' }} />
+          <col style={{ width: '9%' }} />
+          <col style={{ width: '18%' }} />
+        </colgroup>
         <thead>
           <tr className="text-left">
-            {['Código','Tipo','Inmueble','Arrendatario','Período','Renta','Estado',''].map((h, i) => (
-              <th key={h}
-                className={`px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]${i === 6 ? ' text-center w-28' : ''}${i === 7 ? ' pl-10' : ''}`}
-                style={i === 0 ? { paddingLeft: '32px' } : undefined}
-              >{h}</th>
-            ))}
+            {(['Código','Tipo','Inmueble','Arrendatario','Inicio','Renta','Estado',''] as const).map((h, i) => {
+              const pad =
+                i === 0 ? { paddingLeft: '32px', paddingRight: '32px' } :
+                i === 5 ? { paddingLeft: '12px', paddingRight: '16px' } :
+                i === 6 ? { paddingLeft: '16px', paddingRight: '16px' } :
+                i === 7 ? { paddingLeft: '64px', paddingRight: '24px' } :
+                { paddingLeft: '32px', paddingRight: '32px' };
+              return (
+                <th key={h}
+                  className={`py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58] truncate${i === 5 ? ' text-right' : ''}${i === 6 ? ' text-center' : ''}${i === 7 ? ' border-l border-[#21262d]' : ''}`}
+                  style={pad}
+                >{h}</th>
+              );
+            })}
           </tr>
         </thead>
         <tbody>
@@ -633,19 +651,9 @@ function ContratoTable({
               {g.contratos.length > 1 && (
                 <tr className="border-b border-[#30363d] bg-[#0d1117]">
                   <td colSpan={8} className="py-2.5" style={{ paddingLeft: '32px', paddingRight: '27px' }}>
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <span className="text-[15px] font-semibold text-[#e6edf3]">{g.nombre}</span>
-                        <span className="text-[14px] text-[#484f58]">{g.contratos.length} contratos</span>
-                      </div>
-                      <div className="flex items-center gap-4">
-                        <span className="text-[14px] text-[#8b949e]">
-                          Total <span className="text-[#e6edf3] font-medium tabular-nums">
-                            {eurMc(g.contratos.reduce((s, c) => s + (c.renta_importe ?? 0), 0))}/mes
-                          </span>
-                        </span>
-                        <FacturarGrupoBtn contratos={g.contratos} onDone={onLoad} />
-                      </div>
+                    <div className="flex items-center gap-3">
+                      <span className="text-[15px] font-semibold text-[#e6edf3]">{g.nombre}</span>
+                      <span className="text-[14px] text-[#484f58]">{g.contratos.length} contratos</span>
                     </div>
                   </td>
                 </tr>
@@ -653,6 +661,15 @@ function ContratoTable({
               {g.contratos.map(c => (
                 <ContratoRow key={c.id} c={c} onActivar={onActivar} onLoad={onLoad} onEliminar={onEliminar} indent={g.contratos.length > 1} />
               ))}
+              {g.contratos.length > 1 && (
+                <tr className="border-b border-[#21262d] bg-[#0d1117]">
+                  <td colSpan={5} className="py-2" />
+                  <td className="py-2 text-right text-[14px] font-semibold text-[#8b949e] tabular-nums" style={{ paddingLeft: '12px', paddingRight: '16px' }}>
+                    Total {eurMc(g.contratos.reduce((s, c) => s + (c.renta_importe ?? 0), 0))}/mes
+                  </td>
+                  <td colSpan={2} className="py-2" />
+                </tr>
+              )}
             </React.Fragment>
           )) : items.map(c => (
             <ContratoRow key={c.id} c={c} onActivar={onActivar} onLoad={onLoad} onEliminar={onEliminar} />
@@ -1069,73 +1086,6 @@ function FacturarEnBloqueBtn({ contratosActivos, onDone }: { contratosActivos: C
                 {procesando ? 'Creando…' : `Crear ${seleccion.size} borrador${seleccion.size !== 1 ? 'es' : ''}`}
               </Button>
             )}
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </>
-  );
-}
-
-function FacturarGrupoBtn({ contratos, onDone }: { contratos: ContratoItem[]; onDone: () => void }) {
-  const [open, setOpen] = useState(false);
-  const [mes, setMes] = useState(() => new Date().toISOString().slice(0, 7));
-  const [saving, setSaving] = useState(false);
-  const activos = contratos.filter(c => c.estado === 'activo');
-
-  async function handleGenerar() {
-    const desde = `${mes}-01`;
-    const hasta = finDeMes(mes);
-    setSaving(true);
-    try {
-      const codigos: string[] = [];
-      for (const c of activos) {
-        const f = await apiFac.crear_borrador(c.id, desde, hasta);
-        codigos.push(f.codigo);
-      }
-      setOpen(false);
-      await message(
-        `${codigos.length} borradores creados: ${codigos.join(', ')}. Ábrelos en Facturación para emitirlos.`,
-        { title: 'Borradores creados', kind: 'info' },
-      );
-      onDone();
-    } catch (e: any) {
-      await message(e?.mensaje ?? String(e), { title: 'Error al generar facturas', kind: 'error' });
-    } finally { setSaving(false); }
-  }
-
-  return (
-    <>
-      <button
-        onClick={e => { e.stopPropagation(); setOpen(true); }}
-        title={`Facturar los ${activos.length} contratos juntos`}
-        className="flex items-center gap-1.5 rounded px-2 h-6 text-[14px] font-medium text-[#58a6ff] hover:bg-[#58a6ff]/10 border border-[#58a6ff]/30"
-      >
-        <Receipt size={14} /> Facturar grupo
-      </button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent
-          title="Facturar grupo"
-          description={`Genera ${activos.length} borradores para ${activos[0]?.arrendatario_nombre ?? 'este inquilino'} en un solo paso`}
-          className="max-w-md"
-        >
-          <Input label="Mes a facturar" type="month" value={mes} onChange={e => setMes(e.target.value)} />
-          <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d]" style={{ padding: '8px 12px' }}>
-            {activos.map(c => (
-              <div key={c.id} className="flex items-center justify-between px-3 py-2.5 text-[15px]">
-                <span className="text-[#e6edf3]">{c.inmueble_nombre ?? c.inmueble_direccion ?? c.codigo}</span>
-                <span className="text-[#8b949e] tabular-nums">{c.renta_importe != null ? eurMc(c.renta_importe) + '/mes' : '—'}</span>
-              </div>
-            ))}
-            <div className="flex items-center justify-between px-3 py-2.5 text-[15px] font-semibold">
-              <span className="text-[#8b949e]">Total</span>
-              <span className="text-[#e6edf3] tabular-nums">{eurMc(activos.reduce((s, c) => s + (c.renta_importe ?? 0), 0))}/mes</span>
-            </div>
-          </div>
-          <DialogFooter>
-            <DialogClose asChild><Button size="sm" variant="secondary">Cancelar</Button></DialogClose>
-            <Button size="sm" variant="primary" onClick={handleGenerar} disabled={saving}>
-              {saving ? 'Creando…' : `Crear ${activos.length} borradores`}
-            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

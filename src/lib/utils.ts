@@ -21,19 +21,15 @@ export function eur(centimos: number): string {
   return `${negativo ? '-' : ''}${conSeparadorMiles(String(euros))},${decimales} €`;
 }
 
-/** Formatea milcéntimos como euros con hasta 3 decimales: 833333 → "833,333 €", 83330 → "83,330 €" */
+/** Formatea milcéntimos (milésimas de euro, para preservar precisión en
+ * repartos) como euros con 2 decimales: 833333 → "833,33 €". El importe
+ * interno conserva sus 3 decimales; solo la presentación se redondea. */
 export function eurMc(milcents: number): string {
   const negativo = milcents < 0;
-  const abs = Math.round(Math.abs(milcents));
-  const euros = Math.floor(abs / 1000);
-  const decimales = String(abs % 1000).padStart(3, '0');
+  const centimos = Math.round(Math.abs(milcents) / 10);
+  const euros = Math.floor(centimos / 100);
+  const decimales = String(centimos % 100).padStart(2, '0');
   return `${negativo ? '-' : ''}${conSeparadorMiles(String(euros))},${decimales} €`;
-}
-
-/** Formatea centésimas como porcentaje: 2100 → "21 %" */
-export function pct(centesimas: number): string {
-  const n = centesimas / 100;
-  return `${Number.isInteger(n) ? n : n.toFixed(2).replace(/\.?0+$/, '')} %`;
 }
 
 /** Formatea fecha ISO a dd-mm-aaaa */
@@ -78,11 +74,4 @@ export function cleanIban(v: string): string {
 export function formatIban(v: string | null | undefined): string {
   if (!v) return '';
   return cleanIban(v).replace(/(.{4})/g, '$1 ').trimEnd();
-}
-
-/** Diferencia en días entre hoy y una fecha ISO (positivo = futuro) */
-export function diasHasta(iso: string): number {
-  const hoy  = new Date(); hoy.setHours(0,0,0,0);
-  const dest = new Date(iso); dest.setHours(0,0,0,0);
-  return Math.round((dest.getTime() - hoy.getTime()) / 86_400_000);
 }
