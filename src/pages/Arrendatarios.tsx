@@ -1,5 +1,5 @@
 ﻿import { useEffect, useState, useCallback } from 'react';
-import { Plus, PencilLine, Archive, Trash2, Mail, Phone, User, Search } from 'lucide-react';
+import { Plus, PencilLine, Archive, Trash2, Mail, Phone, User, Search, ExternalLink } from 'lucide-react';
 
 import { PageHeader }  from '@/components/layout/PageHeader';
 import { Button }      from '@/components/ui/button';
@@ -17,6 +17,7 @@ import { cleanNif, formatNif, cleanIban, formatIban } from '@/lib/utils';
 import { tipoDocumento, validarNif, validarCif, validarIban } from '@/lib/validaciones';
 import { DocumentosBtn } from '@/components/ui/documentos-panel';
 import { useTitular } from '@/context/TitularContext';
+import { abrirEnVentana } from '@/lib/popout';
 import type { Arrendatario } from '@/types';
 
 const BLANK: Partial<Omit<Arrendatario,'id'|'codigo'|'creado_en'|'modificado_en'>> = {
@@ -233,9 +234,18 @@ export function ArrendatariosPage() {
         title="Arrendatarios"
         subtitle={loading ? '' : `${items.filter(i=>i.estado==='activo').length} activos`}
         actions={
-          <Button size="sm" variant="primary" onClick={openNew}>
-            <Plus size={15} /> Nuevo arrendatario
-          </Button>
+          <>
+            <button
+              onClick={() => abrirEnVentana('arrendatarios-popout', '/arrendatarios', 'Arrendatarios')}
+              title="Abrir en ventana separada"
+              className="flex items-center justify-center w-7 h-7 rounded text-[#8b949e] hover:text-[#e6edf3] hover:bg-[#30363d] transition-colors"
+            >
+              <ExternalLink size={15} />
+            </button>
+            <Button size="sm" variant="primary" onClick={openNew}>
+              <Plus size={15} /> Nuevo arrendatario
+            </Button>
+          </>
         }
       />
 
@@ -460,7 +470,7 @@ export function ArrendatariosPage() {
                   disabled={cuentaCargando}
                 >
                   <SelectOption value="">Sin indicar — se usará la cuenta 430 genérica</SelectOption>
-                  {cuentasPlan.map(c => (
+                  {cuentasPlan.filter(c => c.codigo.startsWith('43')).map(c => (
                     <SelectOption key={c.id} value={String(c.id)}>{c.codigo} — {c.nombre}</SelectOption>
                   ))}
                 </Select>

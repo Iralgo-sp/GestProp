@@ -7,7 +7,8 @@ import { ThemeProvider } from './context/ThemeContext';
 import './styles/global.css';
 
 function Root() {
-  const [listo, setListo] = useState(false);
+  const esPopout = new URLSearchParams(window.location.search).has('popout');
+  const [listo, setListo] = useState(esPopout);
   return (
     <ThemeProvider>
       {listo

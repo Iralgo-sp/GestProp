@@ -1,5 +1,5 @@
 ﻿import { useEffect, useState, useCallback } from 'react';
-import { Plus, PencilLine, Archive, Mail, Phone, Search, Truck } from 'lucide-react';
+import { Plus, PencilLine, Archive, Mail, Phone, Search, Truck, ExternalLink } from 'lucide-react';
 import { PageHeader }  from '@/components/layout/PageHeader';
 import { Button }      from '@/components/ui/button';
 import { Input, Textarea } from '@/components/ui/input';
@@ -13,6 +13,7 @@ import {
 import type { Proveedor, ProveedorInput } from '@/types';
 import { useTitular } from '@/context/TitularContext';
 import { validarIban, tipoDocumento, validarNif, validarCif } from '@/lib/validaciones';
+import { abrirEnVentana } from '@/lib/popout';
 import { cleanNif, formatNif, cleanIban, formatIban } from '@/lib/utils';
 
 const BLANK: Partial<ProveedorInput> = {
@@ -197,7 +198,18 @@ export function ProveedoresPage() {
       <PageHeader
         title="Proveedores"
         subtitle={loading ? '' : `${items.length} proveedor${items.length !== 1 ? 'es' : ''}`}
-        actions={<Button size="sm" variant="primary" onClick={openNew}><Plus size={15} /> Nuevo proveedor</Button>}
+        actions={
+          <>
+            <button
+              onClick={() => abrirEnVentana('proveedores-popout', '/proveedores', 'Proveedores')}
+              title="Abrir en ventana separada"
+              className="flex items-center justify-center w-7 h-7 rounded text-[#8b949e] hover:text-[#e6edf3] hover:bg-[#30363d] transition-colors"
+            >
+              <ExternalLink size={15} />
+            </button>
+            <Button size="sm" variant="primary" onClick={openNew}><Plus size={15} /> Nuevo proveedor</Button>
+          </>
+        }
       />
 
       <div className="border-b border-[#30363d] py-2.5" style={{ paddingLeft: '32px', paddingRight: '27px' }}>
@@ -372,7 +384,7 @@ export function ProveedoresPage() {
                     disabled={cuentasCargando}
                   >
                     <SelectOption value="">Sin indicar — sus facturas se registrarán sin contabilizar</SelectOption>
-                    {cuentasPlan.map(c => (
+                    {cuentasPlan.filter(c => c.codigo.startsWith('6')).map(c => (
                       <SelectOption key={c.id} value={String(c.id)}>{c.codigo} — {c.nombre}</SelectOption>
                     ))}
                   </Select>
@@ -383,7 +395,7 @@ export function ProveedoresPage() {
                     disabled={cuentasCargando}
                   >
                     <SelectOption value="">Sin indicar — se usará la cuenta 410 genérica</SelectOption>
-                    {cuentasPlan.map(c => (
+                    {cuentasPlan.filter(c => c.codigo.startsWith('40') || c.codigo.startsWith('41')).map(c => (
                       <SelectOption key={c.id} value={String(c.id)}>{c.codigo} — {c.nombre}</SelectOption>
                     ))}
                   </Select>
