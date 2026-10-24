@@ -513,12 +513,14 @@ pub fn emitir_factura(id: i64, fecha_emision: Option<String>, app: tauri::AppHan
             params![id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )?;
         let cuenta_cliente = codigo_cuenta_cliente(&conn, titular_id, id)?;
+        let cuenta_ingresos = crate::commands::contratos::resolver_cuenta_ingresos_contrato(&conn, titular_id, id)
+            .unwrap_or_else(|| "752".to_string());
         generar_asiento_automatico(
             &conn, titular_id, &fecha, &format!("Emisión factura {}", numero_completo), "factura", "factura", id,
             vec![
                 ApunteNuevo::con_signo(&cuenta_cliente, total, true),
                 ApunteNuevo::con_signo("473", retencion_total, true),
-                ApunteNuevo::con_signo("752", base_total, false),
+                ApunteNuevo::con_signo(&cuenta_ingresos, base_total, false),
                 ApunteNuevo::con_signo("477", cuota_iva_total, false),
             ],
         )?;

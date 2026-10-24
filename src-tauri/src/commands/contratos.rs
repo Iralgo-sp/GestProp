@@ -66,6 +66,9 @@ pub struct ContratoDetalle {
     /// usa la predeterminada del titular (permite que distintos inquilinos
     /// paguen en cuentas distintas del mismo propietario).
     pub cuenta_bancaria_id:        Option<i64>,
+    /// Cuenta de ingresos por defecto para las facturas de este contrato (grupo 7).
+    /// Si es None, se usa la cuenta 752 genérica del plan de cuentas.
+    pub cuenta_ingresos_id:        Option<i64>,
     /// false si el contrato ya tiene facturas emitidas (no borrador): en ese caso
     /// tipo/inmueble/arrendatario/fecha_inicio/renta/iva quedan bloqueados para no
     /// afectar retroactivamente a documentos ya creados.
@@ -176,20 +179,7 @@ fn vincular_inmuebles_adicionales(
 #[tauri::command]
 pub fn listar_contratos(titular_id: Option<i64>, state: State<DbState>) -> Result<Vec<ContratoListItem>, AppError> {
     let conn = state.0.lock().unwrap();
-    let titular_filter = if let Some(tid) = titular_id {
-        format!(
-            "AND EXISTS (
-                SELECT 1 FROM contrato_inmueble ci2
-                JOIN inmueble i2 ON i2.id = ci2.inmueble_id
-                JOIN titularidad t2 ON t2.inmueble_id = i2.id AND t2.fecha_fin IS NULL
-                WHERE ci2.contrato_id = c.id AND t2.titular_id = {}
-            )",
-            tid
-        )
-    } else {
-        String::new()
-    };
-    let sql = format!("
+    let mut stmt = conn.prepare("
         SELECT c.id, c.codigo, c.tipo, c.estado, c.fecha_firma, c.fecha_inicio, c.fecha_fin_prevista, c.fecha_fin_real,
                i.codigo, i.nombre, i.direccion,
                (SELECT GROUP_CONCAT(i3.codigo || ' — ' || COALESCE(i3.nombre, i3.direccion), ', ')
@@ -209,11 +199,10 @@ pub fn listar_contratos(titular_id: Option<i64>, state: State<DbState>) -> Resul
             WHERE cp.fecha_hasta IS NULL
             GROUP BY cp.contrato_id
         ) pa ON pa.contrato_id = c.id
-        WHERE 1=1 {}
+        WHERE (?1 IS NULL OR c.titular_id = ?1)
         ORDER BY c.estado = 'activo' DESC, pa.nombre ASC, c.fecha_inicio DESC
-    ", titular_filter);
-    let mut stmt = conn.prepare(&sql)?;
-    let rows = stmt.query_map([], |row| Ok(ContratoListItem {
+    ")?;
+    let rows = stmt.query_map(params![titular_id], |row| Ok(ContratoListItem {
         id:                  row.get(0)?,
         codigo:              row.get(1)?,
         tipo:                row.get(2)?,
@@ -248,6 +237,7 @@ pub fn obtener_contrato(id: i64, state: State<DbState>) -> Result<ContratoDetall
                 (SELECT cc.importe FROM contrato_condicion cc
                  WHERE cc.contrato_id = c.id AND cc.concepto = 'renta' ORDER BY cc.fecha_efecto DESC LIMIT 1),
                 c.cuenta_bancaria_id,
+                c.cuenta_ingresos_id,
                 NOT EXISTS (SELECT 1 FROM factura f WHERE f.contrato_id = c.id AND f.estado != 'borrador')
          FROM contrato c WHERE c.id = ?1",
         params![id],
@@ -279,7 +269,8 @@ pub fn obtener_contrato(id: i64, state: State<DbState>) -> Result<ContratoDetall
             arrendatario_id:       row.get(22)?,
             renta_importe:         row.get(23)?,
             cuenta_bancaria_id:    row.get(24)?,
-            editable_completo:     row.get(25)?,
+            cuenta_ingresos_id:    row.get(25)?,
+            editable_completo:     row.get(26)?,
         }),
     ).map_err(AppError::from)?;
 
@@ -331,6 +322,16 @@ pub fn crear_contrato_basico(data: ContratoBasicoInput, state: State<DbState>) -
         params![contrato_id, data.inmueble_id, data.fecha_inicio, importe_principal],
     )?;
     vincular_inmuebles_adicionales(&conn, contrato_id, data.inmueble_id, &data.fecha_inicio, &data.inmuebles_adicionales, &data.reparto_inmuebles)?;
+
+    // Asignar titular a partir de la titularidad vigente del inmueble principal
+    conn.execute(
+        "UPDATE contrato SET titular_id = (
+            SELECT t.titular_id FROM titularidad t
+            WHERE t.inmueble_id = ?2 AND t.fecha_fin IS NULL
+            LIMIT 1
+        ) WHERE id = ?1",
+        params![contrato_id, data.inmueble_id],
+    )?;
 
     // Vincular arrendatario con 100% de participación
     conn.execute(
@@ -384,6 +385,7 @@ pub fn crear_contrato_basico(data: ContratoBasicoInput, state: State<DbState>) -
             arrendatario_id:       Some(data.arrendatario_id),
             renta_importe:         Some(data.renta_importe),
             cuenta_bancaria_id:    None,
+            cuenta_ingresos_id:    None,
             editable_completo:     true,
         }),
     ).map_err(AppError::from)
@@ -413,8 +415,23 @@ pub struct ContratoBasicoUpdate {
     pub tipo_documento_fiscal: String, // 'recibo' | 'factura'
     pub iva_defecto:        i64,   // centésimas
     pub retencion_defecto:  i64,   // centésimas
-    pub cuenta_bancaria_id: Option<i64>,
-    pub notas:              Option<String>,
+    pub cuenta_bancaria_id:  Option<i64>,
+    pub cuenta_ingresos_id:  Option<i64>,
+    pub notas:               Option<String>,
+}
+
+/// Uso interno (desde economico.rs al emitir una factura):
+/// devuelve el código de la cuenta de ingresos configurada en el contrato,
+/// o None si no tiene ninguna (el caller usará "752" como fallback).
+pub fn resolver_cuenta_ingresos_contrato(conn: &rusqlite::Connection, titular_id: i64, factura_id: i64) -> Option<String> {
+    conn.query_row(
+        "SELECT cc.codigo FROM factura f
+         JOIN contrato co ON co.id = f.contrato_id
+         JOIN cuenta_contable cc ON cc.id = co.cuenta_ingresos_id AND cc.titular_id = ?2 AND cc.activa = 1
+         WHERE f.id = ?1",
+        params![factura_id, titular_id],
+        |r| r.get(0),
+    ).ok()
 }
 
 #[tauri::command]
@@ -444,10 +461,11 @@ pub fn actualizar_contrato_basico(id: i64, data: ContratoBasicoUpdate, state: St
                  plazo_pago_dias    = ?4,
                  forma_pago         = ?5,
                  cuenta_bancaria_id = ?6,
-                 notas              = ?7,
+                 cuenta_ingresos_id = ?7,
+                 notas              = ?8,
                  modificado_en      = strftime('%Y-%m-%dT%H:%M:%fZ','now')
              WHERE id = ?1",
-            params![id, data.fecha_fin_prevista, data.dia_vencimiento, data.plazo_pago_dias, data.forma_pago, data.cuenta_bancaria_id, data.notas],
+            params![id, data.fecha_fin_prevista, data.dia_vencimiento, data.plazo_pago_dias, data.forma_pago, data.cuenta_bancaria_id, data.cuenta_ingresos_id, data.notas],
         )?;
         // Los inmuebles accesorios no afectan a lo ya facturado (la factura solo
         // referencia al principal), así que sí se pueden añadir/quitar siempre,
@@ -477,13 +495,14 @@ pub fn actualizar_contrato_basico(id: i64, data: ContratoBasicoUpdate, state: St
              iva_defecto           = ?9,
              retencion_defecto     = ?10,
              cuenta_bancaria_id    = ?11,
-             notas                 = ?12,
+             cuenta_ingresos_id    = ?12,
+             notas                 = ?13,
              modificado_en         = strftime('%Y-%m-%dT%H:%M:%fZ','now')
          WHERE id = ?1",
         params![
             id, data.tipo, data.fecha_inicio, data.fecha_fin_prevista,
             data.dia_vencimiento, data.plazo_pago_dias, data.forma_pago,
-            data.tipo_documento_fiscal, iva_defecto, retencion_defecto, data.cuenta_bancaria_id, data.notas,
+            data.tipo_documento_fiscal, iva_defecto, retencion_defecto, data.cuenta_bancaria_id, data.cuenta_ingresos_id, data.notas,
         ],
     )?;
 
