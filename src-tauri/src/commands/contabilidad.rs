@@ -126,6 +126,13 @@ pub fn archivar_cuenta_contable(id: i64, state: State<DbState>) -> Result<(), Ap
 }
 
 #[tauri::command]
+pub fn restaurar_cuenta_contable(id: i64, state: State<DbState>) -> Result<(), AppError> {
+    let conn = state.0.lock().unwrap();
+    conn.execute("UPDATE cuenta_contable SET activa = 1 WHERE id = ?1", params![id])?;
+    Ok(())
+}
+
+#[tauri::command]
 pub fn eliminar_cuenta_contable(id: i64, state: State<DbState>) -> Result<(), AppError> {
     let conn = state.0.lock().unwrap();
     match conn.execute("DELETE FROM cuenta_contable WHERE id = ?1", params![id]) {
@@ -243,6 +250,33 @@ impl ApunteNuevo {
             concepto_linea: None,
         }
     }
+}
+
+/// Resuelve la cuenta contable para IVA buscando, entre las cuentas activas
+/// del titular con el `rol_fiscal` indicado, aquella cuyo código termina en
+/// los dos dígitos del porcentaje (p. ej. IVA 21 % → "21", 10 % → "10",
+/// 4 % → "04"). Si no hay ninguna coincidencia, devuelve el `fallback`.
+pub fn resolver_cuenta_iva(
+    conn: &Connection,
+    titular_id: i64,
+    rol_fiscal: &str,
+    iva_centesimas: Option<i64>,
+    fallback: &str,
+) -> String {
+    if let Some(centesimas) = iva_centesimas.filter(|&v| v > 0) {
+        let pct = centesimas / 100;
+        let sufijo = format!("{:02}", pct);
+        if let Ok(codigo) = conn.query_row(
+            "SELECT codigo FROM cuenta_contable \
+             WHERE titular_id = ?1 AND rol_fiscal = ?2 AND activa = 1 \
+             AND SUBSTR(codigo, -2) = ?3 ORDER BY codigo LIMIT 1",
+            params![titular_id, rol_fiscal, sufijo],
+            |r| r.get::<_, String>(0),
+        ) {
+            return codigo;
+        }
+    }
+    fallback.to_string()
 }
 
 /// Genera (si la contabilidad está activa para el titular) un asiento

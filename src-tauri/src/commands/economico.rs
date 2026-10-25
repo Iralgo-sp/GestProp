@@ -507,21 +507,24 @@ pub fn emitir_factura(id: i64, fecha_emision: Option<String>, app: tauri::AppHan
     // Los importes negativos (factura rectificativa en abono) se colocan
     // automáticamente en el lado contrario — ver ApunteNuevo::con_signo.
     {
-        use crate::commands::contabilidad::{generar_asiento_automatico, ApunteNuevo};
-        let (base_total, cuota_iva_total, retencion_total, total): (i64, i64, i64, i64) = conn.query_row(
-            "SELECT base_total, cuota_iva_total, retencion_total, total FROM factura WHERE id = ?1",
-            params![id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        use crate::commands::contabilidad::{generar_asiento_automatico, ApunteNuevo, resolver_cuenta_iva};
+        let (base_total, cuota_iva_total, retencion_total, total, iva_contrato): (i64, i64, i64, i64, Option<i64>) = conn.query_row(
+            "SELECT f.base_total, f.cuota_iva_total, f.retencion_total, f.total,
+                    c.iva_defecto
+             FROM factura f LEFT JOIN contrato c ON c.id = f.contrato_id WHERE f.id = ?1",
+            params![id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
         )?;
         let cuenta_cliente = codigo_cuenta_cliente(&conn, titular_id, id)?;
         let cuenta_ingresos = crate::commands::contratos::resolver_cuenta_ingresos_contrato(&conn, titular_id, id)
             .unwrap_or_else(|| "752".to_string());
+        let cuenta_iva_rep = resolver_cuenta_iva(&conn, titular_id, "iva_repercutido", iva_contrato, "477");
         generar_asiento_automatico(
             &conn, titular_id, &fecha, &format!("Emisión factura {}", numero_completo), "factura", "factura", id,
             vec![
                 ApunteNuevo::con_signo(&cuenta_cliente, total, true),
                 ApunteNuevo::con_signo("473", retencion_total, true),
                 ApunteNuevo::con_signo(&cuenta_ingresos, base_total, false),
-                ApunteNuevo::con_signo("477", cuota_iva_total, false),
+                ApunteNuevo::con_signo(&cuenta_iva_rep, cuota_iva_total, false),
             ],
         )?;
     }
@@ -1604,11 +1607,15 @@ pub fn registrar_gasto(data: GastoInput, state: State<DbState>) -> Result<GastoL
             params![cuenta_id, titular_id], |r| r.get(0),
         )?;
         let cuenta_acreedor = codigo_cuenta_acreedor(&conn, titular_id, data.proveedor_id)?;
+        let iva_proveedor: Option<i64> = data.proveedor_id.and_then(|pid|
+            conn.query_row("SELECT iva_defecto FROM proveedor WHERE id = ?1", params![pid], |r| r.get(0)).ok().flatten()
+        );
+        let cuenta_iva_sop = crate::commands::contabilidad::resolver_cuenta_iva(&conn, titular_id, "iva_soportado", iva_proveedor, "472");
         generar_asiento_automatico(
             &conn, titular_id, &fecha_asiento, &format!("Gasto {}", codigo), "gasto", "gasto", gasto_id,
             vec![
                 ApunteNuevo::con_signo(&cuenta_gasto, base_total, true),
-                ApunteNuevo::con_signo("472", iva_total, true),
+                ApunteNuevo::con_signo(&cuenta_iva_sop, iva_total, true),
                 ApunteNuevo::con_signo(&cuenta_acreedor, total, false),
                 ApunteNuevo::con_signo("4751", ret, false),
             ],
@@ -1685,13 +1692,17 @@ pub fn contabilizar_gasto(id: i64, cuenta_contable_id: Option<i64>, state: State
         _ => conn.query_row("SELECT date('now')", [], |r| r.get(0))?,
     };
 
-    use crate::commands::contabilidad::{generar_asiento_automatico, ApunteNuevo};
+    use crate::commands::contabilidad::{generar_asiento_automatico, ApunteNuevo, resolver_cuenta_iva};
     let cuenta_acreedor = codigo_cuenta_acreedor(&conn, titular_id, proveedor_id)?;
+    let iva_proveedor: Option<i64> = proveedor_id.and_then(|pid|
+        conn.query_row("SELECT iva_defecto FROM proveedor WHERE id = ?1", params![pid], |r| r.get(0)).ok().flatten()
+    );
+    let cuenta_iva_sop = resolver_cuenta_iva(&conn, titular_id, "iva_soportado", iva_proveedor, "472");
     generar_asiento_automatico(
         &conn, titular_id, &fecha_asiento, &format!("Gasto {}", codigo), "gasto", "gasto", id,
         vec![
             ApunteNuevo::con_signo(&cuenta_codigo, base + iva_no_deducible, true),
-            ApunteNuevo::con_signo("472", iva_deducible, true),
+            ApunteNuevo::con_signo(&cuenta_iva_sop, iva_deducible, true),
             ApunteNuevo::con_signo(&cuenta_acreedor, total, false),
             ApunteNuevo::con_signo("4751", retencion, false),
         ],

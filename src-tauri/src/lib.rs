@@ -194,6 +194,7 @@ pub fn run() {
             commands::contabilidad::crear_cuenta_contable,
             commands::contabilidad::actualizar_cuenta_contable,
             commands::contabilidad::archivar_cuenta_contable,
+            commands::contabilidad::restaurar_cuenta_contable,
             commands::contabilidad::eliminar_cuenta_contable,
             commands::contabilidad::listar_apuntes_cuenta,
             commands::contabilidad::activar_contabilidad,

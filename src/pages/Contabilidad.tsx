@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useRef, forwardRef, useImperativeHandle, Fragment } from 'react';
-import { Plus, Trash2, Download, ChevronDown, ChevronUp, Ban, PencilLine, Archive, Minus, Check, X } from 'lucide-react';
+import { Plus, Trash2, Download, ChevronDown, ChevronUp, Ban, PencilLine, Archive, ArchiveRestore, Minus, Check, X } from 'lucide-react';
 import { save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/button';
@@ -122,6 +122,8 @@ function LibroDiarioTab({ titularId }: { titularId: number }) {
   const [conceptoTexto, setConceptoTexto] = useState('');
   const [editandoApunteId, setEditandoApunteId] = useState<number | null>(null);
   const [conceptoLineaTexto, setConceptoLineaTexto] = useState('');
+  const [editandoCuentaApunteId, setEditandoCuentaApunteId] = useState<number | null>(null);
+  const [cuentaApunteValue, setCuentaApunteValue] = useState<number | ''>('');
   const [cuentasPlan, setCuentasPlan] = useState<CuentaContableItem[]>([]);
   const [editandoApuntes, setEditandoApuntes] = useState(false);
   const [apuntesEdit, setApuntesEdit] = useState<ApunteEdit[]>([]);
@@ -144,7 +146,7 @@ function LibroDiarioTab({ titularId }: { titularId: number }) {
   useEffect(() => { load(); }, [load]);
 
   async function toggleExpand(a: AsientoListItem) {
-    setEditandoConcepto(false); setEditandoApunteId(null); setEditandoApuntes(false);
+    setEditandoConcepto(false); setEditandoApunteId(null); setEditandoCuentaApunteId(null); setEditandoApuntes(false);
     if (expandedId === a.id) { setExpandedId(null); setDetalle(null); return; }
     setExpandedId(a.id);
     try { setDetalle(await api.obtenerAsiento(a.id)); }
@@ -228,6 +230,17 @@ function LibroDiarioTab({ titularId }: { titularId: number }) {
     try {
       await api.actualizarConceptoApunte(apunteId, conceptoLineaTexto.trim() || null);
       setEditandoApunteId(null);
+      setDetalle(await api.obtenerAsiento(asientoId));
+    } catch (e: any) {
+      await message(e?.mensaje ?? String(e), { title: 'No se pudo guardar', kind: 'error' });
+    }
+  }
+
+  async function handleGuardarCuentaApunte(asientoId: number, ap: { id: number; debe: number; haber: number; concepto_linea: string | null }) {
+    if (cuentaApunteValue === '') return;
+    try {
+      await api.actualizarApunte(ap.id, { cuenta_id: cuentaApunteValue, debe: ap.debe, haber: ap.haber, concepto_linea: ap.concepto_linea ?? null });
+      setEditandoCuentaApunteId(null);
       setDetalle(await api.obtenerAsiento(asientoId));
     } catch (e: any) {
       await message(e?.mensaje ?? String(e), { title: 'No se pudo guardar', kind: 'error' });
@@ -456,7 +469,40 @@ function LibroDiarioTab({ titularId }: { titularId: number }) {
                           <tbody>
                             {detalle.apuntes.map(ap => (
                               <tr key={ap.id}>
-                                <td className="py-1 pr-3 font-mono text-[#e6edf3]">{ap.cuenta_codigo} — {ap.cuenta_nombre}</td>
+                                <td className="py-1 pr-3 font-mono text-[#e6edf3]">
+                                  {editandoCuentaApunteId === ap.id ? (
+                                    <div className="flex items-center gap-1.5">
+                                      <Select
+                                        value={String(cuentaApunteValue)}
+                                        onChange={e => setCuentaApunteValue(Number(e.target.value))}
+                                        className="h-7 flex-1 text-[13px]"
+                                      >
+                                        {cuentasPlan.map(c => (
+                                          <SelectOption key={c.id} value={String(c.id)}>{c.codigo} — {c.nombre}</SelectOption>
+                                        ))}
+                                      </Select>
+                                      <button onClick={() => handleGuardarCuentaApunte(detalle.id, ap)} title="Guardar" className="text-[#3fb950] hover:text-[#56d364]">
+                                        <Check size={14} />
+                                      </button>
+                                      <button onClick={() => setEditandoCuentaApunteId(null)} title="Cancelar" className="text-[#8b949e] hover:text-[#e6edf3]">
+                                        <X size={14} />
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <span className="group/cuenta inline-flex items-center gap-1">
+                                      {ap.cuenta_codigo} — {ap.cuenta_nombre}
+                                      {detalle.estado !== 'anulado' && (
+                                        <button
+                                          onClick={() => { setEditandoCuentaApunteId(ap.id); setCuentaApunteValue(ap.cuenta_id); }}
+                                          title="Cambiar cuenta"
+                                          className="flex h-5 w-5 items-center justify-center rounded text-[#484f58] opacity-0 group-hover/cuenta:opacity-100 hover:bg-[#21262d] hover:text-[#e6edf3] transition-opacity"
+                                        >
+                                          <PencilLine size={11} />
+                                        </button>
+                                      )}
+                                    </span>
+                                  )}
+                                </td>
                                 <td className="py-1 pr-3 text-[#8b949e]">
                                   {editandoApunteId === ap.id ? (
                                     <div className="flex items-center gap-1.5">
@@ -608,6 +654,11 @@ const PlanCuentasTab = forwardRef<{ openNew: () => void }, { titularId: number }
     catch (e: any) { await message(e?.mensaje ?? String(e), { title: 'No se pudo archivar', kind: 'error' }); }
   }
 
+  async function handleRestaurar(c: CuentaContableItem) {
+    try { await api.restaurarCuenta(c.id); await load(); }
+    catch (e: any) { await message(e?.mensaje ?? String(e), { title: 'No se pudo restaurar', kind: 'error' }); }
+  }
+
   async function handleEliminar(c: CuentaContableItem) {
     const ok = await confirm(`¿Eliminar definitivamente la cuenta ${c.codigo} — ${c.nombre}?`, { title: 'Eliminar cuenta', kind: 'warning' });
     if (!ok) return;
@@ -659,9 +710,13 @@ const PlanCuentasTab = forwardRef<{ openNew: () => void }, { titularId: number }
                     <button onClick={() => openEdit(c)} title="Editar" className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]">
                       <PencilLine size={14} />
                     </button>
-                    {c.activa && (
+                    {c.activa ? (
                       <button onClick={() => handleArchivar(c)} title="Archivar" className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
                         <Archive size={14} />
+                      </button>
+                    ) : (
+                      <button onClick={() => handleRestaurar(c)} title="Restaurar" className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#3fb950]/10 hover:text-[#3fb950]">
+                        <ArchiveRestore size={14} />
                       </button>
                     )}
                     <button onClick={() => handleEliminar(c)} title="Eliminar definitivamente" className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">

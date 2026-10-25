@@ -1195,6 +1195,7 @@ export const contabilidad = {
   actualizarCuenta: (id: number, data: CuentaContableInput) =>
     invoke<void>('actualizar_cuenta_contable', { id, data }),
   archivarCuenta: (id: number) => invoke<void>('archivar_cuenta_contable', { id }),
+  restaurarCuenta: (id: number) => invoke<void>('restaurar_cuenta_contable', { id }),
   eliminarCuenta: (id: number) => invoke<void>('eliminar_cuenta_contable', { id }),
   extractoCuenta: (cuentaId: number, desde?: string, hasta?: string) =>
     invoke<ApunteExtractoItem[]>('listar_apuntes_cuenta', { cuentaId, desde: desde ?? null, hasta: hasta ?? null }),
