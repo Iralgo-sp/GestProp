@@ -295,10 +295,11 @@ pub fn generar_asiento_automatico(
                 ap.cuenta_codigo
             ),
         })?;
+        let concepto_apunte = ap.concepto_linea.as_deref().unwrap_or(concepto);
         conn.execute(
             "INSERT INTO apunte_contable (asiento_id, cuenta_id, debe, haber, concepto_linea, orden)
              VALUES (?1,?2,?3,?4,?5,?6)",
-            params![asiento_id, cuenta_id, ap.debe, ap.haber, ap.concepto_linea, pos as i64],
+            params![asiento_id, cuenta_id, ap.debe, ap.haber, concepto_apunte, pos as i64],
         )?;
     }
     Ok(Some(asiento_id))

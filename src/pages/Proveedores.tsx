@@ -15,6 +15,8 @@ import { useTitular } from '@/context/TitularContext';
 import { validarIban, tipoDocumento, validarNif, validarCif } from '@/lib/validaciones';
 import { abrirEnVentana } from '@/lib/popout';
 import { cleanNif, formatNif, cleanIban, formatIban } from '@/lib/utils';
+import { useSort } from '@/hooks/useSort';
+import { SortTh } from '@/components/ui/SortTh';
 
 const BLANK: Partial<ProveedorInput> = {
   tipo: 'empresa',
@@ -60,6 +62,7 @@ export function ProveedoresPage() {
     return !q || i.nombre.toLowerCase().includes(q) || i.codigo.toLowerCase().includes(q) ||
       (i.nif ?? '').toLowerCase().includes(q) || (i.nombre_comercial ?? '').toLowerCase().includes(q);
   });
+  const { sorted, sortField, sortDir, onSort } = useSort(filtered);
 
   function openNew() {
     setEditing(null); setForm(BLANK); setErrors({}); setTab('general');
@@ -229,13 +232,17 @@ export function ProveedoresPage() {
           <table className="w-full text-[16px]">
             <thead>
               <tr className="border-b border-[#30363d] text-left">
-                {['Código','Nombre','NIF','Contacto','IBAN','Plazo',''].map((h, i) => (
-                  <th key={h} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" style={i === 0 ? { paddingLeft: '32px' } : undefined}>{h}</th>
-                ))}
+                {(['Código','Nombre','NIF','Contacto','IBAN','Plazo',''] as const).map((h, i) => {
+                  const keys = ['codigo','nombre','nif',null,'iban','plazo_pago_dias',null];
+                  return <SortTh key={h||'actions'} label={h} sortKey={keys[i]} current={sortField} dir={sortDir} onSort={onSort}
+                    className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]"
+                    style={i === 0 ? { paddingLeft: '32px' } : undefined}
+                  />;
+                })}
               </tr>
             </thead>
             <tbody>
-              {filtered.map(p => (
+              {sorted.map(p => (
                 <tr key={p.id} className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
                   <td className="px-8 py-3" style={{ paddingLeft: '32px' }}><span className="font-mono text-[15px] text-[#8b949e]">{p.codigo}</span></td>
                   <td className="px-8 py-3">

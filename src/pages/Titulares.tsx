@@ -13,6 +13,8 @@ import { titulares as api, contabilidad as apiContabilidad } from '@/api';
 import type { Titular } from '@/types';
 import { useTitular } from '@/context/TitularContext';
 import { tipoDocumento, validarNif, validarCif } from '@/lib/validaciones';
+import { useSort } from '@/hooks/useSort';
+import { SortTh } from '@/components/ui/SortTh';
 import { cleanNif, formatNif } from '@/lib/utils';
 
 
@@ -255,7 +257,7 @@ export function TitularesPage() {
 // ── Lista ─────────────────────────────────────────────────────
 
 function TitularList({
-  items, onEdit, onArchivar, onDesarchivar, onEliminar, archived = false,
+  items: rawItems, onEdit, onArchivar, onDesarchivar, onEliminar, archived = false,
 }: {
   items:          Titular[];
   onEdit:         (t: Titular) => void;
@@ -264,20 +266,21 @@ function TitularList({
   onEliminar:     (t: Titular) => void;
   archived?:      boolean;
 }) {
+  const { sorted, sortField, sortDir, onSort } = useSort(rawItems);
   return (
     <table className="w-full text-[16px]">
       <thead>
         <tr className="border-b border-[#30363d] text-left">
-          <th className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" style={{ paddingLeft: '32px' }}>Código</th>
-          <th className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">Nombre</th>
-          <th className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">NIF</th>
-          <th className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">Contacto</th>
-          <th className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">IVA</th>
+          <SortTh label="Código"   sortKey="codigo"      current={sortField} dir={sortDir} onSort={onSort} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" style={{ paddingLeft: '32px' }} />
+          <SortTh label="Nombre"   sortKey="nombre"      current={sortField} dir={sortDir} onSort={onSort} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" />
+          <SortTh label="NIF"      sortKey="nif"         current={sortField} dir={sortDir} onSort={onSort} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" />
+          <SortTh label="Contacto" sortKey="email"       current={sortField} dir={sortDir} onSort={onSort} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" />
+          <SortTh label="IVA"      sortKey="regimen_iva" current={sortField} dir={sortDir} onSort={onSort} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" />
           <th className="px-8 py-2.5 w-20"></th>
         </tr>
       </thead>
       <tbody>
-        {items.map(t => (
+        {sorted.map(t => (
           <tr key={t.id} className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
             <td className="px-8 py-3" style={{ paddingLeft: '32px' }}>
               <span className="font-mono text-[15px] text-[#8b949e]">{t.codigo}</span>

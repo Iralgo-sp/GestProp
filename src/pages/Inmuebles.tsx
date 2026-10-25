@@ -1,4 +1,4 @@
-﻿import { useEffect, useState, useCallback } from 'react';
+﻿import React, { useEffect, useState, useCallback } from 'react';
 import {
   Building2, Plus, Search, PencilLine, Archive, ArchiveRestore, Trash2,
   MapPin, Ruler, Filter, AlertTriangle, CheckCircle2,
@@ -18,6 +18,8 @@ import { fDate } from '@/lib/utils';
 import { DocumentosBtn } from '@/components/ui/documentos-panel';
 import type { Inmueble, InmuebleInput, EstadoOcupacion, TipoInmueble, Proveedor } from '@/types';
 import { useTitular } from '@/context/TitularContext';
+import { useSort } from '@/hooks/useSort';
+import { SortTh } from '@/components/ui/SortTh';
 
 // ── Badges de estado ──────────────────────────────────────────
 
@@ -107,6 +109,7 @@ export function InmueblesPage() {
       (i.estado_ocupacion ?? 'disponible') === filtroEstado;
     return matchText && matchEstado;
   });
+  const { sorted, sortField, sortDir, onSort } = useSort(filtered);
 
   // ── Abrir diálogo ──────────────────────────────────────────
   function openNew() {
@@ -338,17 +341,24 @@ export function InmueblesPage() {
           <table className="w-full text-[16px]">
             <thead>
               <tr className="border-b border-[#30363d] text-left">
-                <th className="px-4 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" style={{ paddingLeft: '32px' }}>Código</th>
-                <th className="px-4 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">Dirección</th>
-                <th className="px-4 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">Tipo</th>
-                <th className="px-4 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">Municipio</th>
-                <th className="px-4 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">Sup.</th>
-                <th className="px-4 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">Estado</th>
+                {([
+                  ['Código',    'codigo',            { paddingLeft: '32px' }],
+                  ['Dirección', 'direccion',          undefined],
+                  ['Tipo',      'tipo',               undefined],
+                  ['Municipio', 'municipio',          undefined],
+                  ['Sup.',      'superficie_util_m2', undefined],
+                  ['Estado',    'estado_ocupacion',   undefined],
+                ] as [string, string, React.CSSProperties | undefined][]).map(([label, key, style]) => (
+                  <SortTh key={label} label={label} sortKey={key} current={sortField} dir={sortDir} onSort={onSort}
+                    className="px-4 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]"
+                    style={style}
+                  />
+                ))}
                 <th className="px-4 py-2.5 w-20"></th>
               </tr>
             </thead>
             <tbody>
-              {filtered.map(item => (
+              {sorted.map(item => (
                 <InmuebleRow
                   key={item.id}
                   item={item}

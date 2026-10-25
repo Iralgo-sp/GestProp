@@ -14,6 +14,8 @@ import {
 import type { Proveedor } from '@/types';
 import { useTitular } from '@/context/TitularContext';
 import { eur, fDate } from '@/lib/utils';
+import { useSort } from '@/hooks/useSort';
+import { SortTh } from '@/components/ui/SortTh';
 
 const MEDIO_LABEL: Record<string, string> = {
   transferencia: 'Transferencia',
@@ -141,6 +143,9 @@ export function PagosPage() {
       || (g.numero_documento ?? '').toLowerCase().includes(q);
   });
 
+  const { sorted: sortedPendientes, sortField: sfPend, sortDir: sdPend, onSort: osPend } = useSort(gastosFiltrados);
+  const { sorted: sortedHistorial,  sortField: sfHist, sortDir: sdHist, onSort: osHist } = useSort(filtered);
+
   const totalPendienteGastos = gastosPendientes.reduce((s, g) => s + g.pendiente, 0);
 
   return (
@@ -182,13 +187,17 @@ export function PagosPage() {
                 <table className="w-full text-[16px]">
                   <thead>
                     <tr className="border-b border-[#30363d] text-left">
-                      {['Proveedor', 'Descripción / N.º doc.', 'Fecha doc.', 'Vencimiento', 'Total', 'Pendiente', ''].map((h, i) => (
-                        <th key={h || i} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" style={i === 0 ? { paddingLeft: '32px' } : undefined}>{h}</th>
-                      ))}
+                      {(['Proveedor', 'Descripción / N.º doc.', 'Fecha doc.', 'Vencimiento', 'Total', 'Pendiente', ''] as const).map((h, i) => {
+                        const keys = ['proveedor_nombre','descripcion','fecha_documento','fecha_vencimiento','total','pendiente',null];
+                        return <SortTh key={h||'actions'} label={h} sortKey={keys[i]} current={sfPend} dir={sdPend} onSort={osPend}
+                          className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]"
+                          style={i === 0 ? { paddingLeft: '32px' } : undefined}
+                        />;
+                      })}
                     </tr>
                   </thead>
                   <tbody>
-                    {gastosFiltrados.map(g => (
+                    {sortedPendientes.map(g => (
                       <tr key={g.id} className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
                         <td className="px-8 py-3 font-medium text-[#e6edf3]" style={{ paddingLeft: '32px' }}>{g.proveedor_nombre ?? <span className="text-[#484f58]">—</span>}</td>
                         <td className="px-8 py-3 max-w-[220px]">
@@ -228,13 +237,17 @@ export function PagosPage() {
                 <table className="w-full text-[16px]">
                   <thead>
                     <tr className="border-b border-[#30363d] text-left">
-                      {['Código', 'Fecha', 'Importe', 'Medio', 'Proveedor', 'Pendiente', 'Estado', ''].map((h, i) => (
-                        <th key={h || i} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" style={i === 0 ? { paddingLeft: '32px' } : undefined}>{h}</th>
-                      ))}
+                      {(['Código', 'Fecha', 'Importe', 'Medio', 'Proveedor', 'Pendiente', 'Estado', ''] as const).map((h, i) => {
+                        const keys = ['codigo','fecha','importe','medio','proveedor_nombre','pendiente','estado',null];
+                        return <SortTh key={h||'actions'} label={h} sortKey={keys[i]} current={sfHist} dir={sdHist} onSort={osHist}
+                          className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]"
+                          style={i === 0 ? { paddingLeft: '32px' } : undefined}
+                        />;
+                      })}
                     </tr>
                   </thead>
                   <tbody>
-                    {filtered.map(p => (
+                    {sortedHistorial.map(p => (
                       <tr key={p.id} className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
                         <td className="px-8 py-3" style={{ paddingLeft: '32px' }}><span className="font-mono text-[15px] text-[#8b949e]">{p.codigo}</span></td>
                         <td className="px-8 py-3 text-[#8b949e]">{fDate(p.fecha)}</td>

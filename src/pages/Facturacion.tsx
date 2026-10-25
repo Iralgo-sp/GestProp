@@ -12,6 +12,8 @@ import {
   type FacturaDetalle, type FacturaLineaItem,
 } from '@/api';
 import { eur, fDate } from '@/lib/utils';
+import { useSort } from '@/hooks/useSort';
+import { SortTh } from '@/components/ui/SortTh';
 import { useTitular } from '@/context/TitularContext';
 
 // ── Tipo local (FacturaListItem del backend) ──────────────────
@@ -118,6 +120,7 @@ export function FacturacionPage() {
     const matchEstado = !filtroEstado || i.estado === filtroEstado;
     return matchText && matchEstado;
   });
+  const { sorted, sortField, sortDir, onSort } = useSort(filtered);
 
   const ESTADOS = [
     { key: '',             label: 'Todas' },
@@ -164,15 +167,17 @@ export function FacturacionPage() {
           <table className="w-full text-[16px]">
             <thead>
               <tr className="border-b border-[#30363d] text-left">
-                {['Número','Fecha emisión','Período','Inmueble / Arrendatario','Importe','Pendiente','Estado',''].map((h, i) => (
-                  <th key={h} className={`px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58] ${
-                    h === 'Importe' || h === 'Pendiente' ? 'text-right' : ''
-                  }`} style={i === 0 ? { paddingLeft: '32px' } : h === 'Estado' ? { paddingLeft: '48px' } : undefined}>{h}</th>
-                ))}
+                {(['Número','Fecha emisión','Período','Inmueble / Arrendatario','Importe','Pendiente','Estado',''] as const).map((h, i) => {
+                  const keys = ['numero_completo','fecha_emision',null,'arrendatario_nombre','total','pendiente','estado',null];
+                  return <SortTh key={h||'actions'} label={h} sortKey={keys[i]} current={sortField} dir={sortDir} onSort={onSort}
+                    className={`px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58] ${h === 'Importe' || h === 'Pendiente' ? 'text-right' : ''}`}
+                    style={i === 0 ? { paddingLeft: '32px' } : h === 'Estado' ? { paddingLeft: '48px' } : undefined}
+                  />;
+                })}
               </tr>
             </thead>
             <tbody>
-              {filtered.map(f => {
+              {sorted.map(f => {
                 const vencida = f.pendiente > 0 && f.fecha_vencimiento && f.fecha_vencimiento < new Date().toISOString().slice(0,10);
                 return (
                   <tr key={f.id} onClick={() => setSelectedId(f.id)}

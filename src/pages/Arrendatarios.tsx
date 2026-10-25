@@ -17,6 +17,8 @@ import { cleanNif, formatNif, cleanIban, formatIban } from '@/lib/utils';
 import { tipoDocumento, validarNif, validarCif, validarIban } from '@/lib/validaciones';
 import { DocumentosBtn } from '@/components/ui/documentos-panel';
 import { useTitular } from '@/context/TitularContext';
+import { useSort } from '@/hooks/useSort';
+import { SortTh } from '@/components/ui/SortTh';
 import { abrirEnVentana } from '@/lib/popout';
 import type { Arrendatario } from '@/types';
 
@@ -68,6 +70,7 @@ export function ArrendatariosPage() {
       (i.nif ?? '').toLowerCase().includes(q) ||
       (i.email ?? '').toLowerCase().includes(q);
   });
+  const { sorted, sortField, sortDir, onSort } = useSort(filtered);
 
   function openNew() {
     setEditing(null);
@@ -273,16 +276,16 @@ export function ArrendatariosPage() {
           <table className="w-full text-[16px]">
             <thead>
               <tr className="border-b border-[#30363d] text-left">
-                <th className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" style={{ paddingLeft: '32px' }}>Código</th>
-                <th className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">Nombre</th>
-                <th className="pl-4 pr-6 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">NIF</th>
-                <th className="pl-4 pr-6 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]">Contacto</th>
-                <th className="pl-4 pr-2 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58] text-center w-28">Tipo</th>
+                <SortTh label="Código"   sortKey="codigo"       current={sortField} dir={sortDir} onSort={onSort} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" style={{ paddingLeft: '32px' }} />
+                <SortTh label="Nombre"   sortKey="nombre"       current={sortField} dir={sortDir} onSort={onSort} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" />
+                <SortTh label="NIF"      sortKey="nif"          current={sortField} dir={sortDir} onSort={onSort} className="pl-4 pr-6 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" />
+                <SortTh label="Contacto" sortKey="email"        current={sortField} dir={sortDir} onSort={onSort} className="pl-4 pr-6 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" />
+                <SortTh label="Tipo"     sortKey="tipo_persona" current={sortField} dir={sortDir} onSort={onSort} className="pl-4 pr-2 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58] text-center w-28" />
                 <th className="pl-4 pr-6 py-2.5 w-36"></th>
               </tr>
             </thead>
             <tbody>
-              {filtered.map(a => (
+              {sorted.map(a => (
                 <tr key={a.id} className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
                   <td className="px-8 py-3" style={{ paddingLeft: '32px' }}>
                     <span className="font-mono text-[15px] text-[#8b949e]">{a.codigo}</span>
@@ -309,7 +312,7 @@ export function ArrendatariosPage() {
                   <td className="pl-4 pr-2 py-3 text-center w-28">
                     <div className="flex flex-col items-center gap-1.5">
                       <Badge variant="muted">{a.tipo_persona === 'juridica' ? 'Jurídica' : 'Física'}</Badge>
-                      {a.es_empresario && <Badge variant="default">Empresario</Badge>}
+                      {a.es_empresario && a.tipo_persona === 'fisica' && <Badge variant="default">Empresario</Badge>}
                     </div>
                   </td>
                   <td className="pl-4 pr-6 py-3">

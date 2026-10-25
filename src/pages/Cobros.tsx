@@ -13,6 +13,8 @@ import {
 } from '@/api';
 import { useTitular } from '@/context/TitularContext';
 import { eur, fDate } from '@/lib/utils';
+import { useSort } from '@/hooks/useSort';
+import { SortTh } from '@/components/ui/SortTh';
 
 const MEDIO_LABEL: Record<string, string> = {
   transferencia: 'Transferencia',
@@ -85,6 +87,9 @@ export function CobrosPage() {
     c.codigo.toLowerCase().includes(q) ||
     (c.referencia ?? '').toLowerCase().includes(q));
 
+  const { sorted: sortedFacturas,  sortField: sfFact, sortDir: sdFact, onSort: osFact } = useSort(facturasFiltradas);
+  const { sorted: sortedCobros, sortField: sfCobros, sortDir: sdCobros, onSort: osCobros } = useSort(cobrosFiltrados);
+
   const totalPendiente = facturasFiltradas.reduce((s, f) => s + f.pendiente, 0);
 
   return (
@@ -117,13 +122,17 @@ export function CobrosPage() {
                 <table className="w-full text-[16px]">
                   <thead>
                     <tr className="border-b border-[#30363d] text-left">
-                      {['Número','Vencimiento','Inmueble / Arrendatario','Importe','Pendiente',''].map((h, i) => (
-                        <th key={h} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" style={i === 0 ? { paddingLeft: '32px' } : undefined}>{h}</th>
-                      ))}
+                      {(['Número','Vencimiento','Inmueble / Arrendatario','Importe','Pendiente',''] as const).map((h, i) => {
+                        const keys = ['numero_completo','fecha_vencimiento','arrendatario_nombre','total','pendiente',null];
+                        return <SortTh key={h||'actions'} label={h} sortKey={keys[i]} current={sfFact} dir={sdFact} onSort={osFact}
+                          className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]"
+                          style={i === 0 ? { paddingLeft: '32px' } : undefined}
+                        />;
+                      })}
                     </tr>
                   </thead>
                   <tbody>
-                    {facturasFiltradas.map(f => {
+                    {sortedFacturas.map(f => {
                       const vencida = f.fecha_vencimiento && f.fecha_vencimiento < new Date().toISOString().slice(0, 10);
                       return (
                         <tr key={f.id} className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
@@ -158,13 +167,17 @@ export function CobrosPage() {
                 <table className="w-full text-[16px]">
                   <thead>
                     <tr className="border-b border-[#30363d] text-left">
-                      {['Código','Fecha','Importe','Medio','Referencia','Factura','Pendiente','Estado',''].map((h, i) => (
-                        <th key={h} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" style={i === 0 ? { paddingLeft: '32px' } : undefined}>{h}</th>
-                      ))}
+                      {(['Código','Fecha','Importe','Medio','Referencia','Factura','Pendiente','Estado',''] as const).map((h, i) => {
+                        const keys = ['codigo','fecha','importe','medio','referencia','factura_numero','pendiente','estado',null];
+                        return <SortTh key={h||'actions'} label={h} sortKey={keys[i]} current={sfCobros} dir={sdCobros} onSort={osCobros}
+                          className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]"
+                          style={i === 0 ? { paddingLeft: '32px' } : undefined}
+                        />;
+                      })}
                     </tr>
                   </thead>
                   <tbody>
-                    {cobrosFiltrados.map(c => (
+                    {sortedCobros.map(c => (
                       <tr key={c.id} className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
                         <td className="px-8 py-3" style={{ paddingLeft: '32px' }}><span className="font-mono text-[15px] text-[#8b949e]">{c.codigo}</span></td>
                         <td className="px-8 py-3 text-[#8b949e]">{fDate(c.fecha)}</td>

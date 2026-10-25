@@ -19,6 +19,8 @@ import {
 } from '@/api';
 import type { Inmueble, Arrendatario } from '@/types';
 import { useTitular } from '@/context/TitularContext';
+import { useSort } from '@/hooks/useSort';
+import { SortTh } from '@/components/ui/SortTh';
 import { eur, eurMc, finDeMes, fDate } from '@/lib/utils';
 import { DocumentosBtn } from '@/components/ui/documentos-panel';
 
@@ -62,7 +64,7 @@ const ESTADO_VARIANT: Record<string, 'ok'|'warn'|'default'|'muted'|'danger'> = {
 };
 
 const TIPO_LABEL: Record<string, string> = {
-  vivienda_habitual: 'Vivienda habitual',
+  vivienda_habitual: 'Vivienda',
   temporada:         'Temporada',
   uso_distinto:      'Uso distinto',
   garaje:            'Garaje',
@@ -263,7 +265,11 @@ export function ContratosPage() {
     if (!form.arrendatario_id) e.arrendatario_id = 'Selecciona un arrendatario';
     if (!form.fecha_inicio)   e.fecha_inicio   = 'La fecha de inicio es obligatoria';
     if (!form.renta_euros || Number(form.renta_euros) <= 0) e.renta_euros = 'La renta debe ser mayor que 0';
-    if (Object.keys(e).length > 0) { setErrors(e); return; }
+    if (Object.keys(e).length > 0) {
+      setErrors(e);
+      if (e.renta_euros && !e.inmueble_id && !e.arrendatario_id && !e.fecha_inicio) setDialogTab('renta');
+      return;
+    }
     setSaving(true);
     setSaveError(null);
     try {
@@ -532,13 +538,13 @@ function ContratoRow({
 }) {
   return (
     <tr className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
-      <td className={indent ? 'pr-8 py-3' : 'px-8 py-3'} style={{ paddingLeft: indent ? '44px' : '32px' }}>
+      <td className="px-2 py-3 text-center">
         <span className="font-mono text-[15px] text-[#8b949e]">{c.codigo}</span>
       </td>
-      <td className="px-8 py-3"><Badge variant="muted">{TIPO_LABEL[c.tipo] ?? c.tipo}</Badge></td>
-      <td className="px-8 py-3 max-w-[160px]">
+      <td className="py-3 text-center" style={{ paddingLeft: '8px', paddingRight: '8px' }}><Badge variant="muted">{TIPO_LABEL[c.tipo] ?? c.tipo}</Badge></td>
+      <td className="px-8 py-3 max-w-[160px] text-center">
         {c.inmueble_codigo && <p className="text-[14px] text-[#484f58]">{c.inmueble_codigo}</p>}
-        <p className="text-[#e6edf3] truncate flex items-center gap-1.5">
+        <p className="text-[#e6edf3] truncate flex items-center justify-center gap-1.5">
           <span className="truncate">{c.inmueble_nombre ?? c.inmueble_direccion ?? '—'}</span>
           {c.inmuebles_extra && (
             <span title={c.inmuebles_extra}>
@@ -548,8 +554,8 @@ function ContratoRow({
         </p>
       </td>
       <td className="px-8 py-3 text-[#e6edf3]">{c.arrendatario_nombre ?? '—'}</td>
-      <td className="px-8 py-3">
-        <div className="flex items-center gap-1.5 text-[15px] text-[#8b949e]">
+      <td className="py-3 text-center" style={{ paddingLeft: '8px', paddingRight: '8px' }}>
+        <div className="flex items-center justify-center gap-1.5 text-[15px] text-[#8b949e]">
           <Calendar size={13} className="opacity-50" />
           {fDate(c.fecha_inicio)}
           {(c.fecha_fin_prevista || c.fecha_fin_real) && (
@@ -557,13 +563,13 @@ function ContratoRow({
           )}
         </div>
       </td>
-      <td className="py-3 text-right text-[#e6edf3] font-medium tabular-nums" style={{ paddingLeft: '12px', paddingRight: '16px' }}>
+      <td className="py-3 text-center text-[#e6edf3] font-medium tabular-nums" style={{ paddingLeft: '4px', paddingRight: '4px' }}>
         {c.renta_importe != null ? eurMc(c.renta_importe) + '/mes' : '—'}
       </td>
       <td className="py-3 text-center" style={{ paddingLeft: '16px', paddingRight: '16px' }}>
         <Badge variant={ESTADO_VARIANT[c.estado] ?? 'muted'}>{ESTADO_LABEL[c.estado] ?? c.estado}</Badge>
       </td>
-      <td className="py-3 border-l border-[#21262d]" style={{ paddingLeft: '64px', paddingRight: '24px' }}>
+      <td className="py-3 border-l border-[#21262d]" style={{ paddingLeft: '16px', paddingRight: '24px' }}>
         <div className="flex items-center gap-1.5">
           <DocumentosBtn entidadTipo="contrato" entidadId={c.id} />
           <EditarContratoBtn item={c} onDone={onLoad} />
@@ -600,12 +606,13 @@ function ContratoTable({
   grouped?:   boolean;
 }) {
   if (items.length === 0) return null;
+  const { sorted, sortField, sortDir, onSort } = useSort(items);
 
   // Agrupar por arrendatario cuando se pide
   const groups: { key: string; nombre: string; contratos: ContratoItem[] }[] = [];
   if (grouped) {
     const seen = new Map<string, number>();
-    for (const c of items) {
+    for (const c of sorted) {
       const key = String(c.arrendatario_id ?? c.arrendatario_nombre ?? '__sin__');
       if (!seen.has(key)) { seen.set(key, groups.length); groups.push({ key, nombre: c.arrendatario_nombre ?? '—', contratos: [] }); }
       groups[seen.get(key)!].contratos.push(c);
@@ -620,30 +627,31 @@ function ContratoTable({
       <table className="w-full text-[16px]" style={{ tableLayout: 'fixed' }}>
         <colgroup>
           <col style={{ width: '9%' }} />
+          <col style={{ width: '10%' }} />
+          <col style={{ width: '16%' }} />
+          <col style={{ width: '15%' }} />
+          <col style={{ width: '11%' }} />
+          <col style={{ width: '13%' }} />
           <col style={{ width: '8%' }} />
-          <col style={{ width: '18%' }} />
-          <col style={{ width: '13%' }} />
-          <col style={{ width: '12%' }} />
-          <col style={{ width: '13%' }} />
-          <col style={{ width: '9%' }} />
           <col style={{ width: '18%' }} />
         </colgroup>
         <thead>
           <tr className="text-left">
-            {(['Código','Tipo','Inmueble','Arrendatario','Inicio','Renta','Estado',''] as const).map((h, i) => {
-              const pad =
-                i === 0 ? { paddingLeft: '32px', paddingRight: '32px' } :
-                i === 5 ? { paddingLeft: '12px', paddingRight: '16px' } :
-                i === 6 ? { paddingLeft: '16px', paddingRight: '16px' } :
-                i === 7 ? { paddingLeft: '64px', paddingRight: '24px' } :
-                { paddingLeft: '32px', paddingRight: '32px' };
-              return (
-                <th key={h}
-                  className={`py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58] truncate${i === 5 ? ' text-right' : ''}${i === 6 ? ' text-center' : ''}${i === 7 ? ' border-l border-[#21262d]' : ''}`}
-                  style={pad}
-                >{h}</th>
-              );
-            })}
+            {([
+              ['Código',       'codigo',             { paddingLeft: '32px', paddingRight: '32px' }],
+              ['Tipo',         'tipo',               { paddingLeft: '8px',  paddingRight: '8px'  }],
+              ['Inmueble',     'inmueble_nombre',    { paddingLeft: '32px', paddingRight: '32px' }],
+              ['Arrendatario', 'arrendatario_nombre',{ paddingLeft: '32px', paddingRight: '32px' }],
+              ['Inicio',       'fecha_inicio',       { paddingLeft: '8px',  paddingRight: '8px'  }],
+              ['Renta',        'renta_importe',      { paddingLeft: '4px',  paddingRight: '4px'  }],
+              ['Estado',       'estado',             { paddingLeft: '16px', paddingRight: '16px' }],
+              ['',             null,                 { paddingLeft: '16px', paddingRight: '24px' }],
+            ] as [string, string | null, React.CSSProperties][]).map(([h, key, pad], i) => (
+              <SortTh key={h || 'actions'} label={h} sortKey={key} current={sortField} dir={sortDir} onSort={onSort}
+                className={`py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58] text-center${i !== 0 ? ' truncate' : ''}${i === 7 ? ' border-l border-[#21262d]' : ''}`}
+                style={pad}
+              />
+            ))}
           </tr>
         </thead>
         <tbody>
@@ -672,7 +680,7 @@ function ContratoTable({
                 </tr>
               )}
             </React.Fragment>
-          )) : items.map(c => (
+          )) : sorted.map(c => (
             <ContratoRow key={c.id} c={c} onActivar={onActivar} onLoad={onLoad} onEliminar={onEliminar} />
           ))}
         </tbody>

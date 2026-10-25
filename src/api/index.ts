@@ -406,6 +406,7 @@ export interface GastoRegistrarInput {
   cuenta_contable_id?: number | null;
   notas?:            string | null;
   categoria_id?:     number | null;
+  inmueble_id?:      number | null;
 }
 
 /** Forma real devuelta por listar_gastos/registrar_gasto. */
@@ -451,6 +452,7 @@ export interface GastoDetalle {
   notas:             string | null;
   lineas:            GastoLineaItem[];
   categoria_id:      number | null;
+  inmueble_id:       number | null;
 }
 
 export const gastos = {

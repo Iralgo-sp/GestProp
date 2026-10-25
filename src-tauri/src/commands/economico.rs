@@ -1471,6 +1471,24 @@ pub struct GastoInput {
     pub cuenta_contable_id: Option<i64>,
     pub notas:             Option<String>,
     pub categoria_id:      Option<i64>,
+    pub inmueble_id:       Option<i64>,
+}
+
+/// Contrato activo para un inmueble en una fecha dada. Devuelve None si el
+/// inmueble está vacío en esa fecha o no tiene contratos activos.
+fn resolver_contrato_vigente(conn: &Connection, inmueble_id: i64, fecha: Option<&str>) -> Option<i64> {
+    let fecha_ref = fecha.filter(|f| !f.is_empty()).unwrap_or("9999-12-31");
+    conn.query_row(
+        "SELECT c.id FROM contrato c
+         JOIN contrato_inmueble ci ON ci.contrato_id = c.id
+         WHERE ci.inmueble_id = ?1
+           AND c.fecha_inicio <= ?2
+           AND c.fecha_fin_real IS NULL
+           AND c.estado = 'activo'
+         ORDER BY c.fecha_inicio DESC LIMIT 1",
+        params![inmueble_id, fecha_ref],
+        |r| r.get(0),
+    ).ok()
 }
 
 #[tauri::command]
@@ -1560,6 +1578,14 @@ pub fn registrar_gasto(data: GastoInput, state: State<DbState>) -> Result<GastoL
             "INSERT INTO gasto_linea (gasto_id, concepto, base, tipo_iva, cuota_iva, posicion)
              VALUES (?1,?2,?3,?4,?5,?6)",
             params![gasto_id, linea.concepto, linea.base, linea.tipo_iva, cuota, pos as i64],
+        )?;
+    }
+    if let Some(inm_id) = data.inmueble_id {
+        let contrato_id = resolver_contrato_vigente(&conn, inm_id, data.fecha_documento.as_deref());
+        conn.execute(
+            "INSERT OR REPLACE INTO gasto_imputacion (gasto_id, inmueble_id, importe, criterio, contrato_id)
+             VALUES (?1,?2,?3,'fijo',?4)",
+            params![gasto_id, inm_id, total, contrato_id],
         )?;
     }
 
@@ -1699,15 +1725,19 @@ pub struct GastoDetalle {
     pub notas:             Option<String>,
     pub lineas:            Vec<GastoLineaItem>,
     pub categoria_id:      Option<i64>,
+    pub inmueble_id:       Option<i64>,
 }
 
 #[tauri::command]
 pub fn obtener_gasto(id: i64, state: State<DbState>) -> Result<GastoDetalle, AppError> {
     let conn = state.0.lock().unwrap();
     let mut detalle: GastoDetalle = conn.query_row(
-        "SELECT id, tipo_documento, proveedor_id, numero_documento,
-                fecha_documento, fecha_vencimiento, descripcion, retencion, notas, categoria_id
-         FROM gasto WHERE id = ?1",
+        "SELECT g.id, g.tipo_documento, g.proveedor_id, g.numero_documento,
+                g.fecha_documento, g.fecha_vencimiento, g.descripcion, g.retencion, g.notas, g.categoria_id,
+                gi.inmueble_id
+         FROM gasto g
+         LEFT JOIN gasto_imputacion gi ON gi.gasto_id = g.id
+         WHERE g.id = ?1",
         [id],
         |row| Ok(GastoDetalle {
             id:                row.get(0)?,
@@ -1721,6 +1751,7 @@ pub fn obtener_gasto(id: i64, state: State<DbState>) -> Result<GastoDetalle, App
             notas:             row.get(8)?,
             lineas:            vec![],
             categoria_id:      row.get(9)?,
+            inmueble_id:       row.get(10)?,
         }),
     )?;
     let mut stmt = conn.prepare(
@@ -1765,6 +1796,15 @@ pub fn actualizar_gasto(id: i64, data: GastoInput, state: State<DbState>) -> Res
             "INSERT INTO gasto_linea (gasto_id, concepto, base, tipo_iva, cuota_iva, posicion)
              VALUES (?1,?2,?3,?4,?5,?6)",
             params![id, linea.concepto, linea.base, linea.tipo_iva, cuota, pos as i64],
+        )?;
+    }
+    conn.execute("DELETE FROM gasto_imputacion WHERE gasto_id = ?1", [id])?;
+    if let Some(inm_id) = data.inmueble_id {
+        let contrato_id = resolver_contrato_vigente(&conn, inm_id, data.fecha_documento.as_deref());
+        conn.execute(
+            "INSERT INTO gasto_imputacion (gasto_id, inmueble_id, importe, criterio, contrato_id)
+             VALUES (?1,?2,?3,'fijo',?4)",
+            params![id, inm_id, total, contrato_id],
         )?;
     }
     let codigo: String = conn.query_row(

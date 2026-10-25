@@ -12,15 +12,17 @@ import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/u
 import { confirm, message } from '@/components/ui/confirm-dialog';
 import {
   gastos as api, proveedores as apiProv, previsiones as apiPrev, documentos as apiDocs,
-  contabilidad as apiContabilidad, config as apiConfig,
+  contabilidad as apiContabilidad, config as apiConfig, inmuebles as apiInmuebles,
   type GastoRegistrarInput, type GastoLineaInput, type GastoListItem, type DocItem,
   type PrevisionListItem, type PrevisionInput, type PrevisionEdicion, type OcurrenciaPendiente,
   type GastoDetalle, type CuentaContableItem,
 } from '@/api';
 import { open as openFileDialog } from '@tauri-apps/plugin-dialog';
-import type { Proveedor, Categoria } from '@/types';
+import type { Proveedor, Categoria, Inmueble } from '@/types';
 import { useTitular } from '@/context/TitularContext';
 import { eur, fDate } from '@/lib/utils';
+import { useSort } from '@/hooks/useSort';
+import { SortTh } from '@/components/ui/SortTh';
 
 const TIPO_LABEL: Record<string, string> = {
   factura:             'Factura',
@@ -98,6 +100,7 @@ export function GastosPage() {
   const [saving, setSaving]         = useState(false);
   const [provList, setProvList]     = useState<Proveedor[]>([]);
   const [categoriasGasto, setCategoriasGasto] = useState<Categoria[]>([]);
+  const [inmuebleList, setInmuebleList] = useState<Inmueble[]>([]);
 
   const [form, setForm] = useState({
     tipo_documento:    'factura',
@@ -110,6 +113,7 @@ export function GastosPage() {
     cuenta_contable_id: '',
     notas:             '',
     categoria_id:      '',
+    inmueble_id:       '',
   });
 
   type LineaForm = { concepto: string; base: string; iva_pct: string };
@@ -129,6 +133,7 @@ export function GastosPage() {
   function openNew() {
     apiProv.listar().then(setProvList);
     apiConfig.categorias().then(cs => setCategoriasGasto(cs.filter(c => c.tipo === 'gasto'))).catch(() => {});
+    apiInmuebles.listar(activoId).then(setInmuebleList).catch(() => {});
     if (activoId && activo?.contabilidad_activa) {
       apiContabilidad.listarPlanCuentas(activoId).then(setCuentasContables).catch(() => {});
     } else {
@@ -139,6 +144,7 @@ export function GastosPage() {
       tipo_documento: 'factura', proveedor_id: '', numero_documento: '',
       fecha_documento: new Date().toISOString().slice(0, 10), fecha_vencimiento: '',
       descripcion: '', retencion_pct: '0', cuenta_contable_id: '', notas: '', categoria_id: '',
+      inmueble_id: '',
     });
     setLineas([{ ...LINEA_BLANK }]);
     setErrors({});
@@ -168,6 +174,7 @@ export function GastosPage() {
   async function openEdit(g: GastoListItem) {
     apiProv.listar().then(setProvList);
     apiConfig.categorias().then(cs => setCategoriasGasto(cs.filter(c => c.tipo === 'gasto'))).catch(() => {});
+    apiInmuebles.listar(activoId).then(setInmuebleList).catch(() => {});
     setEditingId(g.id);
     setErrors({});
     setDialogOpen(true);
@@ -186,6 +193,7 @@ export function GastosPage() {
         cuenta_contable_id: '',
         notas:             detalle.notas ?? '',
         categoria_id:      detalle.categoria_id != null ? String(detalle.categoria_id) : '',
+        inmueble_id:       detalle.inmueble_id != null ? String(detalle.inmueble_id) : '',
       });
       setLineas(
         detalle.lineas.length > 0
@@ -232,6 +240,7 @@ export function GastosPage() {
         cuenta_contable_id: form.cuenta_contable_id ? Number(form.cuenta_contable_id) : null,
         notas:             form.notas || null,
         categoria_id:      form.categoria_id ? Number(form.categoria_id) : null,
+        inmueble_id:       form.inmueble_id ? Number(form.inmueble_id) : null,
       };
       if (editingId !== null) {
         await api.actualizar(editingId, input);
@@ -294,6 +303,7 @@ export function GastosPage() {
       (i.descripcion ?? '').toLowerCase().includes(q) ||
       (i.numero_documento ?? '').toLowerCase().includes(q);
   });
+  const { sorted, sortField, sortDir, onSort } = useSort(filtered);
 
   const totalRegistrado = filtered
     .filter(i => i.estado === 'registrado')
@@ -348,13 +358,17 @@ export function GastosPage() {
               <table className="w-full text-[16px]">
                 <thead>
                   <tr className="border-b border-[#30363d] text-left">
-                    {['Código','Tipo','Fecha','Descripción','Base','IVA','Total','Pendiente','Estado',''].map((h, i) => (
-                      <th key={h+i} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" style={i === 0 ? { paddingLeft: '32px' } : undefined}>{h}</th>
-                    ))}
+                    {(['Código','Tipo','Fecha','Descripción','Base','IVA','Total','Pendiente','Estado',''] as const).map((h, i) => {
+                      const keys = ['codigo','tipo_documento','fecha_documento','descripcion','base','cuota_iva','total','pendiente','estado',null];
+                      return <SortTh key={h+i} label={h} sortKey={keys[i]} current={sortField} dir={sortDir} onSort={onSort}
+                        className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]"
+                        style={i === 0 ? { paddingLeft: '32px' } : undefined}
+                      />;
+                    })}
                   </tr>
                 </thead>
                 <tbody>
-                  {filtered.map(g => (
+                  {sorted.map(g => (
                     <tr key={g.id} className="border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
                       <td className="px-8 py-3" style={{ paddingLeft: '32px' }}><span className="font-mono text-[15px] text-[#8b949e]">{g.codigo}</span></td>
                       <td className="px-8 py-3"><Badge variant="muted">{TIPO_LABEL[g.tipo_documento] ?? g.tipo_documento}</Badge></td>
@@ -433,6 +447,16 @@ export function GastosPage() {
                   <option value="">— Sin categorizar —</option>
                   {categoriasGasto.map(c => (
                     <SelectOption key={c.id} value={String(c.id)}>{c.nombre}</SelectOption>
+                  ))}
+                </Select>
+
+                <Select label="Inmueble" value={form.inmueble_id}
+                  onChange={e => setForm(f => ({ ...f, inmueble_id: e.target.value }))}>
+                  <option value="">— Sin inmueble —</option>
+                  {inmuebleList.map(i => (
+                    <SelectOption key={i.id} value={String(i.id)}>
+                      {i.codigo}{i.direccion ? ` · ${i.direccion}` : ''}
+                    </SelectOption>
                   ))}
                 </Select>
 
@@ -597,7 +621,8 @@ export function GastosPage() {
 
 function PrevisionesPanel() {
   const { activoId } = useTitular();
-  const [previsiones, setPrevisiones] = useState<PrevisionListItem[]>([]);
+  const [previsionesRaw, setPrevisiones] = useState<PrevisionListItem[]>([]);
+  const { sorted: previsiones, sortField: sfPrev, sortDir: sdPrev, onSort: osPrev } = useSort(previsionesRaw);
   const [ocurrencias, setOcurrencias] = useState<OcurrenciaPendiente[]>([]);
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -772,9 +797,13 @@ function PrevisionesPanel() {
           <table className="w-full text-[16px]">
             <thead>
               <tr className="text-left">
-                {['Código','Descripción','Importe estimado','Periodicidad','Próximo aviso','Estado',''].map((h, i) => (
-                  <th key={h} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" style={i === 0 ? { paddingLeft: '32px' } : undefined}>{h}</th>
-                ))}
+                {(['Código','Descripción','Importe estimado','Periodicidad','Próximo aviso','Estado',''] as const).map((h, i) => {
+                  const keys = ['codigo','descripcion','importe_centimos','periodicidad','proximo_aviso','estado',null];
+                  return <SortTh key={h||'actions'} label={h} sortKey={keys[i]} current={sfPrev} dir={sdPrev} onSort={osPrev}
+                    className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]"
+                    style={i === 0 ? { paddingLeft: '32px' } : undefined}
+                  />;
+                })}
               </tr>
             </thead>
             <tbody>
