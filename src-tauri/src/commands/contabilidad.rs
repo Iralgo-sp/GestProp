@@ -71,6 +71,32 @@ pub fn listar_plan_cuentas(titular_id: i64, incluir_inactivas: Option<bool>, sta
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
+#[tauri::command]
+pub fn exportar_plan_cuentas_pdf(titular_id: i64, incluir_inactivas: Option<bool>, app: tauri::AppHandle, state: State<DbState>) -> Result<(), AppError> {
+    use tauri::Manager;
+    use tauri_plugin_opener::OpenerExt;
+
+    let conn = state.0.lock().unwrap();
+    let filtro = if incluir_inactivas.unwrap_or(false) { "" } else { "AND activa = 1" };
+    let sql = format!("SELECT {} FROM cuenta_contable WHERE titular_id = ?1 {} ORDER BY codigo", CUENTA_COLS, filtro);
+    let mut stmt = conn.prepare(&sql)?;
+    let items: Vec<CuentaContableItem> = stmt.query_map(params![titular_id], map_cuenta)?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let titular_nombre: Option<String> = conn.query_row(
+        "SELECT nombre FROM titular WHERE id = ?1", params![titular_id], |r| r.get(0),
+    ).ok();
+
+    let carpeta = app.path().app_data_dir()
+        .map_err(|e| AppError { codigo: "IO_ERROR".into(), mensaje: e.to_string() })?
+        .join("informes");
+
+    let ruta = crate::pdf::generar_pdf_plan_cuentas(&items, titular_nombre.as_deref(), &carpeta)?;
+
+    app.opener().open_path(ruta.to_string_lossy().to_string(), None::<String>)
+        .map_err(|e| AppError { codigo: "ERROR_ABRIR".into(), mensaje: e.to_string() })?;
+
+    Ok(())
+}
+
 fn validar_codigo_cuenta(codigo: &str) -> Result<(), AppError> {
     if codigo.is_empty() || codigo.len() > 8 || !codigo.chars().all(|c| c.is_ascii_digit()) {
         return Err(AppError {
@@ -156,22 +182,19 @@ pub struct ApunteExtractoItem {
     pub haber:      i64,
 }
 
-/// Extracto (movimientos) de una cuenta — para ver su historial al hacer
-/// clic sobre ella en el plan de cuentas. Incluye asientos anulados junto
-/// a su reversa (ambos visibles, se cancelan entre sí en el saldo).
-#[tauri::command]
-pub fn listar_apuntes_cuenta(cuenta_id: i64, desde: Option<String>, hasta: Option<String>, state: State<DbState>) -> Result<Vec<ApunteExtractoItem>, AppError> {
-    let conn = state.0.lock().unwrap();
-
+/// Movimientos de una cuenta (libro mayor) — usado tanto al hacer clic sobre
+/// ella en el plan de cuentas como al exportar su PDF. Incluye asientos
+/// anulados junto a su reversa (ambos visibles, se cancelan entre sí en el saldo).
+fn obtener_apuntes_cuenta(conn: &Connection, cuenta_id: i64, desde: Option<&str>, hasta: Option<&str>) -> rusqlite::Result<Vec<ApunteExtractoItem>> {
     let mut condiciones = vec!["ap.cuenta_id = ?1".to_string(), "a.estado != 'borrador'".to_string()];
     let mut valores: Vec<Box<dyn rusqlite::ToSql>> = vec![Box::new(cuenta_id)];
     if let Some(d) = desde.filter(|s| !s.is_empty()) {
         condiciones.push(format!("a.fecha >= ?{}", valores.len() + 1));
-        valores.push(Box::new(d));
+        valores.push(Box::new(d.to_string()));
     }
     if let Some(h) = hasta.filter(|s| !s.is_empty()) {
         condiciones.push(format!("a.fecha <= ?{}", valores.len() + 1));
-        valores.push(Box::new(h));
+        valores.push(Box::new(h.to_string()));
     }
 
     let sql = format!(
@@ -187,7 +210,42 @@ pub fn listar_apuntes_cuenta(cuenta_id: i64, desde: Option<String>, hasta: Optio
         asiento_id: r.get(0)?, fecha: r.get(1)?, numero: r.get(2)?, concepto: r.get(3)?,
         estado: r.get(4)?, debe: r.get(5)?, haber: r.get(6)?,
     }))?;
-    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    rows.collect::<rusqlite::Result<Vec<_>>>()
+}
+
+#[tauri::command]
+pub fn listar_apuntes_cuenta(cuenta_id: i64, desde: Option<String>, hasta: Option<String>, state: State<DbState>) -> Result<Vec<ApunteExtractoItem>, AppError> {
+    let conn = state.0.lock().unwrap();
+    Ok(obtener_apuntes_cuenta(&conn, cuenta_id, desde.as_deref(), hasta.as_deref())?)
+}
+
+#[tauri::command]
+pub fn exportar_libro_mayor_pdf(
+    cuenta_id: i64,
+    desde: Option<String>,
+    hasta: Option<String>,
+    app: tauri::AppHandle,
+    state: State<DbState>,
+) -> Result<(), AppError> {
+    use tauri::Manager;
+    use tauri_plugin_opener::OpenerExt;
+
+    let conn = state.0.lock().unwrap();
+    let (codigo, nombre): (String, String) = conn.query_row(
+        "SELECT codigo, nombre FROM cuenta_contable WHERE id = ?1", params![cuenta_id], |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let items = obtener_apuntes_cuenta(&conn, cuenta_id, desde.as_deref(), hasta.as_deref())?;
+
+    let carpeta = app.path().app_data_dir()
+        .map_err(|e| AppError { codigo: "IO_ERROR".into(), mensaje: e.to_string() })?
+        .join("informes");
+
+    let ruta = crate::pdf::generar_pdf_libro_mayor(&codigo, &nombre, &items, desde.as_deref(), hasta.as_deref(), &carpeta)?;
+
+    app.opener().open_path(ruta.to_string_lossy().to_string(), None::<String>)
+        .map_err(|e| AppError { codigo: "ERROR_ABRIR".into(), mensaje: e.to_string() })?;
+
+    Ok(())
 }
 
 // ── Activación por titular ───────────────────────────────────────
@@ -252,18 +310,23 @@ impl ApunteNuevo {
     }
 }
 
-/// Resuelve la cuenta contable para IVA buscando, entre las cuentas activas
-/// del titular con el `rol_fiscal` indicado, aquella cuyo código termina en
-/// los dos dígitos del porcentaje (p. ej. IVA 21 % → "21", 10 % → "10",
-/// 4 % → "04"). Si no hay ninguna coincidencia, devuelve el `fallback`.
+/// Resuelve la cuenta contable para IVA o retención buscando, entre las
+/// cuentas activas del titular con el `rol_fiscal` indicado, aquella cuyo
+/// código termina en los dos dígitos del porcentaje (p. ej. IVA 21 % →
+/// "21", retención 19 % → "19"). Así, una subcuenta de 8 dígitos como
+/// "47700021" queda automáticamente asociada al 21 % de IVA repercutido en
+/// cuanto se le marca el rol fiscal correspondiente — sin más configuración.
+/// Si no hay ninguna coincidencia, devuelve el `fallback` (una cuenta de
+/// grupo como "477", que a su vez hará fallar el asiento con un aviso claro
+/// si no es una subcuenta de 8 dígitos).
 pub fn resolver_cuenta_iva(
     conn: &Connection,
     titular_id: i64,
     rol_fiscal: &str,
-    iva_centesimas: Option<i64>,
+    porcentaje_centesimas: Option<i64>,
     fallback: &str,
 ) -> String {
-    if let Some(centesimas) = iva_centesimas.filter(|&v| v > 0) {
+    if let Some(centesimas) = porcentaje_centesimas.filter(|&v| v > 0) {
         let pct = centesimas / 100;
         let sufijo = format!("{:02}", pct);
         if let Ok(codigo) = conn.query_row(
@@ -277,6 +340,19 @@ pub fn resolver_cuenta_iva(
         }
     }
     fallback.to_string()
+}
+
+/// Resuelve la cuenta contable activa con el `rol_fiscal` indicado, sin
+/// distinguir por porcentaje (a diferencia de `resolver_cuenta_iva`) —
+/// usada donde no hay un tipo/porcentaje almacenado por operación, como la
+/// retención practicada a proveedores. Si hay varias, se queda con la de
+/// código más bajo; si no hay ninguna, devuelve el `fallback`.
+pub fn resolver_cuenta_por_rol_fiscal(conn: &Connection, titular_id: i64, rol_fiscal: &str, fallback: &str) -> String {
+    conn.query_row(
+        "SELECT codigo FROM cuenta_contable WHERE titular_id = ?1 AND rol_fiscal = ?2 AND activa = 1 ORDER BY codigo LIMIT 1",
+        params![titular_id, rol_fiscal],
+        |r| r.get::<_, String>(0),
+    ).unwrap_or_else(|_| fallback.to_string())
 }
 
 /// Genera (si la contabilidad está activa para el titular) un asiento
@@ -304,6 +380,34 @@ pub fn generar_asiento_automatico(
         return Ok(None);
     }
 
+    // Resolver y validar TODAS las cuentas antes de crear nada: si una falla
+    // (no existe, o no es una subcuenta de 8 dígitos), la operación entera se
+    // cancela sin dejar un asiento a medias con numeración ya consumida.
+    let mut resueltos: Vec<(i64, &ApunteNuevo)> = Vec::with_capacity(apuntes.len());
+    for ap in &apuntes {
+        let (cuenta_id, codigo, nombre): (i64, String, String) = conn.query_row(
+            "SELECT id, codigo, nombre FROM cuenta_contable WHERE titular_id = ?1 AND codigo = ?2 AND activa = 1",
+            params![titular_id, ap.cuenta_codigo],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        ).map_err(|_| AppError {
+            codigo:  "CUENTA_NO_ENCONTRADA".into(),
+            mensaje: format!(
+                "No se encuentra la cuenta contable {} activa en el plan de cuentas de este titular.",
+                ap.cuenta_codigo
+            ),
+        })?;
+        if codigo.chars().count() != 8 {
+            return Err(AppError {
+                codigo:  "CUENTA_NO_POSTEABLE".into(),
+                mensaje: format!(
+                    "La cuenta {} ({}) no es una subcuenta de 8 dígitos. Los asientos solo admiten cuentas de 8 dígitos: crea una subcuenta bajo {} en el Plan contable antes de continuar.",
+                    codigo, nombre, codigo
+                ),
+            });
+        }
+        resueltos.push((cuenta_id, ap));
+    }
+
     let ejercicio: i64 = conn.query_row(
         "SELECT CAST(strftime('%Y', ?1) AS INTEGER)", params![fecha], |r| r.get(0),
     )?;
@@ -317,18 +421,7 @@ pub fn generar_asiento_automatico(
     )?;
     let asiento_id = conn.last_insert_rowid();
 
-    for (pos, ap) in apuntes.iter().enumerate() {
-        let cuenta_id: i64 = conn.query_row(
-            "SELECT id FROM cuenta_contable WHERE titular_id = ?1 AND codigo = ?2 AND activa = 1",
-            params![titular_id, ap.cuenta_codigo],
-            |r| r.get(0),
-        ).map_err(|_| AppError {
-            codigo:  "CUENTA_NO_ENCONTRADA".into(),
-            mensaje: format!(
-                "No se encuentra la cuenta contable {} activa en el plan de cuentas de este titular.",
-                ap.cuenta_codigo
-            ),
-        })?;
+    for (pos, (cuenta_id, ap)) in resueltos.into_iter().enumerate() {
         let concepto_apunte = ap.concepto_linea.as_deref().unwrap_or(concepto);
         conn.execute(
             "INSERT INTO apunte_contable (asiento_id, cuenta_id, debe, haber, concepto_linea, orden)
@@ -444,7 +537,7 @@ fn siguiente_numero_asiento(conn: &Connection, titular_id: i64, ejercicio: i64) 
 
 // ── Asientos manuales ─────────────────────────────────────────────
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct AsientoListItem {
     pub id:         i64,
     pub titular_id: i64,
@@ -543,35 +636,55 @@ pub fn obtener_asiento(id: i64, state: State<DbState>) -> Result<AsientoDetalle,
 }
 
 #[tauri::command]
-pub fn listar_asientos(
-    titular_id: i64,
-    desde:      Option<String>,
-    hasta:      Option<String>,
-    origen:     Option<String>,
-    cuenta_id:  Option<i64>,
-    estado:     Option<String>,
-    state: State<DbState>,
-) -> Result<Vec<AsientoListItem>, AppError> {
-    let conn = state.0.lock().unwrap();
+pub fn exportar_asiento_pdf(id: i64, app: tauri::AppHandle, state: State<DbState>) -> Result<(), AppError> {
+    use tauri::Manager;
+    use tauri_plugin_opener::OpenerExt;
 
+    let conn = state.0.lock().unwrap();
+    let detalle = fetch_asiento_detalle(&conn, id)?;
+    let titular_nombre: Option<String> = conn.query_row(
+        "SELECT nombre FROM titular WHERE id = ?1", params![detalle.titular_id], |r| r.get(0),
+    ).ok();
+
+    let carpeta = app.path().app_data_dir()
+        .map_err(|e| AppError { codigo: "IO_ERROR".into(), mensaje: e.to_string() })?
+        .join("informes");
+
+    let ruta = crate::pdf::generar_pdf_asiento(&detalle, titular_nombre.as_deref(), &carpeta)?;
+
+    app.opener().open_path(ruta.to_string_lossy().to_string(), None::<String>)
+        .map_err(|e| AppError { codigo: "ERROR_ABRIR".into(), mensaje: e.to_string() })?;
+
+    Ok(())
+}
+
+fn obtener_asientos(
+    conn: &Connection,
+    titular_id: i64,
+    desde:      Option<&str>,
+    hasta:      Option<&str>,
+    origen:     Option<&str>,
+    cuenta_id:  Option<i64>,
+    estado:     Option<&str>,
+) -> rusqlite::Result<Vec<AsientoListItem>> {
     let mut condiciones = vec!["a.titular_id = ?1".to_string()];
     let mut valores: Vec<Box<dyn rusqlite::ToSql>> = vec![Box::new(titular_id)];
 
     if let Some(d) = desde.filter(|s| !s.is_empty()) {
         condiciones.push(format!("a.fecha >= ?{}", valores.len() + 1));
-        valores.push(Box::new(d));
+        valores.push(Box::new(d.to_string()));
     }
     if let Some(h) = hasta.filter(|s| !s.is_empty()) {
         condiciones.push(format!("a.fecha <= ?{}", valores.len() + 1));
-        valores.push(Box::new(h));
+        valores.push(Box::new(h.to_string()));
     }
     if let Some(o) = origen.filter(|s| !s.is_empty()) {
         condiciones.push(format!("a.origen = ?{}", valores.len() + 1));
-        valores.push(Box::new(o));
+        valores.push(Box::new(o.to_string()));
     }
     if let Some(e) = estado.filter(|s| !s.is_empty()) {
         condiciones.push(format!("a.estado = ?{}", valores.len() + 1));
-        valores.push(Box::new(e));
+        valores.push(Box::new(e.to_string()));
     }
     if let Some(cid) = cuenta_id {
         condiciones.push(format!("EXISTS (SELECT 1 FROM apunte_contable ap2 WHERE ap2.asiento_id = a.id AND ap2.cuenta_id = ?{})", valores.len() + 1));
@@ -595,7 +708,50 @@ pub fn listar_asientos(
         fecha: r.get(4)?, concepto: r.get(5)?, origen: r.get(6)?, estado: r.get(7)?,
         total_debe: r.get(8)?, total_haber: r.get(9)?,
     }))?;
-    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    rows.collect::<rusqlite::Result<Vec<_>>>()
+}
+
+#[tauri::command]
+pub fn listar_asientos(
+    titular_id: i64,
+    desde:      Option<String>,
+    hasta:      Option<String>,
+    origen:     Option<String>,
+    cuenta_id:  Option<i64>,
+    estado:     Option<String>,
+    state: State<DbState>,
+) -> Result<Vec<AsientoListItem>, AppError> {
+    let conn = state.0.lock().unwrap();
+    Ok(obtener_asientos(&conn, titular_id, desde.as_deref(), hasta.as_deref(), origen.as_deref(), cuenta_id, estado.as_deref())?)
+}
+
+#[tauri::command]
+pub fn exportar_libro_diario_pdf(
+    titular_id: i64,
+    items:      Vec<AsientoListItem>,
+    desde:      Option<String>,
+    hasta:      Option<String>,
+    app: tauri::AppHandle,
+    state: State<DbState>,
+) -> Result<(), AppError> {
+    use tauri::Manager;
+    use tauri_plugin_opener::OpenerExt;
+
+    let conn = state.0.lock().unwrap();
+    let titular_nombre: Option<String> = conn.query_row(
+        "SELECT nombre FROM titular WHERE id = ?1", params![titular_id], |r| r.get(0),
+    ).ok();
+
+    let carpeta = app.path().app_data_dir()
+        .map_err(|e| AppError { codigo: "IO_ERROR".into(), mensaje: e.to_string() })?
+        .join("informes");
+
+    let ruta = crate::pdf::generar_pdf_libro_diario(&items, titular_nombre.as_deref(), desde.as_deref(), hasta.as_deref(), &carpeta)?;
+
+    app.opener().open_path(ruta.to_string_lossy().to_string(), None::<String>)
+        .map_err(|e| AppError { codigo: "ERROR_ABRIR".into(), mensaje: e.to_string() })?;
+
+    Ok(())
 }
 
 fn exigir_borrador(conn: &Connection, asiento_id: i64) -> Result<(), AppError> {
@@ -629,15 +785,59 @@ fn exigir_editable(conn: &Connection, asiento_id: i64) -> Result<(), AppError> {
     Ok(())
 }
 
+/// Un apunte solo puede ir a una subcuenta de 8 dígitos (nunca a una cuenta
+/// de grupo/subgrupo como 430 o 473): así el plan de cuentas puede tener
+/// cuentas "cabecera" de cualquier longitud, pero todo lo que realmente
+/// mueve importes queda siempre al mismo nivel de detalle. No afecta a
+/// apuntes ya existentes (reversas, histórico) — solo se exige al crear o
+/// modificar uno nuevo.
+fn exigir_cuenta_postable(conn: &Connection, cuenta_id: i64) -> Result<(), AppError> {
+    let (codigo, nombre): (String, String) = conn.query_row(
+        "SELECT codigo, nombre FROM cuenta_contable WHERE id = ?1", params![cuenta_id], |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    if codigo.chars().count() != 8 {
+        return Err(AppError {
+            codigo:  "CUENTA_NO_POSTEABLE".into(),
+            mensaje: format!(
+                "La cuenta {} ({}) no es una subcuenta de 8 dígitos. Los asientos solo admiten cuentas de 8 dígitos: crea una subcuenta bajo {} en el Plan contable antes de continuar.",
+                codigo, nombre, codigo
+            ),
+        });
+    }
+    Ok(())
+}
+
+/// Para un asiento en borrador (numero aún sin asignar) se admite cualquier
+/// fecha, igual que antes. Para uno ya confirmado, la fecha solo se puede
+/// corregir dentro del mismo ejercicio: el `numero` es correlativo por
+/// ejercicio y ya está asignado, así que cambiar de año lo dejaría inválido
+/// (habría que anular el asiento y crearlo de nuevo en el ejercicio correcto).
 #[tauri::command]
 pub fn actualizar_cabecera_asiento(id: i64, fecha: String, concepto: String, state: State<DbState>) -> Result<(), AppError> {
     let conn = state.0.lock().unwrap();
-    exigir_borrador(&conn, id)?;
-    let ejercicio: i64 = conn.query_row("SELECT CAST(strftime('%Y', ?1) AS INTEGER)", params![fecha], |r| r.get(0))?;
+    let (estado, ejercicio_actual): (String, i64) = conn.query_row(
+        "SELECT estado, ejercicio FROM asiento_contable WHERE id = ?1", params![id], |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    if estado == "anulado" {
+        return Err(AppError {
+            codigo:  "ASIENTO_ANULADO".into(),
+            mensaje: "Este asiento está anulado y no se puede editar.".into(),
+        });
+    }
+    let ejercicio_nuevo: i64 = conn.query_row("SELECT CAST(strftime('%Y', ?1) AS INTEGER)", params![fecha], |r| r.get(0))?;
+    if estado == "confirmado" && ejercicio_nuevo != ejercicio_actual {
+        return Err(AppError {
+            codigo:  "EJERCICIO_DISTINTO".into(),
+            mensaje: format!(
+                "La fecha debe seguir dentro del ejercicio {}: este asiento ya tiene un número correlativo asignado en ese ejercicio. Para moverlo a otro año, anúlalo y créalo de nuevo.",
+                ejercicio_actual
+            ),
+        });
+    }
     conn.execute(
         "UPDATE asiento_contable SET fecha = ?2, concepto = ?3, ejercicio = ?4,
              modificado_en = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?1",
-        params![id, fecha, concepto, ejercicio],
+        params![id, fecha, concepto, ejercicio_nuevo],
     )?;
     Ok(())
 }
@@ -677,6 +877,7 @@ pub fn agregar_apunte(asiento_id: i64, data: ApunteInput, state: State<DbState>)
     if (data.debe > 0) == (data.haber > 0) {
         return Err(AppError { codigo: "LINEA_INVALIDA".into(), mensaje: "Cada línea debe tener importe en Debe o en Haber, pero no en ambos ni en ninguno.".into() });
     }
+    exigir_cuenta_postable(&conn, data.cuenta_id)?;
     let orden: i64 = conn.query_row(
         "SELECT COALESCE(MAX(orden), -1) + 1 FROM apunte_contable WHERE asiento_id = ?1", params![asiento_id], |r| r.get(0),
     )?;
@@ -705,6 +906,7 @@ pub fn actualizar_apunte(id: i64, data: ApunteInput, state: State<DbState>) -> R
     if (data.debe > 0) == (data.haber > 0) {
         return Err(AppError { codigo: "LINEA_INVALIDA".into(), mensaje: "Cada línea debe tener importe en Debe o en Haber, pero no en ambos ni en ninguno.".into() });
     }
+    exigir_cuenta_postable(&conn, data.cuenta_id)?;
     conn.execute(
         "UPDATE apunte_contable SET cuenta_id = ?2, debe = ?3, haber = ?4, concepto_linea = ?5 WHERE id = ?1",
         params![id, data.cuenta_id, data.debe, data.haber, data.concepto_linea],

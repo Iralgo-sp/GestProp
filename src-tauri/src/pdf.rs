@@ -895,3 +895,427 @@ pub fn generar_pdf_flujo_caja(
 
     Ok(ruta)
 }
+
+/// PDF del libro mayor de una cuenta: todos sus apuntes con el saldo
+/// acumulado (Debe positivo, Haber negativo), paginado porque una cuenta
+/// con mucho movimiento no cabe en una sola página.
+pub fn generar_pdf_libro_mayor(
+    codigo_cuenta: &str,
+    nombre_cuenta: &str,
+    items: &[crate::commands::contabilidad::ApunteExtractoItem],
+    desde: Option<&str>,
+    hasta: Option<&str>,
+    carpeta_base: &Path,
+) -> Result<PathBuf, AppError> {
+    let (doc, page1, layer1) = PdfDocument::new("Libro mayor", Mm(210.0), Mm(297.0), "Capa 1");
+    let layer1 = doc.get_page(page1).get_layer(layer1);
+    let font = doc.add_builtin_font(BuiltinFont::Helvetica).map_err(mapear_error)?;
+    let font_bold = doc.add_builtin_font(BuiltinFont::HelveticaBold).map_err(mapear_error)?;
+
+    let left: f32 = 15.0;
+    let top: f32 = 275.0;
+    let mut y: f32 = top;
+    let mut pag = PaginadorPdf { doc, layer: layer1, top };
+
+    pag.layer.use_text("Libro mayor", 18.0, Mm(left), Mm(y), &font_bold);
+    y -= 9.0;
+    pag.layer.use_text(format!("{} — {}", codigo_cuenta, nombre_cuenta), 12.0, Mm(left), Mm(y), &font_bold);
+    y -= 6.0;
+    let periodo = match (desde, hasta) {
+        (Some(d), Some(h)) => format!("Período: {} – {}", formatear_fecha(d), formatear_fecha(h)),
+        (Some(d), None)    => format!("Período: desde {}", formatear_fecha(d)),
+        (None, Some(h))    => format!("Período: hasta {}", formatear_fecha(h)),
+        (None, None)       => "Período: todo el histórico".to_string(),
+    };
+    pag.layer.use_text(periodo, 11.0, Mm(left), Mm(y), &font);
+    y -= 10.0;
+
+    // Columnas de importes alineadas a la derecha por su borde, igual que en
+    // el resto de PDFs (factura, informes) — un número termina en la misma
+    // posición siempre, en vez de empezar alineado a la izquierda.
+    let x_debe_right  = left + 143.0;
+    let x_haber_right = left + 171.0;
+    let x_saldo_right = 195.0;
+
+    pag.layer.use_text("Fecha", 8.5, Mm(left), Mm(y), &font_bold);
+    pag.layer.use_text("Nº", 8.5, Mm(left + 22.0), Mm(y), &font_bold);
+    pag.layer.use_text("Concepto", 8.5, Mm(left + 38.0), Mm(y), &font_bold);
+    pag.layer.use_text("Debe", 8.5, Mm(x_debe_right - ancho_aproximado_mm("Debe", 8.5, true)), Mm(y), &font_bold);
+    pag.layer.use_text("Haber", 8.5, Mm(x_haber_right - ancho_aproximado_mm("Haber", 8.5, true)), Mm(y), &font_bold);
+    pag.layer.use_text("Saldo", 8.5, Mm(x_saldo_right - ancho_aproximado_mm("Saldo", 8.5, true)), Mm(y), &font_bold);
+    y -= 5.0;
+
+    let mut saldo = 0i64;
+    let mut total_debe = 0i64;
+    let mut total_haber = 0i64;
+    for fila in items {
+        pag.asegurar_espacio(&mut y, 20.0);
+        saldo += fila.debe - fila.haber;
+        total_debe += fila.debe;
+        total_haber += fila.haber;
+
+        pag.layer.use_text(formatear_fecha(&fila.fecha), 8.5, Mm(left), Mm(y), &font);
+        let numero = fila.numero.map(|n| n.to_string()).unwrap_or_else(|| "—".to_string());
+        pag.layer.use_text(numero, 8.5, Mm(left + 22.0), Mm(y), &font);
+        let concepto = if fila.estado == "anulado" { format!("{} (anulado)", fila.concepto) } else { fila.concepto.clone() };
+        let concepto = if concepto.chars().count() > 42 { format!("{}…", concepto.chars().take(41).collect::<String>()) } else { concepto };
+        pag.layer.use_text(concepto, 8.5, Mm(left + 38.0), Mm(y), &font);
+        if fila.debe > 0 {
+            let texto = eur(fila.debe);
+            pag.layer.use_text(&texto, 8.5, Mm(x_debe_right - ancho_aproximado_mm(&texto, 8.5, false)), Mm(y), &font);
+        }
+        if fila.haber > 0 {
+            let texto = eur(fila.haber);
+            pag.layer.use_text(&texto, 8.5, Mm(x_haber_right - ancho_aproximado_mm(&texto, 8.5, false)), Mm(y), &font);
+        }
+        let texto_saldo = eur(saldo);
+        pag.layer.use_text(&texto_saldo, 8.5, Mm(x_saldo_right - ancho_aproximado_mm(&texto_saldo, 8.5, false)), Mm(y), &font);
+        y -= 5.5;
+    }
+
+    pag.asegurar_espacio(&mut y, 20.0);
+    y -= 2.0;
+    pag.layer.add_line(Line {
+        points: vec![
+            (Point::new(Mm(left + 120.0), Mm(y)), false),
+            (Point::new(Mm(195.0), Mm(y)), false),
+        ],
+        is_closed: false,
+    });
+    y -= 5.0;
+    let texto_td = eur(total_debe);
+    let texto_th = eur(total_haber);
+    let texto_s  = eur(saldo);
+    pag.layer.use_text("Totales", 9.0, Mm(left), Mm(y), &font_bold);
+    pag.layer.use_text(&texto_td, 9.0, Mm(x_debe_right - ancho_aproximado_mm(&texto_td, 9.0, true)), Mm(y), &font_bold);
+    pag.layer.use_text(&texto_th, 9.0, Mm(x_haber_right - ancho_aproximado_mm(&texto_th, 9.0, true)), Mm(y), &font_bold);
+    pag.layer.use_text(&texto_s, 9.0, Mm(x_saldo_right - ancho_aproximado_mm(&texto_s, 9.0, true)), Mm(y), &font_bold);
+
+    std::fs::create_dir_all(carpeta_base)?;
+    let sello = chrono::Local::now().format("%Y%m%d_%H%M%S").to_string();
+    let nombre_archivo = format!("libro_mayor_{}_{}.pdf", sanear(codigo_cuenta), sello);
+    let ruta = carpeta_base.join(nombre_archivo);
+    pag.doc.save(&mut BufWriter::new(File::create(&ruta)?)).map_err(mapear_error)?;
+
+    Ok(ruta)
+}
+
+fn origen_label(origen: &str) -> &'static str {
+    match origen {
+        "manual"  => "Manual",
+        "factura" => "Factura",
+        "gasto"   => "Gasto",
+        "cobro"   => "Cobro",
+        "pago"    => "Pago",
+        "reversa" => "Reversa",
+        _         => "—",
+    }
+}
+
+fn estado_label(estado: &str) -> &'static str {
+    match estado {
+        "borrador"   => "Borrador",
+        "confirmado" => "Confirmado",
+        "anulado"    => "Anulado",
+        _            => "—",
+    }
+}
+
+fn rol_fiscal_label(rol: &str) -> &'static str {
+    match rol {
+        "iva_repercutido"      => "IVA repercutido (303)",
+        "iva_soportado"        => "IVA soportado (303)",
+        "retencion_practicada" => "Retención practicada (111)",
+        "retencion_soportada"  => "Retención soportada (115)",
+        _                      => "—",
+    }
+}
+
+/// PDF del libro diario: un asiento por fila (fecha, nº, concepto, origen,
+/// debe, haber, estado), con los mismos filtros aplicados en pantalla.
+pub fn generar_pdf_libro_diario(
+    items: &[crate::commands::contabilidad::AsientoListItem],
+    titular_nombre: Option<&str>,
+    desde: Option<&str>,
+    hasta: Option<&str>,
+    carpeta_base: &Path,
+) -> Result<PathBuf, AppError> {
+    let (doc, page1, layer1) = PdfDocument::new("Libro diario", Mm(210.0), Mm(297.0), "Capa 1");
+    let layer1 = doc.get_page(page1).get_layer(layer1);
+    let font = doc.add_builtin_font(BuiltinFont::Helvetica).map_err(mapear_error)?;
+    let font_bold = doc.add_builtin_font(BuiltinFont::HelveticaBold).map_err(mapear_error)?;
+
+    let left: f32 = 15.0;
+    let top: f32 = 275.0;
+    let mut y: f32 = top;
+    let mut pag = PaginadorPdf { doc, layer: layer1, top };
+
+    pag.layer.use_text("Libro diario", 18.0, Mm(left), Mm(y), &font_bold);
+    y -= 9.0;
+    pag.layer.use_text(titular_nombre.unwrap_or("Todos los titulares"), 11.0, Mm(left), Mm(y), &font);
+    y -= 6.0;
+    let periodo = match (desde, hasta) {
+        (Some(d), Some(h)) => format!("Período: {} – {}", formatear_fecha(d), formatear_fecha(h)),
+        (Some(d), None)    => format!("Período: desde {}", formatear_fecha(d)),
+        (None, Some(h))    => format!("Período: hasta {}", formatear_fecha(h)),
+        (None, None)       => "Período: todo el histórico".to_string(),
+    };
+    pag.layer.use_text(periodo, 11.0, Mm(left), Mm(y), &font);
+    y -= 10.0;
+
+    let x_debe_right  = left + 128.0;
+    let x_haber_right = left + 150.0;
+    let x_estado_right = 195.0;
+
+    pag.layer.use_text("Fecha", 8.5, Mm(left), Mm(y), &font_bold);
+    pag.layer.use_text("Nº", 8.5, Mm(left + 18.0), Mm(y), &font_bold);
+    pag.layer.use_text("Concepto", 8.5, Mm(left + 30.0), Mm(y), &font_bold);
+    pag.layer.use_text("Origen", 8.5, Mm(left + 95.0), Mm(y), &font_bold);
+    pag.layer.use_text("Debe", 8.5, Mm(x_debe_right - ancho_aproximado_mm("Debe", 8.5, true)), Mm(y), &font_bold);
+    pag.layer.use_text("Haber", 8.5, Mm(x_haber_right - ancho_aproximado_mm("Haber", 8.5, true)), Mm(y), &font_bold);
+    pag.layer.use_text("Estado", 8.5, Mm(x_estado_right - ancho_aproximado_mm("Estado", 8.5, true)), Mm(y), &font_bold);
+    y -= 5.0;
+
+    let mut total_debe = 0i64;
+    let mut total_haber = 0i64;
+    for a in items {
+        pag.asegurar_espacio(&mut y, 20.0);
+        total_debe += a.total_debe;
+        total_haber += a.total_haber;
+
+        pag.layer.use_text(formatear_fecha(&a.fecha), 8.5, Mm(left), Mm(y), &font);
+        let numero = a.numero.map(|n| n.to_string()).unwrap_or_else(|| "—".to_string());
+        pag.layer.use_text(numero, 8.5, Mm(left + 18.0), Mm(y), &font);
+        let concepto = if a.concepto.chars().count() > 30 {
+            format!("{}…", a.concepto.chars().take(29).collect::<String>())
+        } else { a.concepto.clone() };
+        pag.layer.use_text(concepto, 8.5, Mm(left + 30.0), Mm(y), &font);
+        pag.layer.use_text(origen_label(&a.origen), 8.5, Mm(left + 95.0), Mm(y), &font);
+        if a.total_debe > 0 {
+            let texto = eur(a.total_debe);
+            pag.layer.use_text(&texto, 8.5, Mm(x_debe_right - ancho_aproximado_mm(&texto, 8.5, false)), Mm(y), &font);
+        }
+        if a.total_haber > 0 {
+            let texto = eur(a.total_haber);
+            pag.layer.use_text(&texto, 8.5, Mm(x_haber_right - ancho_aproximado_mm(&texto, 8.5, false)), Mm(y), &font);
+        }
+        let estado_txt = estado_label(&a.estado);
+        pag.layer.use_text(estado_txt, 8.5, Mm(x_estado_right - ancho_aproximado_mm(estado_txt, 8.5, false)), Mm(y), &font);
+        y -= 5.5;
+    }
+
+    pag.asegurar_espacio(&mut y, 20.0);
+    y -= 2.0;
+    pag.layer.add_line(Line {
+        points: vec![
+            (Point::new(Mm(left + 95.0), Mm(y)), false),
+            (Point::new(Mm(195.0), Mm(y)), false),
+        ],
+        is_closed: false,
+    });
+    y -= 5.0;
+    let texto_td = eur(total_debe);
+    let texto_th = eur(total_haber);
+    pag.layer.use_text("Totales", 9.0, Mm(left), Mm(y), &font_bold);
+    pag.layer.use_text(&texto_td, 9.0, Mm(x_debe_right - ancho_aproximado_mm(&texto_td, 9.0, true)), Mm(y), &font_bold);
+    pag.layer.use_text(&texto_th, 9.0, Mm(x_haber_right - ancho_aproximado_mm(&texto_th, 9.0, true)), Mm(y), &font_bold);
+
+    std::fs::create_dir_all(carpeta_base)?;
+    let sello = chrono::Local::now().format("%Y%m%d_%H%M%S").to_string();
+    let nombre_archivo = format!("libro_diario_{}.pdf", sello);
+    let ruta = carpeta_base.join(nombre_archivo);
+    pag.doc.save(&mut BufWriter::new(File::create(&ruta)?)).map_err(mapear_error)?;
+
+    Ok(ruta)
+}
+
+/// PDF del plan de cuentas: cuentas en su orden jerárquico (igual que en
+/// pantalla), indentando cada una bajo la cuenta cuyo código es su prefijo
+/// más largo — sin depender de qué filas estén expandidas, se listan todas.
+pub fn generar_pdf_plan_cuentas(
+    items: &[crate::commands::contabilidad::CuentaContableItem],
+    titular_nombre: Option<&str>,
+    carpeta_base: &Path,
+) -> Result<PathBuf, AppError> {
+    struct Nodo<'a> {
+        cuenta: &'a crate::commands::contabilidad::CuentaContableItem,
+        hijos: Vec<usize>,
+    }
+
+    let mut ordenado: Vec<&crate::commands::contabilidad::CuentaContableItem> = items.iter().collect();
+    ordenado.sort_by(|a, b| a.codigo.cmp(&b.codigo));
+
+    let mut nodos: Vec<Nodo> = ordenado.iter().map(|c| Nodo { cuenta: c, hijos: Vec::new() }).collect();
+    let mut raiz: Vec<usize> = Vec::new();
+    for i in 0..nodos.len() {
+        let codigo_i = nodos[i].cuenta.codigo.clone();
+        let mut padre: Option<usize> = None;
+        for j in 0..nodos.len() {
+            if i == j { continue; }
+            let codigo_j = &nodos[j].cuenta.codigo;
+            if codigo_j.len() < codigo_i.len() && codigo_i.starts_with(codigo_j.as_str()) {
+                if padre.is_none() || codigo_j.len() > nodos[padre.unwrap()].cuenta.codigo.len() {
+                    padre = Some(j);
+                }
+            }
+        }
+        match padre {
+            Some(p) => nodos[p].hijos.push(i),
+            None => raiz.push(i),
+        }
+    }
+
+    fn aplanar(nodos: &[Nodo], indices: &[usize], depth: i64, salida: &mut Vec<(usize, i64)>) {
+        for &i in indices {
+            salida.push((i, depth));
+            if !nodos[i].hijos.is_empty() {
+                let hijos = nodos[i].hijos.clone();
+                aplanar(nodos, &hijos, depth + 1, salida);
+            }
+        }
+    }
+    let mut filas: Vec<(usize, i64)> = Vec::new();
+    aplanar(&nodos, &raiz, 0, &mut filas);
+
+    let (doc, page1, layer1) = PdfDocument::new("Plan de cuentas", Mm(210.0), Mm(297.0), "Capa 1");
+    let layer1 = doc.get_page(page1).get_layer(layer1);
+    let font = doc.add_builtin_font(BuiltinFont::Helvetica).map_err(mapear_error)?;
+    let font_bold = doc.add_builtin_font(BuiltinFont::HelveticaBold).map_err(mapear_error)?;
+
+    let left: f32 = 15.0;
+    let top: f32 = 275.0;
+    let mut y: f32 = top;
+    let mut pag = PaginadorPdf { doc, layer: layer1, top };
+
+    pag.layer.use_text("Plan de cuentas", 18.0, Mm(left), Mm(y), &font_bold);
+    y -= 9.0;
+    pag.layer.use_text(titular_nombre.unwrap_or("Todos los titulares"), 11.0, Mm(left), Mm(y), &font);
+    y -= 10.0;
+
+    pag.layer.use_text("Código", 8.5, Mm(left), Mm(y), &font_bold);
+    pag.layer.use_text("Nombre", 8.5, Mm(left + 25.0), Mm(y), &font_bold);
+    pag.layer.use_text("Naturaleza", 8.5, Mm(left + 95.0), Mm(y), &font_bold);
+    pag.layer.use_text("Rol fiscal", 8.5, Mm(left + 125.0), Mm(y), &font_bold);
+    pag.layer.use_text("Estado", 8.5, Mm(left + 170.0), Mm(y), &font_bold);
+    y -= 5.0;
+
+    for (i, depth) in &filas {
+        pag.asegurar_espacio(&mut y, 20.0);
+        let c = nodos[*i].cuenta;
+        pag.layer.use_text(&c.codigo, 8.5, Mm(left), Mm(y), &font);
+        let sangria = (*depth as f32) * 4.0;
+        let nombre = if c.nombre.chars().count() > 28 { format!("{}…", c.nombre.chars().take(27).collect::<String>()) } else { c.nombre.clone() };
+        pag.layer.use_text(nombre, 8.5, Mm(left + 25.0 + sangria), Mm(y), &font);
+        pag.layer.use_text(if c.naturaleza == "deudora" { "Deudora" } else { "Acreedora" }, 8.5, Mm(left + 95.0), Mm(y), &font);
+        pag.layer.use_text(c.rol_fiscal.as_deref().map(rol_fiscal_label).unwrap_or("—"), 8.5, Mm(left + 125.0), Mm(y), &font);
+        pag.layer.use_text(if c.activa { "Activa" } else { "Archivada" }, 8.5, Mm(left + 170.0), Mm(y), &font);
+        y -= 5.5;
+    }
+
+    std::fs::create_dir_all(carpeta_base)?;
+    let sello = chrono::Local::now().format("%Y%m%d_%H%M%S").to_string();
+    let nombre_archivo = format!("plan_cuentas_{}.pdf", sello);
+    let ruta = carpeta_base.join(nombre_archivo);
+    pag.doc.save(&mut BufWriter::new(File::create(&ruta)?)).map_err(mapear_error)?;
+
+    Ok(ruta)
+}
+
+/// PDF de un asiento concreto (manual o automático): cabecera + sus apuntes,
+/// pensado como justificante de un único movimiento — siempre cabe en una página.
+pub fn generar_pdf_asiento(
+    detalle: &crate::commands::contabilidad::AsientoDetalle,
+    titular_nombre: Option<&str>,
+    carpeta_base: &Path,
+) -> Result<PathBuf, AppError> {
+    let (doc, page1, layer1) = PdfDocument::new("Asiento contable", Mm(210.0), Mm(297.0), "Capa 1");
+    let layer = doc.get_page(page1).get_layer(layer1);
+    let font = doc.add_builtin_font(BuiltinFont::Helvetica).map_err(mapear_error)?;
+    let font_bold = doc.add_builtin_font(BuiltinFont::HelveticaBold).map_err(mapear_error)?;
+
+    let left: f32 = 15.0;
+    let mut y: f32 = 275.0;
+
+    layer.use_text("Asiento contable", 18.0, Mm(left), Mm(y), &font_bold);
+    y -= 9.0;
+    layer.use_text(titular_nombre.unwrap_or("—"), 11.0, Mm(left), Mm(y), &font);
+    y -= 7.0;
+
+    let numero = detalle.numero.map(|n| format!("Nº {} / {}", n, detalle.ejercicio)).unwrap_or_else(|| "Sin número (borrador)".to_string());
+    layer.use_text(numero, 10.0, Mm(left), Mm(y), &font);
+    y -= 6.0;
+    layer.use_text(format!("Fecha: {}", formatear_fecha(&detalle.fecha)), 10.0, Mm(left), Mm(y), &font);
+    y -= 6.0;
+    layer.use_text(format!("Origen: {}   Estado: {}", origen_label(&detalle.origen), estado_label(&detalle.estado)), 10.0, Mm(left), Mm(y), &font);
+    y -= 6.0;
+    layer.use_text(format!("Concepto: {}", detalle.concepto), 10.0, Mm(left), Mm(y), &font);
+    y -= 6.0;
+    if let Some(motivo) = &detalle.motivo_anulacion {
+        layer.use_text(format!("Motivo de anulación: {}", motivo), 10.0, Mm(left), Mm(y), &font);
+        y -= 6.0;
+    }
+    y -= 4.0;
+
+    let x_debe_right = left + 140.0;
+    let x_haber_right = 195.0;
+
+    layer.use_text("Cuenta", 9.0, Mm(left), Mm(y), &font_bold);
+    layer.use_text("Nombre", 9.0, Mm(left + 25.0), Mm(y), &font_bold);
+    layer.use_text("Debe", 9.0, Mm(x_debe_right - ancho_aproximado_mm("Debe", 9.0, true)), Mm(y), &font_bold);
+    layer.use_text("Haber", 9.0, Mm(x_haber_right - ancho_aproximado_mm("Haber", 9.0, true)), Mm(y), &font_bold);
+    y -= 2.0;
+    layer.add_line(Line {
+        points: vec![
+            (Point::new(Mm(left), Mm(y)), false),
+            (Point::new(Mm(195.0), Mm(y)), false),
+        ],
+        is_closed: false,
+    });
+    y -= 5.0;
+
+    let mut total_debe = 0i64;
+    let mut total_haber = 0i64;
+    for ap in &detalle.apuntes {
+        total_debe += ap.debe;
+        total_haber += ap.haber;
+        layer.use_text(&ap.cuenta_codigo, 9.0, Mm(left), Mm(y), &font);
+        let nombre = if ap.cuenta_nombre.chars().count() > 38 { format!("{}…", ap.cuenta_nombre.chars().take(37).collect::<String>()) } else { ap.cuenta_nombre.clone() };
+        layer.use_text(nombre, 9.0, Mm(left + 25.0), Mm(y), &font);
+        if ap.debe > 0 {
+            let texto = eur(ap.debe);
+            layer.use_text(&texto, 9.0, Mm(x_debe_right - ancho_aproximado_mm(&texto, 9.0, false)), Mm(y), &font);
+        }
+        if ap.haber > 0 {
+            let texto = eur(ap.haber);
+            layer.use_text(&texto, 9.0, Mm(x_haber_right - ancho_aproximado_mm(&texto, 9.0, false)), Mm(y), &font);
+        }
+        y -= 5.5;
+        if let Some(c) = &ap.concepto_linea {
+            layer.use_text(c, 8.0, Mm(left + 25.0), Mm(y), &font);
+            y -= 5.0;
+        }
+    }
+
+    y -= 1.0;
+    layer.add_line(Line {
+        points: vec![
+            (Point::new(Mm(left + 100.0), Mm(y)), false),
+            (Point::new(Mm(195.0), Mm(y)), false),
+        ],
+        is_closed: false,
+    });
+    y -= 5.0;
+    let texto_td = eur(total_debe);
+    let texto_th = eur(total_haber);
+    layer.use_text("Totales", 9.0, Mm(left), Mm(y), &font_bold);
+    layer.use_text(&texto_td, 9.0, Mm(x_debe_right - ancho_aproximado_mm(&texto_td, 9.0, true)), Mm(y), &font_bold);
+    layer.use_text(&texto_th, 9.0, Mm(x_haber_right - ancho_aproximado_mm(&texto_th, 9.0, true)), Mm(y), &font_bold);
+
+    std::fs::create_dir_all(carpeta_base)?;
+    let sello = chrono::Local::now().format("%Y%m%d_%H%M%S").to_string();
+    let nombre_archivo = format!("asiento_{}_{}.pdf", detalle.id, sello);
+    let ruta = carpeta_base.join(nombre_archivo);
+    doc.save(&mut BufWriter::new(File::create(&ruta)?)).map_err(mapear_error)?;
+
+    Ok(ruta)
+}

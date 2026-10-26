@@ -402,7 +402,7 @@ fn codigo_cuenta_acreedor(conn: &Connection, titular_id: i64, proveedor_id: Opti
 /// huecos, por titular y ejercicio) y numero_completo, tal como describe el
 /// modelo de datos (tabla serie_factura · numeración solo al emitir).
 #[tauri::command]
-pub fn emitir_factura(id: i64, fecha_emision: Option<String>, app: tauri::AppHandle, state: State<DbState>) -> Result<(), AppError> {
+pub fn emitir_factura(id: i64, fecha_emision: Option<String>, cuenta_retencion_id: Option<i64>, app: tauri::AppHandle, state: State<DbState>) -> Result<(), AppError> {
     let conn = state.0.lock().unwrap();
 
     let (estado, titular_id, es_rectificativa, factura_rectificada_id): (String, i64, bool, Option<i64>) = conn.query_row(
@@ -513,21 +513,35 @@ pub fn emitir_factura(id: i64, fecha_emision: Option<String>, app: tauri::AppHan
     // automáticamente en el lado contrario — ver ApunteNuevo::con_signo.
     {
         use crate::commands::contabilidad::{generar_asiento_automatico, ApunteNuevo, resolver_cuenta_iva};
-        let (base_total, cuota_iva_total, retencion_total, total, iva_contrato): (i64, i64, i64, i64, Option<i64>) = conn.query_row(
+        let (base_total, cuota_iva_total, retencion_total, total, iva_contrato, tipo_retencion): (i64, i64, i64, i64, Option<i64>, Option<i64>) = conn.query_row(
             "SELECT f.base_total, f.cuota_iva_total, f.retencion_total, f.total,
-                    c.iva_defecto
+                    c.iva_defecto,
+                    (SELECT tipo_retencion FROM factura_linea WHERE factura_id = f.id ORDER BY orden LIMIT 1)
              FROM factura f LEFT JOIN contrato c ON c.id = f.contrato_id WHERE f.id = ?1",
-            params![id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            params![id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
         )?;
         let cuenta_cliente = codigo_cuenta_cliente(&conn, titular_id, id)?;
         let cuenta_ingresos = crate::commands::contratos::resolver_cuenta_ingresos_contrato(&conn, titular_id, id)
             .unwrap_or_else(|| "752".to_string());
         let cuenta_iva_rep = resolver_cuenta_iva(&conn, titular_id, "iva_repercutido", iva_contrato, "477");
+        // Por defecto se resuelve sola por el rol fiscal "retencion_soportada" y el
+        // % de la factura (ver resolver_cuenta_iva); si el usuario elige una cuenta
+        // en el diálogo de emisión, esa elección manda siempre.
+        let cuenta_retencion = match cuenta_retencion_id {
+            Some(cid) => conn.query_row(
+                "SELECT codigo FROM cuenta_contable WHERE id = ?1 AND titular_id = ?2",
+                params![cid, titular_id], |r| r.get(0),
+            ).map_err(|_| AppError {
+                codigo:  "CUENTA_INVALIDA".into(),
+                mensaje: "La cuenta de retención indicada no es válida para este titular.".into(),
+            })?,
+            None => resolver_cuenta_iva(&conn, titular_id, "retencion_soportada", tipo_retencion, "473"),
+        };
         generar_asiento_automatico(
             &conn, titular_id, &fecha, &format!("Emisión factura {}", numero_completo), "factura", "factura", id,
             vec![
                 ApunteNuevo::con_signo(&cuenta_cliente, total, true),
-                ApunteNuevo::con_signo("473", retencion_total, true),
+                ApunteNuevo::con_signo(&cuenta_retencion, retencion_total, true),
                 ApunteNuevo::con_signo(&cuenta_ingresos, base_total, false),
                 ApunteNuevo::con_signo(&cuenta_iva_rep, cuota_iva_total, false),
             ],
@@ -1477,6 +1491,9 @@ pub struct GastoInput {
     pub lineas:            Vec<GastoLineaInput>,
     pub retencion:         Option<i64>,
     pub cuenta_contable_id: Option<i64>,
+    /// Cuenta de retención practicada (grupo 475) a usar en el asiento; si
+    /// se omite, se resuelve sola por rol fiscal (ver resolver_cuenta_por_rol_fiscal).
+    pub cuenta_retencion_id: Option<i64>,
     pub notas:             Option<String>,
     pub categoria_id:      Option<i64>,
     pub inmueble_id:       Option<i64>,
@@ -1616,13 +1633,23 @@ pub fn registrar_gasto(data: GastoInput, state: State<DbState>) -> Result<GastoL
             conn.query_row("SELECT iva_defecto FROM proveedor WHERE id = ?1", params![pid], |r| r.get(0)).ok().flatten()
         );
         let cuenta_iva_sop = crate::commands::contabilidad::resolver_cuenta_iva(&conn, titular_id, "iva_soportado", iva_proveedor, "472");
+        let cuenta_ret_practicada = match data.cuenta_retencion_id {
+            Some(cid) => conn.query_row(
+                "SELECT codigo FROM cuenta_contable WHERE id = ?1 AND titular_id = ?2",
+                params![cid, titular_id], |r| r.get(0),
+            ).map_err(|_| AppError {
+                codigo:  "CUENTA_INVALIDA".into(),
+                mensaje: "La cuenta de retención indicada no es válida para este titular.".into(),
+            })?,
+            None => crate::commands::contabilidad::resolver_cuenta_por_rol_fiscal(&conn, titular_id, "retencion_practicada", "4751"),
+        };
         generar_asiento_automatico(
             &conn, titular_id, &fecha_asiento, &format!("Gasto {}", codigo), "gasto", "gasto", gasto_id,
             vec![
                 ApunteNuevo::con_signo(&cuenta_gasto, base_total, true),
                 ApunteNuevo::con_signo(&cuenta_iva_sop, iva_total, true),
                 ApunteNuevo::con_signo(&cuenta_acreedor, total, false),
-                ApunteNuevo::con_signo("4751", ret, false),
+                ApunteNuevo::con_signo(&cuenta_ret_practicada, ret, false),
             ],
         )?;
     }
@@ -1654,7 +1681,7 @@ pub fn registrar_gasto(data: GastoInput, state: State<DbState>) -> Result<GastoL
 /// `cuenta_contable_id` permite indicarla ahora; si se omite, se usa la que
 /// tenga configurada el proveedor para este titular.
 #[tauri::command]
-pub fn contabilizar_gasto(id: i64, cuenta_contable_id: Option<i64>, state: State<DbState>) -> Result<(), AppError> {
+pub fn contabilizar_gasto(id: i64, cuenta_contable_id: Option<i64>, cuenta_retencion_id: Option<i64>, state: State<DbState>) -> Result<(), AppError> {
     let conn = state.0.lock().unwrap();
 
     let ya: bool = conn.query_row(
@@ -1703,13 +1730,23 @@ pub fn contabilizar_gasto(id: i64, cuenta_contable_id: Option<i64>, state: State
         conn.query_row("SELECT iva_defecto FROM proveedor WHERE id = ?1", params![pid], |r| r.get(0)).ok().flatten()
     );
     let cuenta_iva_sop = resolver_cuenta_iva(&conn, titular_id, "iva_soportado", iva_proveedor, "472");
+    let cuenta_ret_practicada = match cuenta_retencion_id {
+        Some(cid) => conn.query_row(
+            "SELECT codigo FROM cuenta_contable WHERE id = ?1 AND titular_id = ?2",
+            params![cid, titular_id], |r| r.get(0),
+        ).map_err(|_| AppError {
+            codigo:  "CUENTA_INVALIDA".into(),
+            mensaje: "La cuenta de retención indicada no es válida para este titular.".into(),
+        })?,
+        None => crate::commands::contabilidad::resolver_cuenta_por_rol_fiscal(&conn, titular_id, "retencion_practicada", "4751"),
+    };
     generar_asiento_automatico(
         &conn, titular_id, &fecha_asiento, &format!("Gasto {}", codigo), "gasto", "gasto", id,
         vec![
             ApunteNuevo::con_signo(&cuenta_codigo, base + iva_no_deducible, true),
             ApunteNuevo::con_signo(&cuenta_iva_sop, iva_deducible, true),
             ApunteNuevo::con_signo(&cuenta_acreedor, total, false),
-            ApunteNuevo::con_signo("4751", retencion, false),
+            ApunteNuevo::con_signo(&cuenta_ret_practicada, retencion, false),
         ],
     )?;
     conn.execute("UPDATE gasto SET cuenta_contable_id = ?2 WHERE id = ?1", params![id, cuenta_id])?;

@@ -261,7 +261,8 @@ export const facturas = {
   actualizar_cabecera: (id: number, data: FacturaCabeceraUpdate) => invoke<void>('actualizar_cabecera_factura', { id, data }),
   descartar_borrador:  (id: number)                        => invoke<void>('descartar_factura_borrador', { id }),
   eliminar:            (id: number)                        => invoke<void>('eliminar_factura', { id }),
-  emitir:  (id: number, fechaEmision?: string) => invoke<void>('emitir_factura', { id, fechaEmision: fechaEmision ?? null }),
+  emitir:  (id: number, fechaEmision?: string, cuentaRetencionId?: number) =>
+    invoke<void>('emitir_factura', { id, fechaEmision: fechaEmision ?? null, cuentaRetencionId: cuentaRetencionId ?? null }),
   rectificar: (id: number, motivo: string) => invoke<FacturaBorrador>('crear_rectificativa', { id, data: { motivo } }),
   abrir_pdf:  (id: number)                 => invoke<void>('abrir_pdf_factura', { id }),
 };
@@ -404,6 +405,7 @@ export interface GastoRegistrarInput {
   lineas:            GastoLineaInput[];
   retencion?:        number;  // céntimos
   cuenta_contable_id?: number | null;
+  cuenta_retencion_id?: number | null;
   notas?:            string | null;
   categoria_id?:     number | null;
   inmueble_id?:      number | null;
@@ -460,8 +462,8 @@ export const gastos = {
   registrar: (data: GastoRegistrarInput)  => invoke<GastoListItem>('registrar_gasto', { data }),
   obtener:   (id: number)                 => invoke<GastoDetalle>('obtener_gasto', { id }),
   actualizar:(id: number, data: GastoRegistrarInput) => invoke<GastoListItem>('actualizar_gasto', { id, data }),
-  contabilizar: (id: number, cuentaContableId?: number | null) =>
-    invoke<void>('contabilizar_gasto', { id, cuentaContableId: cuentaContableId ?? null }),
+  contabilizar: (id: number, cuentaContableId?: number | null, cuentaRetencionId?: number | null) =>
+    invoke<void>('contabilizar_gasto', { id, cuentaContableId: cuentaContableId ?? null, cuentaRetencionId: cuentaRetencionId ?? null }),
 };
 
 // ── Pagos ─────────────────────────────────────────────────────
@@ -1230,6 +1232,8 @@ export const contabilidad = {
   eliminarCuenta: (id: number) => invoke<void>('eliminar_cuenta_contable', { id }),
   extractoCuenta: (cuentaId: number, desde?: string, hasta?: string) =>
     invoke<ApunteExtractoItem[]>('listar_apuntes_cuenta', { cuentaId, desde: desde ?? null, hasta: hasta ?? null }),
+  exportarLibroMayorPdf: (cuentaId: number, desde?: string, hasta?: string) =>
+    invoke<void>('exportar_libro_mayor_pdf', { cuentaId, desde: desde ?? null, hasta: hasta ?? null }),
 
   activar:    (titularId: number) => invoke<void>('activar_contabilidad', { titularId }),
   desactivar: (titularId: number) => invoke<void>('desactivar_contabilidad', { titularId }),
@@ -1259,5 +1263,12 @@ export const contabilidad = {
     invoke<number>('exportar_libro_diario', {
       data: { titular_id: titularId, ruta, desde: desde ?? null, hasta: hasta ?? null },
     }),
+  exportarLibroDiarioPdf: (titularId: number, items: AsientoListItem[], desde?: string, hasta?: string) =>
+    invoke<void>('exportar_libro_diario_pdf', {
+      titularId, items, desde: desde ?? null, hasta: hasta ?? null,
+    }),
+  exportarPlanCuentasPdf: (titularId: number, incluirInactivas?: boolean) =>
+    invoke<void>('exportar_plan_cuentas_pdf', { titularId, incluirInactivas: incluirInactivas ?? null }),
+  exportarAsientoPdf: (id: number) => invoke<void>('exportar_asiento_pdf', { id }),
 };
 

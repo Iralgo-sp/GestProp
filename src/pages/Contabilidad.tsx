@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useRef, forwardRef, useImperativeHandle, Fragment } from 'react';
-import { Plus, Trash2, Download, ChevronDown, ChevronUp, Ban, PencilLine, Archive, ArchiveRestore, Minus, Check, X } from 'lucide-react';
+import { Plus, Trash2, Download, ChevronDown, ChevronUp, ChevronLeft, Ban, PencilLine, Archive, ArchiveRestore, Minus, Check, X, BookOpen, BookText, ListTree, FilePlus2 } from 'lucide-react';
 import { save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/button';
@@ -13,6 +13,8 @@ import {
   type CuentaContableItem, type AsientoListItem, type AsientoDetalle, type ApunteExtractoItem, type RolFiscal,
 } from '@/api';
 import { useTitular } from '@/context/TitularContext';
+import { useSort } from '@/hooks/useSort';
+import { SortTh } from '@/components/ui/SortTh';
 import { eur, fDate } from '@/lib/utils';
 
 const ROL_FISCAL_LABEL: Record<RolFiscal, string> = {
@@ -34,10 +36,42 @@ const ESTADO_LABEL: Record<string, string> = {
 
 // ── Página ────────────────────────────────────────────────────
 
+const SECCIONES = [
+  {
+    id: 'diario', icono: BookText, titulo: 'Libro diario',
+    descripcion: 'Todos los asientos: filtra por fecha, origen o estado, corrige la fecha/concepto, anula o elimina.',
+  },
+  {
+    id: 'plan', icono: ListTree, titulo: 'Plan contable',
+    descripcion: 'Cuentas del titular: crear, editar, archivar/restaurar o eliminar.',
+  },
+  {
+    id: 'mayor', icono: BookOpen, titulo: 'Libro mayor',
+    descripcion: 'Movimientos y saldo acumulado de una cuenta concreta, con exportación a PDF.',
+  },
+  {
+    id: 'nuevo', icono: FilePlus2, titulo: 'Asiento manual',
+    descripcion: 'Registra un apunte que no viene de una factura, gasto, cobro o pago.',
+  },
+] as const satisfies readonly { id: string; icono: typeof BookText; titulo: string; descripcion: string }[];
+
+type Seccion = typeof SECCIONES[number]['id'] | 'home';
+
 export function ContabilidadPage() {
   const { activoId, activo } = useTitular();
-  const [tab, setTab] = useState<'diario' | 'plan' | 'nuevo'>('diario');
+  const [seccion, setSeccion] = useState<Seccion>('home');
   const planCuentasRef = useRef<{ openNew: () => void }>(null);
+  const [generandoPlanPdf, setGenerandoPlanPdf] = useState(false);
+
+  async function handleExportarPlanPdf() {
+    if (!activoId) return;
+    setGenerandoPlanPdf(true);
+    try {
+      await api.exportarPlanCuentasPdf(activoId, true);
+    } catch (e: any) {
+      await message(e?.mensaje ?? String(e), { title: 'No se pudo generar el PDF', kind: 'error' });
+    } finally { setGenerandoPlanPdf(false); }
+  }
 
   if (!activoId || !activo) {
     return (
@@ -62,37 +96,62 @@ export function ContabilidadPage() {
     );
   }
 
+  if (seccion === 'home') {
+    return (
+      <>
+        <PageHeader title="Contabilidad" subtitle={activo.nombre} />
+        <div className="flex-1 overflow-y-auto" style={{ paddingLeft: '32px', paddingRight: '27px', paddingTop: '28px', paddingBottom: '24px' }}>
+          <div className="grid grid-cols-2 gap-4 max-w-3xl">
+            {SECCIONES.map(s => {
+              const Icon = s.icono;
+              return (
+                <div
+                  key={s.id}
+                  onClick={() => setSeccion(s.id)}
+                  className="flex gap-3 rounded-lg border border-[#30363d] bg-[#161b22] cursor-pointer select-none hover:border-[#58a6ff]/50 transition-colors"
+                  style={{ padding: '16px' }}
+                >
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[#21262d]">
+                    <Icon size={17} className="text-[#58a6ff]" strokeWidth={1.5} />
+                  </div>
+                  <div>
+                    <p className="text-[16px] font-medium text-[#e6edf3] leading-tight">{s.titulo}</p>
+                    <p className="mt-0.5 text-[15px] text-[#484f58] leading-snug">{s.descripcion}</p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  const actual = SECCIONES.find(s => s.id === seccion)!;
+
   return (
     <>
       <PageHeader title="Contabilidad" subtitle={activo.nombre} />
-      <div className="flex items-center justify-between border-b border-[#30363d]" style={{ paddingLeft: '32px', paddingRight: '27px', paddingTop: '14px' }}>
-        <div className="flex gap-8">
-          {([['diario', 'Libro diario'], ['plan', 'Plan de cuentas'], ['nuevo', 'Nuevo asiento manual']] as const).map(([id, label]) => (
-            <button
-              key={id}
-              onClick={() => setTab(id)}
-              className="pb-3 text-[16px] font-medium transition-colors"
-              style={{
-                color: tab === id ? '#e6edf3' : '#8b949e',
-                borderBottom: tab === id ? '2px solid #58a6ff' : '2px solid transparent',
-                background: 'transparent',
-                letterSpacing: '0.01em',
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        {tab === 'plan' && (
-          <Button size="sm" variant="secondary" onClick={() => planCuentasRef.current?.openNew()} className="mb-2">
-            <Plus size={15} /> Nueva cuenta
-          </Button>
+      <div className="flex items-center justify-between border-b border-[#30363d]" style={{ paddingLeft: '32px', paddingRight: '27px', paddingTop: '14px', paddingBottom: '12px' }}>
+        <button onClick={() => setSeccion('home')} className="flex items-center gap-1.5 text-[16px] font-medium text-[#e6edf3] hover:text-[#58a6ff] transition-colors">
+          <ChevronLeft size={17} /> {actual.titulo}
+        </button>
+        {seccion === 'plan' && (
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="secondary" onClick={handleExportarPlanPdf} disabled={generandoPlanPdf}>
+              <Download size={15} /> {generandoPlanPdf ? 'Generando…' : 'Generar PDF'}
+            </Button>
+            <Button size="sm" variant="secondary" onClick={() => planCuentasRef.current?.openNew()}>
+              <Plus size={15} /> Nueva cuenta
+            </Button>
+          </div>
         )}
       </div>
-      <div className="flex-1 overflow-y-auto">
-        {tab === 'diario' && <LibroDiarioTab titularId={activoId} />}
-        {tab === 'plan' && <PlanCuentasTab ref={planCuentasRef} titularId={activoId} />}
-        {tab === 'nuevo' && <NuevoAsientoTab titularId={activoId} onCreado={() => setTab('diario')} />}
+      <div className={seccion === 'diario' ? 'flex-1 flex flex-col overflow-hidden min-h-0' : 'flex-1 overflow-y-auto'}>
+        {seccion === 'diario' && <LibroDiarioTab titularId={activoId} />}
+        {seccion === 'plan' && <PlanCuentasTab ref={planCuentasRef} titularId={activoId} />}
+        {seccion === 'mayor' && <LibroMayorTab titularId={activoId} />}
+        {seccion === 'nuevo' && <NuevoAsientoTab titularId={activoId} onCreado={() => setSeccion('diario')} />}
       </div>
     </>
   );
@@ -109,7 +168,7 @@ interface ApunteEdit {
 }
 
 function LibroDiarioTab({ titularId }: { titularId: number }) {
-  const [items, setItems]         = useState<AsientoListItem[]>([]);
+  const [itemsRaw, setItems]      = useState<AsientoListItem[]>([]);
   const [loading, setLoading]     = useState(true);
   const [desde, setDesde]         = useState('');
   const [hasta, setHasta]         = useState('');
@@ -118,8 +177,11 @@ function LibroDiarioTab({ titularId }: { titularId: number }) {
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [detalle, setDetalle]     = useState<AsientoDetalle | null>(null);
   const [exportando, setExportando] = useState(false);
+  const [generandoPdf, setGenerandoPdf] = useState(false);
+  const [generandoAsientoPdf, setGenerandoAsientoPdf] = useState(false);
   const [editandoConcepto, setEditandoConcepto] = useState(false);
   const [conceptoTexto, setConceptoTexto] = useState('');
+  const [fechaTexto, setFechaTexto] = useState('');
   const [editandoApunteId, setEditandoApunteId] = useState<number | null>(null);
   const [conceptoLineaTexto, setConceptoLineaTexto] = useState('');
   const [editandoCuentaApunteId, setEditandoCuentaApunteId] = useState<number | null>(null);
@@ -129,8 +191,13 @@ function LibroDiarioTab({ titularId }: { titularId: number }) {
   const [apuntesEdit, setApuntesEdit] = useState<ApunteEdit[]>([]);
   const [guardandoApuntes, setGuardandoApuntes] = useState(false);
   const [focusedIdxEdit, setFocusedIdxEdit] = useState<number | null>(null);
+  const { sorted: items, sortField, sortDir, onSort } = useSort(itemsRaw);
 
-  useEffect(() => { api.listarPlanCuentas(titularId).then(setCuentasPlan).catch(() => {}); }, [titularId]);
+  useEffect(() => {
+    // Solo cuentas "posteables" (8 dígitos) — las de grupo (430, 473…) no
+    // aceptan apuntes directamente, ver exigir_cuenta_postable en el backend.
+    api.listarPlanCuentas(titularId).then(cs => setCuentasPlan(cs.filter(c => c.codigo.length === 8))).catch(() => {});
+  }, [titularId]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -215,9 +282,13 @@ function LibroDiarioTab({ titularId }: { titularId: number }) {
     } finally { setGuardandoApuntes(false); }
   }
 
-  async function handleGuardarConcepto(asientoId: number) {
+  async function handleGuardarConcepto(asientoId: number, estadoActual: string) {
     try {
-      await api.actualizarConcepto(asientoId, conceptoTexto.trim());
+      if (estadoActual === 'anulado') {
+        await api.actualizarConcepto(asientoId, conceptoTexto.trim());
+      } else {
+        await api.actualizarCabecera(asientoId, fechaTexto, conceptoTexto.trim());
+      }
       setEditandoConcepto(false);
       setDetalle(await api.obtenerAsiento(asientoId));
       await load();
@@ -296,6 +367,24 @@ function LibroDiarioTab({ titularId }: { titularId: number }) {
     } finally { setExportando(false); }
   }
 
+  async function handleGenerarPdfAsiento(id: number) {
+    setGenerandoAsientoPdf(true);
+    try {
+      await api.exportarAsientoPdf(id);
+    } catch (e: any) {
+      await message(e?.mensaje ?? String(e), { title: 'No se pudo generar el PDF', kind: 'error' });
+    } finally { setGenerandoAsientoPdf(false); }
+  }
+
+  async function handleExportarPdf() {
+    setGenerandoPdf(true);
+    try {
+      await api.exportarLibroDiarioPdf(titularId, items, desde || undefined, hasta || undefined);
+    } catch (e: any) {
+      await message(e?.mensaje ?? String(e), { title: 'No se pudo generar el PDF', kind: 'error' });
+    } finally { setGenerandoPdf(false); }
+  }
+
   const importeCentimosEdit = (l: ApunteEdit) => Math.round((parseFloat(l.importe_euros || '0') || 0) * 100);
   const totalDebeEdit  = apuntesEdit.reduce((s, l) => s + (l.lado === 'debe' ? importeCentimosEdit(l) : 0), 0);
   const totalHaberEdit = apuntesEdit.reduce((s, l) => s + (l.lado === 'haber' ? importeCentimosEdit(l) : 0), 0);
@@ -303,11 +392,11 @@ function LibroDiarioTab({ titularId }: { titularId: number }) {
   const cuadraEdit = totalDebeEdit === totalHaberEdit && totalDebeEdit > 0 && lineasValidasEdit.length >= 2;
 
   return (
-    <div className="flex flex-col gap-4 py-6" style={{ paddingLeft: '32px', paddingRight: '27px' }}>
-      <div className="flex items-end gap-3 flex-wrap">
+    <div className="flex flex-col h-full min-h-0">
+      <div className="flex items-end gap-3 flex-wrap shrink-0" style={{ paddingLeft: '32px', paddingRight: '27px', paddingTop: '24px', paddingBottom: '16px' }}>
         <Input label="Desde" type="date" value={desde} onChange={e => setDesde(e.target.value)} />
         <Input label="Hasta" type="date" value={hasta} onChange={e => setHasta(e.target.value)} />
-        <Select label="Origen" value={origen} onChange={e => setOrigen(e.target.value)}>
+        <Select label="Origen" value={origen} onChange={e => setOrigen(e.target.value)} className="w-44">
           <SelectOption value="">Todos</SelectOption>
           <SelectOption value="manual">Manual</SelectOption>
           <SelectOption value="factura">Factura</SelectOption>
@@ -325,8 +414,12 @@ function LibroDiarioTab({ titularId }: { titularId: number }) {
         <Button size="sm" variant="secondary" onClick={handleExportar} disabled={exportando} className="ml-auto">
           <Download size={15} /> {exportando ? 'Exportando…' : 'Exportar CSV'}
         </Button>
+        <Button size="sm" variant="primary" onClick={handleExportarPdf} disabled={generandoPdf || items.length === 0}>
+          <Download size={15} /> {generandoPdf ? 'Generando…' : 'Generar PDF'}
+        </Button>
       </div>
 
+      <div className="flex-1 overflow-y-auto min-h-0" style={{ paddingLeft: '32px', paddingRight: '27px' }}>
       {loading ? (
         <div className="py-8 text-center text-[16px] text-[#484f58]">Cargando…</div>
       ) : items.length === 0 ? (
@@ -335,14 +428,21 @@ function LibroDiarioTab({ titularId }: { titularId: number }) {
         <table className="w-full text-[15px]">
           <thead>
             <tr className="border-b border-[#30363d] text-left">
-              <th className="px-3 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58]">Fecha</th>
-              <th className="px-3 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58]">Nº</th>
-              <th className="px-3 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58]">Concepto</th>
-              <th className="px-3 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58]">Origen</th>
-              <th className="px-3 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Debe</th>
-              <th className="pl-3 pr-6 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Haber</th>
-              <th className="pl-3 pr-3 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58]">Estado</th>
-              <th className="px-3 py-2 w-24"></th>
+              <SortTh label="Fecha" sortKey="fecha" current={sortField} dir={sortDir} onSort={onSort}
+                className="sticky top-0 z-10 bg-[#0d1117] px-3 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58]" />
+              <SortTh label="Nº" sortKey="numero" current={sortField} dir={sortDir} onSort={onSort}
+                className="sticky top-0 z-10 bg-[#0d1117] px-3 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58]" />
+              <SortTh label="Concepto" sortKey="concepto" current={sortField} dir={sortDir} onSort={onSort}
+                className="sticky top-0 z-10 bg-[#0d1117] px-3 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58]" />
+              <SortTh label="Origen" sortKey="origen" current={sortField} dir={sortDir} onSort={onSort}
+                className="sticky top-0 z-10 bg-[#0d1117] px-3 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58]" />
+              <SortTh label="Debe" sortKey="total_debe" current={sortField} dir={sortDir} onSort={onSort}
+                className="sticky top-0 z-10 bg-[#0d1117] px-3 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58] text-right" />
+              <SortTh label="Haber" sortKey="total_haber" current={sortField} dir={sortDir} onSort={onSort}
+                className="sticky top-0 z-10 bg-[#0d1117] py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58] text-right" style={{ paddingLeft: '12px', paddingRight: '24px' }} />
+              <SortTh label="Estado" sortKey="estado" current={sortField} dir={sortDir} onSort={onSort}
+                className="sticky top-0 z-10 bg-[#0d1117] py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58]" style={{ paddingLeft: '12px', paddingRight: '12px' }} />
+              <th className="sticky top-0 z-10 bg-[#0d1117] px-3 py-2 w-24"></th>
             </tr>
           </thead>
           <tbody>
@@ -356,8 +456,8 @@ function LibroDiarioTab({ titularId }: { titularId: number }) {
                   </td>
                   <td className="px-3 py-2"><Badge variant="muted">{ORIGEN_LABEL[a.origen] ?? a.origen}</Badge></td>
                   <td className="px-3 py-2 text-right tabular-nums">{eur(a.total_debe)}</td>
-                  <td className="pl-3 pr-6 py-2 text-right tabular-nums">{eur(a.total_haber)}</td>
-                  <td className="pl-3 pr-3 py-2"><Badge variant={ESTADO_VARIANT[a.estado] ?? 'muted'}>{ESTADO_LABEL[a.estado] ?? a.estado}</Badge></td>
+                  <td className="py-2 text-right tabular-nums" style={{ paddingLeft: '12px', paddingRight: '24px' }}>{eur(a.total_haber)}</td>
+                  <td className="py-2" style={{ paddingLeft: '12px', paddingRight: '12px' }}><Badge variant={ESTADO_VARIANT[a.estado] ?? 'muted'}>{ESTADO_LABEL[a.estado] ?? a.estado}</Badge></td>
                   <td className="px-3 py-2">
                     <div className="flex items-center gap-1">
                       <button onClick={() => toggleExpand(a)} className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d]">
@@ -386,16 +486,20 @@ function LibroDiarioTab({ titularId }: { titularId: number }) {
                       <div className="flex items-center gap-2 mb-3">
                         {editandoConcepto ? (
                           <>
+                            {detalle.estado !== 'anulado' && (
+                              <Input type="date" value={fechaTexto} onChange={e => setFechaTexto(e.target.value)} className="w-40" />
+                            )}
                             <Input value={conceptoTexto} onChange={e => setConceptoTexto(e.target.value)} className="flex-1" />
-                            <Button size="sm" variant="primary" onClick={() => handleGuardarConcepto(detalle.id)}>Guardar</Button>
+                            <Button size="sm" variant="primary" onClick={() => handleGuardarConcepto(detalle.id, detalle.estado)}>Guardar</Button>
                             <Button size="sm" variant="secondary" onClick={() => setEditandoConcepto(false)}>Cancelar</Button>
                           </>
                         ) : (
                           <>
+                            <span className="text-[15px] text-[#8b949e]">{fDate(detalle.fecha)}</span>
                             <span className="flex-1 text-[15px] text-[#e6edf3]">{detalle.concepto}</span>
                             <button
-                              onClick={() => { setEditandoConcepto(true); setConceptoTexto(detalle.concepto); }}
-                              title="Editar concepto del asiento"
+                              onClick={() => { setEditandoConcepto(true); setConceptoTexto(detalle.concepto); setFechaTexto(detalle.fecha.slice(0, 10)); }}
+                              title="Editar fecha y concepto del asiento"
                               className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]"
                             >
                               <PencilLine size={14} />
@@ -405,6 +509,9 @@ function LibroDiarioTab({ titularId }: { titularId: number }) {
                                 Editar importes / cuentas
                               </Button>
                             )}
+                            <Button size="sm" variant="secondary" onClick={() => handleGenerarPdfAsiento(detalle.id)} disabled={generandoAsientoPdf}>
+                              <Download size={14} /> {generandoAsientoPdf ? 'Generando…' : 'Generar PDF'}
+                            </Button>
                           </>
                         )}
                       </div>
@@ -550,6 +657,7 @@ function LibroDiarioTab({ titularId }: { titularId: number }) {
           </tbody>
         </table>
       )}
+      </div>
     </div>
   );
 }
@@ -597,7 +705,6 @@ const PlanCuentasTab = forwardRef<{ openNew: () => void }, { titularId: number }
   const [editing, setEditing]   = useState<CuentaContableItem | null>(null);
   const [form, setForm]         = useState({ codigo: '', nombre: '', naturaleza: 'deudora' as 'deudora' | 'acreedora', grupo: '6', rol_fiscal: '' as '' | RolFiscal });
   const [saving, setSaving]     = useState(false);
-  const [extracto, setExtracto] = useState<CuentaContableItem | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -697,11 +804,7 @@ const PlanCuentasTab = forwardRef<{ openNew: () => void }, { titularId: number }
                     {c.codigo}
                   </div>
                 </td>
-                <td className="px-3 py-2">
-                  <button onClick={() => setExtracto(c)} className="text-left text-[#e6edf3] hover:underline" title="Ver extracto de la cuenta">
-                    {c.nombre}
-                  </button>
-                </td>
+                <td className="px-3 py-2 text-[#e6edf3]">{c.nombre}</td>
                 <td className="pl-3 pr-6 py-2 text-[#8b949e]">{c.naturaleza === 'deudora' ? 'Deudora' : 'Acreedora'}</td>
                 <td className="pl-3 pr-3 py-2">{c.rol_fiscal ? <Badge variant="default">{ROL_FISCAL_LABEL[c.rol_fiscal]}</Badge> : <span className="text-[#484f58]">—</span>}</td>
                 <td className="px-3 py-2"><Badge variant={c.activa ? 'ok' : 'muted'}>{c.activa ? 'Activa' : 'Archivada'}</Badge></td>
@@ -761,27 +864,66 @@ const PlanCuentasTab = forwardRef<{ openNew: () => void }, { titularId: number }
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
-      {extracto && <ExtractoCuentaDialog cuenta={extracto} onClose={() => setExtracto(null)} />}
     </div>
   );
 });
 
-// ── Extracto de cuenta ────────────────────────────────────────
+// ── Libro mayor ──────────────────────────────────────────────
 
-function ExtractoCuentaDialog({ cuenta, onClose }: { cuenta: CuentaContableItem; onClose: () => void }) {
+function LibroMayorTab({ titularId }: { titularId: number }) {
+  const [cuentas, setCuentas] = useState<CuentaContableItem[]>([]);
+  const [cuentaId, setCuentaId] = useState<number | ''>('');
+
+  useEffect(() => {
+    setCuentaId('');
+    api.listarPlanCuentas(titularId, true).then(setCuentas).catch(() => {});
+  }, [titularId]);
+
+  const cuenta = cuentas.find(c => c.id === cuentaId) ?? null;
+  const cuentasOrdenadas = [...cuentas].sort((a, b) => a.codigo.localeCompare(b.codigo));
+
+  return (
+    <div className="flex flex-col gap-4 py-6" style={{ paddingLeft: '32px', paddingRight: '27px' }}>
+      <div className="max-w-sm">
+        <Select label="Cuenta" value={cuentaId} onChange={e => setCuentaId(e.target.value ? Number(e.target.value) : '')}>
+          <SelectOption value="">Selecciona una cuenta…</SelectOption>
+          {cuentasOrdenadas.map(c => (
+            <SelectOption key={c.id} value={String(c.id)}>{c.codigo} — {c.nombre}{!c.activa ? ' (archivada)' : ''}</SelectOption>
+          ))}
+        </Select>
+      </div>
+      {cuenta ? <LibroMayorContenido cuenta={cuenta} /> : (
+        <p className="text-[15px] text-[#484f58]">Elige una cuenta para ver sus movimientos y saldo acumulado.</p>
+      )}
+    </div>
+  );
+}
+
+function LibroMayorContenido({ cuenta }: { cuenta: CuentaContableItem }) {
   const [items, setItems]   = useState<ApunteExtractoItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [desde, setDesde] = useState('');
+  const [hasta, setHasta] = useState('');
+  const [generando, setGenerando] = useState(false);
+
+  async function handlePdf() {
+    setGenerando(true);
+    try {
+      await api.exportarLibroMayorPdf(cuenta.id, desde || undefined, hasta || undefined);
+    } catch (e: any) {
+      await message(e?.mensaje ?? String(e), { title: 'No se pudo generar el PDF', kind: 'error' });
+    } finally { setGenerando(false); }
+  }
 
   useEffect(() => {
     let activo = true;
     setLoading(true);
-    api.extractoCuenta(cuenta.id)
+    api.extractoCuenta(cuenta.id, desde || undefined, hasta || undefined)
       .then(r => { if (activo) setItems(r); })
       .catch(console.error)
       .finally(() => { if (activo) setLoading(false); });
     return () => { activo = false; };
-  }, [cuenta.id]);
+  }, [cuenta.id, desde, hasta]);
 
   let saldoAcumulado = 0;
   const filas = items.map(it => {
@@ -792,53 +934,57 @@ function ExtractoCuentaDialog({ cuenta, onClose }: { cuenta: CuentaContableItem;
   const totalHaber = items.reduce((s, i) => s + i.haber, 0);
 
   return (
-    <Dialog open onOpenChange={o => { if (!o) onClose(); }}>
-      <DialogContent title={`Extracto — ${cuenta.codigo} ${cuenta.nombre}`} description="Saldo acumulado: Debe positivo, Haber negativo" className="max-w-2xl">
-        {loading ? (
-          <div className="py-8 text-center text-[16px] text-[#484f58]">Cargando…</div>
-        ) : items.length === 0 ? (
-          <div className="py-8 text-center text-[16px] text-[#484f58]">Sin movimientos en esta cuenta.</div>
-        ) : (
-          <table className="w-full text-[14px]">
-            <thead>
-              <tr className="border-b border-[#30363d] text-left text-[#484f58]">
-                <th className="py-1.5 pr-3">Fecha</th>
-                <th className="py-1.5 pr-3">Nº</th>
-                <th className="py-1.5 pr-3">Concepto</th>
-                <th className="py-1.5 pr-3 text-right">Debe</th>
-                <th className="py-1.5 pr-3 text-right">Haber</th>
-                <th className="py-1.5 text-right">Saldo</th>
+    <div className="flex flex-col gap-4">
+      <div className="grid grid-cols-2 gap-3 max-w-xl">
+        <Input label="Desde" type="date" value={desde} onChange={e => setDesde(e.target.value)} />
+        <Input label="Hasta" type="date" value={hasta} onChange={e => setHasta(e.target.value)} />
+      </div>
+      {loading ? (
+        <div className="py-8 text-center text-[16px] text-[#484f58]">Cargando…</div>
+      ) : items.length === 0 ? (
+        <div className="py-8 text-center text-[16px] text-[#484f58]">Sin movimientos en esta cuenta.</div>
+      ) : (
+        <table className="w-full max-w-4xl text-[14px]">
+          <thead>
+            <tr className="border-b border-[#30363d] text-left text-[#484f58]">
+              <th className="py-1.5" style={{ paddingRight: '28px' }}>Fecha</th>
+              <th className="py-1.5" style={{ paddingRight: '28px' }}>Nº</th>
+              <th className="py-1.5" style={{ paddingRight: '28px' }}>Concepto</th>
+              <th className="py-1.5 text-right" style={{ paddingRight: '28px' }}>Debe</th>
+              <th className="py-1.5 text-right" style={{ paddingRight: '28px' }}>Haber</th>
+              <th className="py-1.5 text-right">Saldo</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filas.map((f, idx) => (
+              <tr key={idx} className="border-b border-[#21262d]">
+                <td className="py-1.5" style={{ paddingRight: '28px' }}>{fDate(f.fecha)}</td>
+                <td className="py-1.5 font-mono text-[#8b949e]" style={{ paddingRight: '28px' }}>
+                  {f.numero ?? '—'}{f.estado === 'anulado' && <span className="text-[#f85149]"> (anulado)</span>}
+                </td>
+                <td className="py-1.5 text-[#8b949e]" style={{ paddingRight: '28px' }}>{f.concepto}</td>
+                <td className="py-1.5 text-right tabular-nums" style={{ paddingRight: '28px' }}>{f.debe > 0 ? eur(f.debe) : ''}</td>
+                <td className="py-1.5 text-right tabular-nums" style={{ paddingRight: '28px' }}>{f.haber > 0 ? eur(f.haber) : ''}</td>
+                <td className="py-1.5 text-right tabular-nums font-medium text-[#e6edf3]">{eur(f.saldo)}</td>
               </tr>
-            </thead>
-            <tbody>
-              {filas.map((f, idx) => (
-                <tr key={idx} className="border-b border-[#21262d]">
-                  <td className="py-1.5 pr-3">{fDate(f.fecha)}</td>
-                  <td className="py-1.5 pr-3 font-mono text-[#8b949e]">
-                    {f.numero ?? '—'}{f.estado === 'anulado' && <span className="text-[#f85149]"> (anulado)</span>}
-                  </td>
-                  <td className="py-1.5 pr-3 text-[#8b949e]">{f.concepto}</td>
-                  <td className="py-1.5 pr-3 text-right tabular-nums">{f.debe > 0 ? eur(f.debe) : ''}</td>
-                  <td className="py-1.5 pr-3 text-right tabular-nums">{f.haber > 0 ? eur(f.haber) : ''}</td>
-                  <td className="py-1.5 text-right tabular-nums font-medium text-[#e6edf3]">{eur(f.saldo)}</td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr className="border-t border-[#30363d] font-medium text-[#e6edf3]">
-                <td colSpan={3} className="py-2 pr-3 text-right">Totales</td>
-                <td className="py-2 pr-3 text-right tabular-nums">{eur(totalDebe)}</td>
-                <td className="py-2 pr-3 text-right tabular-nums">{eur(totalHaber)}</td>
-                <td className="py-2 text-right tabular-nums">{eur(saldoAcumulado)}</td>
-              </tr>
-            </tfoot>
-          </table>
-        )}
-        <DialogFooter>
-          <DialogClose asChild><Button size="sm" variant="secondary">Cerrar</Button></DialogClose>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr className="border-t border-[#30363d] font-medium text-[#e6edf3]">
+              <td colSpan={3} className="py-2 text-right" style={{ paddingRight: '28px' }}>Totales</td>
+              <td className="py-2 text-right tabular-nums" style={{ paddingRight: '28px' }}>{eur(totalDebe)}</td>
+              <td className="py-2 text-right tabular-nums" style={{ paddingRight: '28px' }}>{eur(totalHaber)}</td>
+              <td className="py-2 text-right tabular-nums">{eur(saldoAcumulado)}</td>
+            </tr>
+          </tfoot>
+        </table>
+      )}
+      <div>
+        <Button size="sm" variant="primary" onClick={handlePdf} disabled={generando || loading || items.length === 0}>
+          <Download size={14} /> {generando ? 'Generando…' : 'Generar PDF'}
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -863,7 +1009,9 @@ function NuevoAsientoTab({ titularId, onCreado }: { titularId: number; onCreado:
   const [saving, setSaving]   = useState(false);
   const [focusedIdx, setFocusedIdx] = useState<number | null>(null);
 
-  useEffect(() => { api.listarPlanCuentas(titularId).then(setCuentas).catch(() => {}); }, [titularId]);
+  useEffect(() => {
+    api.listarPlanCuentas(titularId).then(cs => setCuentas(cs.filter(c => c.codigo.length === 8))).catch(() => {});
+  }, [titularId]);
 
   function actualizarLinea(idx: number, patch: Partial<LineaForm>) {
     setLineas(ls => ls.map((l, i) => (i === idx ? { ...l, ...patch } : l)));
