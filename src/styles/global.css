@@ -57,6 +57,15 @@ html, body, #root {
 /* Selección */
 ::selection { background: #1f6feb; color: #ffffff; }
 
+/* Desplegables (<select>): el fondo del propio campo cerrado coincide con el
+   de las cajas de texto, pero la lista de opciones que despliega el sistema
+   usa un fondo distinto (surface2) — si no, en temas oscuros apenas se
+   distingue del fondo de la pantalla que hay detrás. */
+select option {
+  background-color: var(--color-surface2);
+  color: var(--color-text);
+}
+
 /* ── Utilidades rápidas ──────────────────────────────────────── */
 .text-muted  { color: var(--color-muted); }
 .text-accent { color: var(--color-accent); }
