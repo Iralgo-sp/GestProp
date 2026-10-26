@@ -336,7 +336,12 @@ function PanelGrafico({ anno, ingresos, gastos }: { anno: string; ingresos: numb
 
   function donutSlice(startDeg: number, spanDeg: number): string {
     if (spanDeg <= 0) return '';
-    const span = Math.min(spanDeg, 359.9999);
+    // Gap mínimo para que el arco nunca cierre un círculo completo: tiene que ser
+    // lo bastante grande para que, tras redondear a 2 decimales en f(), el punto
+    // de inicio y el de fin del arco no coincidan (si coinciden, el navegador no
+    // dibuja nada — un arco con inicio = fin es degenerado). 0.1° deja un hueco
+    // imperceptible a esta escala pero con margen de sobra frente al redondeo.
+    const span = Math.min(spanDeg, 359.9);
     const large = span > 180 ? 1 : 0;
     const os = polar(ro, startDeg);
     const oe = polar(ro, startDeg + span);
@@ -364,13 +369,7 @@ function PanelGrafico({ anno, ingresos, gastos }: { anno: string; ingresos: numb
         style={{ display: 'block', width: '100%', aspectRatio: '1' }}
       >
         {total === 0 ? (
-          <>
-            <circle cx={cx} cy={cy} r={ro} fill="#21262d" />
-            <circle cx={cx} cy={cy} r={ri} fill="var(--color-surface)" />
-            <text x={cx} y={cy + 5} textAnchor="middle" fill="#484f58" fontSize="13" fontFamily="inherit">
-              Sin datos
-            </text>
-          </>
+          <circle cx={cx} cy={cy} r={ro} fill="none" stroke="#30363d" strokeWidth={1.5} strokeDasharray="4 4" />
         ) : (
           <>
             <path
@@ -407,7 +406,7 @@ function PanelGrafico({ anno, ingresos, gastos }: { anno: string; ingresos: numb
           </>
         ) : (
           <text x={cx} y={cy + 5} textAnchor="middle" fill="#484f58" fontSize="13" fontFamily="inherit">
-            {anno ? `${anno}` : ''}
+            {total === 0 ? 'Sin datos' : anno ? `${anno}` : ''}
           </text>
         )}
       </svg>
