@@ -185,15 +185,6 @@ fn linea_localidad(cp: &Option<String>, municipio: &Option<String>, provincia: &
     }
 }
 
-/// Clave normalizada de una dirección completa, para comparar si dos
-/// direcciones (arrendatario vs. inmueble) son "la misma" a efectos de no
-/// repetirla en el PDF.
-fn clave_direccion(direccion: &Option<String>, cp: &Option<String>, municipio: &Option<String>, provincia: &Option<String>) -> String {
-    let mut partes = vec![no_vacio(direccion), no_vacio(cp), no_vacio(municipio), no_vacio(provincia)];
-    partes.retain(|p| p.is_some());
-    partes.into_iter().flatten().collect::<Vec<_>>().join("|").to_lowercase()
-}
-
 struct Entidad {
     nombre:    String,
     direccion: Option<String>,
@@ -283,37 +274,21 @@ pub fn generar_pdf_factura(conn: &Connection, factura_id: i64, carpeta_base: &Pa
 
     // Destinatario: en vivienda, la dirección es la del inmueble (sin NIF propio de domicilio,
     // pero sí el NIF fiscal del arrendatario). En locales, la dirección fiscal es la del
-    // arrendatario, y la del inmueble solo se menciona si es distinta.
-    let (destinatario, inmueble_extra): (Entidad, Option<String>) = {
+    // arrendatario. El inmueble arrendado, cuando difiere, ya queda identificado en el
+    // concepto de la línea (ver `descripcion_alquiler`), así que no se repite aquí.
+    let destinatario: Entidad = {
         let nombre = arrendatario.as_ref().map(|a| a.0.clone()).unwrap_or_else(|| "—".into());
         let nif = arrendatario.as_ref().and_then(|a| a.5.clone());
-        if es_vivienda {
-            let (direccion, cp, municipio, provincia) = inmueble.as_ref()
+        let (direccion, cp, municipio, provincia) = if es_vivienda {
+            inmueble.as_ref()
                 .map(|i| (i.0.clone(), i.1.clone(), i.2.clone(), i.3.clone()))
-                .unwrap_or((None, None, None, None));
-            (Entidad { nombre, direccion, cp, municipio, provincia, nif }, None)
+                .unwrap_or((None, None, None, None))
         } else {
-            let (direccion, cp, municipio, provincia) = arrendatario.as_ref()
+            arrendatario.as_ref()
                 .map(|a| (a.1.clone(), a.2.clone(), a.3.clone(), a.4.clone()))
-                .unwrap_or((None, None, None, None));
-            let extra = inmueble.as_ref().and_then(|i| {
-                let clave_arr = clave_direccion(&direccion, &cp, &municipio, &provincia);
-                let clave_inm = clave_direccion(&i.0, &i.1, &i.2, &i.3);
-                if clave_arr == clave_inm || clave_inm.is_empty() {
-                    None
-                } else {
-                    let loc = linea_localidad(&i.1, &i.2, &i.3);
-                    let dir = no_vacio(&i.0);
-                    match (dir, loc) {
-                        (Some(d), Some(l)) => Some(format!("{}, {}", d, l)),
-                        (Some(d), None)    => Some(d),
-                        (None, Some(l))    => Some(l),
-                        (None, None)       => None,
-                    }
-                }
-            });
-            (Entidad { nombre, direccion, cp, municipio, provincia, nif }, extra)
-        }
+                .unwrap_or((None, None, None, None))
+        };
+        Entidad { nombre, direccion, cp, municipio, provincia, nif }
     };
 
     let mut stmt = conn.prepare(
@@ -360,10 +335,6 @@ pub fn generar_pdf_factura(conn: &Connection, factura_id: i64, carpeta_base: &Pa
     layer.use_text("Destinatario", 11.0, Mm(left), Mm(y), &font_bold);
     y -= 5.0;
     y = escribir_bloque(&layer, left, y, &destinatario, &font);
-    if let Some(extra) = &inmueble_extra {
-        layer.use_text(format!("Inmueble arrendado: {}", extra), 10.0, Mm(left), Mm(y), &font);
-        y -= 5.0;
-    }
     y -= 6.0;
 
     // Borde derecho de cada columna de importes — el de "Total línea" coincide
