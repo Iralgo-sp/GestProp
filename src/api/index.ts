@@ -1161,6 +1161,31 @@ export interface ApunteExtractoItem {
   haber:      number; // céntimos
 }
 
+export interface ApunteLinea {
+  id:             number;
+  cuenta_codigo:  string;
+  cuenta_nombre:  string;
+  concepto_linea: string | null;
+  debe:           number;
+  haber:          number;
+}
+
+export interface AsientoConLineas {
+  id:          number;
+  titular_id:  number;
+  ejercicio:   number;
+  numero:      number | null;
+  fecha:       string;
+  concepto:    string;
+  origen:      'manual' | 'factura' | 'gasto' | 'cobro' | 'pago' | 'reversa';
+  estado:      'borrador' | 'confirmado' | 'anulado';
+  total_debe:  number;
+  total_haber: number;
+  apuntes:     ApunteLinea[];
+}
+
+export interface VecinosAsiento { anterior: number | null; siguiente: number | null; }
+
 export interface AsientoListItem {
   id:          number;
   titular_id:  number;
@@ -1240,10 +1265,19 @@ export const contabilidad = {
 
   crearAsiento: (data: NuevoAsientoManualInput) => invoke<AsientoDetalle>('crear_asiento_manual', { data }),
   obtenerAsiento: (id: number) => invoke<AsientoDetalle>('obtener_asiento', { id }),
+  buscarAsientoPorNumero: (titularId: number, numero: number) =>
+    invoke<AsientoDetalle | null>('buscar_asiento_por_numero', { titularId, numero }),
+  vecinosAsiento: (titularId: number, numero: number) =>
+    invoke<VecinosAsiento>('vecinos_asiento', { titularId, numero }),
   listarAsientos: (f: ListarAsientosFiltro) =>
     invoke<AsientoListItem[]>('listar_asientos', {
       titularId: f.titularId, desde: f.desde ?? null, hasta: f.hasta ?? null,
       origen: f.origen ?? null, cuentaId: f.cuentaId ?? null, estado: f.estado ?? null,
+    }),
+  listarAsientosConLineas: (f: Omit<ListarAsientosFiltro, 'cuentaId'>) =>
+    invoke<AsientoConLineas[]>('listar_asientos_con_lineas', {
+      titularId: f.titularId, desde: f.desde ?? null, hasta: f.hasta ?? null,
+      origen: f.origen ?? null, estado: f.estado ?? null,
     }),
   actualizarCabecera: (id: number, fecha: string, concepto: string) =>
     invoke<void>('actualizar_cabecera_asiento', { id, fecha, concepto }),

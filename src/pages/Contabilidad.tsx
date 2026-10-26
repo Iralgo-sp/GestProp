@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useRef, forwardRef, useImperativeHandle, Fragment } from 'react';
-import { Plus, Trash2, Download, ChevronDown, ChevronUp, ChevronLeft, Ban, PencilLine, Archive, ArchiveRestore, Minus, Check, X, BookOpen, BookText, ListTree, FilePlus2 } from 'lucide-react';
+import { Plus, Trash2, Download, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Ban, PencilLine, Archive, ArchiveRestore, Minus, BookOpen, BookText, ListTree, FilePlus2 } from 'lucide-react';
 import { save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/button';
@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/u
 import { confirm, message } from '@/components/ui/confirm-dialog';
 import {
   contabilidad as api,
-  type CuentaContableItem, type AsientoListItem, type AsientoDetalle, type ApunteExtractoItem, type RolFiscal,
+  type CuentaContableItem, type AsientoListItem, type AsientoConLineas, type AsientoDetalle, type ApunteExtractoItem, type RolFiscal, type VecinosAsiento,
 } from '@/api';
 import { useTitular } from '@/context/TitularContext';
 import { useSort } from '@/hooks/useSort';
@@ -60,8 +60,14 @@ type Seccion = typeof SECCIONES[number]['id'] | 'home';
 export function ContabilidadPage() {
   const { activoId, activo } = useTitular();
   const [seccion, setSeccion] = useState<Seccion>('home');
+  const [asientoNumeroInicial, setAsientoNumeroInicial] = useState<number | null>(null);
   const planCuentasRef = useRef<{ openNew: () => void }>(null);
   const [generandoPlanPdf, setGenerandoPlanPdf] = useState(false);
+
+  function irAEditarAsiento(numero: number) {
+    setAsientoNumeroInicial(numero);
+    setSeccion('nuevo');
+  }
 
   async function handleExportarPlanPdf() {
     if (!activoId) return;
@@ -148,10 +154,10 @@ export function ContabilidadPage() {
         )}
       </div>
       <div className={seccion === 'diario' ? 'flex-1 flex flex-col overflow-hidden min-h-0' : 'flex-1 overflow-y-auto'}>
-        {seccion === 'diario' && <LibroDiarioTab titularId={activoId} />}
+        {seccion === 'diario' && <LibroDiarioTab titularId={activoId} onEditarAsiento={irAEditarAsiento} />}
         {seccion === 'plan' && <PlanCuentasTab ref={planCuentasRef} titularId={activoId} />}
         {seccion === 'mayor' && <LibroMayorTab titularId={activoId} />}
-        {seccion === 'nuevo' && <NuevoAsientoTab titularId={activoId} onCreado={() => setSeccion('diario')} />}
+        {seccion === 'nuevo' && <NuevoAsientoTab key={asientoNumeroInicial ?? 'nuevo'} titularId={activoId} onCreado={() => { setAsientoNumeroInicial(null); setSeccion('diario'); }} numeroInicial={asientoNumeroInicial} />}
       </div>
     </>
   );
@@ -159,50 +165,22 @@ export function ContabilidadPage() {
 
 // ── Libro diario ──────────────────────────────────────────────
 
-interface ApunteEdit {
-  id:             number | null; // null = línea nueva, aún no guardada
-  cuenta_id:      number | '';
-  lado:           'debe' | 'haber';
-  importe_euros:  string;
-  concepto_linea: string;
-}
-
-function LibroDiarioTab({ titularId }: { titularId: number }) {
-  const [itemsRaw, setItems]      = useState<AsientoListItem[]>([]);
-  const [loading, setLoading]     = useState(true);
-  const [desde, setDesde]         = useState('');
-  const [hasta, setHasta]         = useState('');
-  const [origen, setOrigen]       = useState('');
-  const [estado, setEstado]       = useState('');
-  const [expandedId, setExpandedId] = useState<number | null>(null);
-  const [detalle, setDetalle]     = useState<AsientoDetalle | null>(null);
-  const [exportando, setExportando] = useState(false);
-  const [generandoPdf, setGenerandoPdf] = useState(false);
-  const [generandoAsientoPdf, setGenerandoAsientoPdf] = useState(false);
-  const [editandoConcepto, setEditandoConcepto] = useState(false);
-  const [conceptoTexto, setConceptoTexto] = useState('');
-  const [fechaTexto, setFechaTexto] = useState('');
-  const [editandoApunteId, setEditandoApunteId] = useState<number | null>(null);
-  const [conceptoLineaTexto, setConceptoLineaTexto] = useState('');
-  const [editandoCuentaApunteId, setEditandoCuentaApunteId] = useState<number | null>(null);
-  const [cuentaApunteValue, setCuentaApunteValue] = useState<number | ''>('');
-  const [cuentasPlan, setCuentasPlan] = useState<CuentaContableItem[]>([]);
-  const [editandoApuntes, setEditandoApuntes] = useState(false);
-  const [apuntesEdit, setApuntesEdit] = useState<ApunteEdit[]>([]);
-  const [guardandoApuntes, setGuardandoApuntes] = useState(false);
-  const [focusedIdxEdit, setFocusedIdxEdit] = useState<number | null>(null);
+function LibroDiarioTab({ titularId, onEditarAsiento }: { titularId: number; onEditarAsiento?: (numero: number) => void }) {
+  const [itemsRaw, setItems]    = useState<AsientoConLineas[]>([]);
+  const [loading, setLoading]   = useState(true);
+  const [desde, setDesde]       = useState('');
+  const [hasta, setHasta]       = useState('');
+  const [origen, setOrigen]     = useState('');
+  const [estado, setEstado]     = useState('');
+  const [exportando, setExportando]         = useState(false);
+  const [generandoPdf, setGenerandoPdf]     = useState(false);
+  const [generandoPdfId, setGenerandoPdfId] = useState<number | null>(null);
   const { sorted: items, sortField, sortDir, onSort } = useSort(itemsRaw);
-
-  useEffect(() => {
-    // Solo cuentas "posteables" (8 dígitos) — las de grupo (430, 473…) no
-    // aceptan apuntes directamente, ver exigir_cuenta_postable en el backend.
-    api.listarPlanCuentas(titularId).then(cs => setCuentasPlan(cs.filter(c => c.codigo.length === 8))).catch(() => {});
-  }, [titularId]);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setItems(await api.listarAsientos({
+      setItems(await api.listarAsientosConLineas({
         titularId, desde: desde || undefined, hasta: hasta || undefined,
         origen: origen || undefined, estado: estado || undefined,
       }));
@@ -212,143 +190,27 @@ function LibroDiarioTab({ titularId }: { titularId: number }) {
 
   useEffect(() => { load(); }, [load]);
 
-  async function toggleExpand(a: AsientoListItem) {
-    setEditandoConcepto(false); setEditandoApunteId(null); setEditandoCuentaApunteId(null); setEditandoApuntes(false);
-    if (expandedId === a.id) { setExpandedId(null); setDetalle(null); return; }
-    setExpandedId(a.id);
-    try { setDetalle(await api.obtenerAsiento(a.id)); }
-    catch (e) { console.error(e); }
-  }
-
-  function iniciarEdicionApuntes(d: AsientoDetalle) {
-    setApuntesEdit(d.apuntes.map(ap => ({
-      id: ap.id,
-      cuenta_id: ap.cuenta_id,
-      lado: ap.debe > 0 ? 'debe' : 'haber',
-      importe_euros: ((ap.debe > 0 ? ap.debe : ap.haber) / 100).toFixed(2),
-      concepto_linea: ap.concepto_linea ?? '',
-    })));
-    setEditandoApuntes(true);
-  }
-
-  function actualizarLineaEdit(idx: number, patch: Partial<ApunteEdit>) {
-    setApuntesEdit(ls => ls.map((l, i) => (i === idx ? { ...l, ...patch } : l)));
-  }
-  function addLineaEdit() {
-    setApuntesEdit(ls => [...ls, { id: null, cuenta_id: '', lado: 'debe', importe_euros: '', concepto_linea: '' }]);
-  }
-  function quitarLineaEdit(idx: number) {
-    setApuntesEdit(ls => ls.filter((_, i) => i !== idx));
-  }
-
-  function handleCuadrarEdit() {
-    if (focusedIdxEdit === null) return;
-    const objetivo = apuntesEdit[focusedIdxEdit];
-    if (!objetivo) return;
-    const importeCent = (l: ApunteEdit) => Math.round((parseFloat(l.importe_euros || '0') || 0) * 100);
-    const totalDebeOtras  = apuntesEdit.reduce((s, l, i) => s + (i !== focusedIdxEdit && l.lado === 'debe'  ? importeCent(l) : 0), 0);
-    const totalHaberOtras = apuntesEdit.reduce((s, l, i) => s + (i !== focusedIdxEdit && l.lado === 'haber' ? importeCent(l) : 0), 0);
-    const necesario = objetivo.lado === 'debe' ? totalHaberOtras - totalDebeOtras : totalDebeOtras - totalHaberOtras;
-    actualizarLineaEdit(focusedIdxEdit, { importe_euros: (Math.max(necesario, 0) / 100).toFixed(2) });
-  }
-
-  async function handleGuardarApuntes(asientoId: number, original: AsientoDetalle) {
-    const importeCent = (l: ApunteEdit) => Math.round((parseFloat(l.importe_euros || '0') || 0) * 100);
-    const validas = apuntesEdit.filter(l => l.cuenta_id !== '' && importeCent(l) > 0);
-    setGuardandoApuntes(true);
-    try {
-      // Primero se añaden las líneas nuevas y se actualizan las existentes
-      // (el recuento de líneas nunca baja), y solo al final se borran las
-      // que ya no están — así nunca se pasa por debajo del mínimo de 2.
-      for (const l of validas) {
-        const data = {
-          cuenta_id: Number(l.cuenta_id),
-          debe: l.lado === 'debe' ? importeCent(l) : 0,
-          haber: l.lado === 'haber' ? importeCent(l) : 0,
-          concepto_linea: l.concepto_linea.trim() || null,
-        };
-        if (l.id === null) await api.agregarApunte(asientoId, data);
-        else await api.actualizarApunte(l.id, data);
-      }
-      const idsFinales = new Set(validas.filter(l => l.id !== null).map(l => l.id as number));
-      for (const ap of original.apuntes) {
-        if (!idsFinales.has(ap.id)) await api.eliminarApunte(ap.id);
-      }
-      setEditandoApuntes(false);
-      setDetalle(await api.obtenerAsiento(asientoId));
-      await load();
-    } catch (e: any) {
-      await message(e?.mensaje ?? String(e), { title: 'No se pudo guardar', kind: 'error' });
-    } finally { setGuardandoApuntes(false); }
-  }
-
-  async function handleGuardarConcepto(asientoId: number, estadoActual: string) {
-    try {
-      if (estadoActual === 'anulado') {
-        await api.actualizarConcepto(asientoId, conceptoTexto.trim());
-      } else {
-        await api.actualizarCabecera(asientoId, fechaTexto, conceptoTexto.trim());
-      }
-      setEditandoConcepto(false);
-      setDetalle(await api.obtenerAsiento(asientoId));
-      await load();
-    } catch (e: any) {
-      await message(e?.mensaje ?? String(e), { title: 'No se pudo guardar', kind: 'error' });
-    }
-  }
-
-  async function handleGuardarConceptoLinea(asientoId: number, apunteId: number) {
-    try {
-      await api.actualizarConceptoApunte(apunteId, conceptoLineaTexto.trim() || null);
-      setEditandoApunteId(null);
-      setDetalle(await api.obtenerAsiento(asientoId));
-    } catch (e: any) {
-      await message(e?.mensaje ?? String(e), { title: 'No se pudo guardar', kind: 'error' });
-    }
-  }
-
-  async function handleGuardarCuentaApunte(asientoId: number, ap: { id: number; debe: number; haber: number; concepto_linea: string | null }) {
-    if (cuentaApunteValue === '') return;
-    try {
-      await api.actualizarApunte(ap.id, { cuenta_id: cuentaApunteValue, debe: ap.debe, haber: ap.haber, concepto_linea: ap.concepto_linea ?? null });
-      setEditandoCuentaApunteId(null);
-      setDetalle(await api.obtenerAsiento(asientoId));
-    } catch (e: any) {
-      await message(e?.mensaje ?? String(e), { title: 'No se pudo guardar', kind: 'error' });
-    }
-  }
-
-  async function handleAnular(a: AsientoListItem) {
+  async function handleAnular(a: AsientoConLineas) {
     const ok = await confirm(
       `¿Anular el asiento nº ${a.numero ?? a.id}? Se generará un asiento de reversa, sin borrar el original.`,
       { title: 'Anular asiento', kind: 'warning' },
     );
     if (!ok) return;
-    try {
-      await api.anular(a.id);
-      if (expandedId === a.id) { setExpandedId(null); setDetalle(null); }
-      await load();
-    } catch (e: any) {
-      await message(e?.mensaje ?? String(e), { title: 'No se pudo anular', kind: 'error' });
-    }
+    try { await api.anular(a.id); await load(); }
+    catch (e: any) { await message(e?.mensaje ?? String(e), { title: 'No se pudo anular', kind: 'error' }); }
   }
 
-  async function handleEliminarManual(a: AsientoListItem) {
+  async function handleEliminarManual(a: AsientoConLineas) {
     const esBorrador = a.estado === 'borrador';
     const ok = await confirm(
       esBorrador
         ? '¿Eliminar este asiento en borrador? Todavía no tiene efecto contable.'
-        : `¿Eliminar definitivamente el asiento nº ${a.numero ?? a.id}? Se borrará por completo (y su reversa, si la tenía), sin dejar rastro. Puede dejar un hueco en la numeración.`,
+        : `¿Eliminar definitivamente el asiento nº ${a.numero ?? a.id}? Se borrará por completo, sin dejar rastro. Puede dejar un hueco en la numeración.`,
       { title: 'Eliminar asiento', kind: 'warning' },
     );
     if (!ok) return;
-    try {
-      await api.eliminarManual(a.id);
-      if (expandedId === a.id) { setExpandedId(null); setDetalle(null); }
-      await load();
-    } catch (e: any) {
-      await message(e?.mensaje ?? String(e), { title: 'No se pudo eliminar', kind: 'error' });
-    }
+    try { await api.eliminarManual(a.id); await load(); }
+    catch (e: any) { await message(e?.mensaje ?? String(e), { title: 'No se pudo eliminar', kind: 'error' }); }
   }
 
   async function handleExportar() {
@@ -367,32 +229,23 @@ function LibroDiarioTab({ titularId }: { titularId: number }) {
     } finally { setExportando(false); }
   }
 
-  async function handleGenerarPdfAsiento(id: number) {
-    setGenerandoAsientoPdf(true);
-    try {
-      await api.exportarAsientoPdf(id);
-    } catch (e: any) {
-      await message(e?.mensaje ?? String(e), { title: 'No se pudo generar el PDF', kind: 'error' });
-    } finally { setGenerandoAsientoPdf(false); }
-  }
-
   async function handleExportarPdf() {
     setGenerandoPdf(true);
-    try {
-      await api.exportarLibroDiarioPdf(titularId, items, desde || undefined, hasta || undefined);
-    } catch (e: any) {
-      await message(e?.mensaje ?? String(e), { title: 'No se pudo generar el PDF', kind: 'error' });
-    } finally { setGenerandoPdf(false); }
+    try { await api.exportarLibroDiarioPdf(titularId, items, desde || undefined, hasta || undefined); }
+    catch (e: any) { await message(e?.mensaje ?? String(e), { title: 'No se pudo generar el PDF', kind: 'error' }); }
+    finally { setGenerandoPdf(false); }
   }
 
-  const importeCentimosEdit = (l: ApunteEdit) => Math.round((parseFloat(l.importe_euros || '0') || 0) * 100);
-  const totalDebeEdit  = apuntesEdit.reduce((s, l) => s + (l.lado === 'debe' ? importeCentimosEdit(l) : 0), 0);
-  const totalHaberEdit = apuntesEdit.reduce((s, l) => s + (l.lado === 'haber' ? importeCentimosEdit(l) : 0), 0);
-  const lineasValidasEdit = apuntesEdit.filter(l => l.cuenta_id !== '' && importeCentimosEdit(l) > 0);
-  const cuadraEdit = totalDebeEdit === totalHaberEdit && totalDebeEdit > 0 && lineasValidasEdit.length >= 2;
+  async function handlePdfAsiento(id: number) {
+    setGenerandoPdfId(id);
+    try { await api.exportarAsientoPdf(id); }
+    catch (e: any) { await message(e?.mensaje ?? String(e), { title: 'No se pudo generar el PDF', kind: 'error' }); }
+    finally { setGenerandoPdfId(null); }
+  }
 
   return (
     <div className="flex flex-col h-full min-h-0">
+      {/* Filtros */}
       <div className="flex items-end gap-3 flex-wrap shrink-0" style={{ paddingLeft: '32px', paddingRight: '27px', paddingTop: '24px', paddingBottom: '16px' }}>
         <Input label="Desde" type="date" value={desde} onChange={e => setDesde(e.target.value)} />
         <Input label="Hasta" type="date" value={hasta} onChange={e => setHasta(e.target.value)} />
@@ -419,244 +272,85 @@ function LibroDiarioTab({ titularId }: { titularId: number }) {
         </Button>
       </div>
 
+      {/* Tabla */}
       <div className="flex-1 overflow-y-auto min-h-0" style={{ paddingLeft: '32px', paddingRight: '27px' }}>
-      {loading ? (
-        <div className="py-8 text-center text-[16px] text-[#484f58]">Cargando…</div>
-      ) : items.length === 0 ? (
-        <div className="py-8 text-center text-[16px] text-[#484f58]">No hay asientos con estos filtros.</div>
-      ) : (
-        <table className="w-full text-[15px]">
-          <thead>
-            <tr className="border-b border-[#30363d] text-left">
-              <SortTh label="Fecha" sortKey="fecha" current={sortField} dir={sortDir} onSort={onSort}
-                className="sticky top-0 z-10 bg-[#0d1117] px-3 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58]" />
-              <SortTh label="Nº" sortKey="numero" current={sortField} dir={sortDir} onSort={onSort}
-                className="sticky top-0 z-10 bg-[#0d1117] px-3 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58]" />
-              <SortTh label="Concepto" sortKey="concepto" current={sortField} dir={sortDir} onSort={onSort}
-                className="sticky top-0 z-10 bg-[#0d1117] px-3 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58]" />
-              <SortTh label="Origen" sortKey="origen" current={sortField} dir={sortDir} onSort={onSort}
-                className="sticky top-0 z-10 bg-[#0d1117] px-3 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58]" />
-              <SortTh label="Debe" sortKey="total_debe" current={sortField} dir={sortDir} onSort={onSort}
-                className="sticky top-0 z-10 bg-[#0d1117] px-3 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58] text-right" />
-              <SortTh label="Haber" sortKey="total_haber" current={sortField} dir={sortDir} onSort={onSort}
-                className="sticky top-0 z-10 bg-[#0d1117] py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58] text-right" style={{ paddingLeft: '12px', paddingRight: '24px' }} />
-              <SortTh label="Estado" sortKey="estado" current={sortField} dir={sortDir} onSort={onSort}
-                className="sticky top-0 z-10 bg-[#0d1117] py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58]" style={{ paddingLeft: '12px', paddingRight: '12px' }} />
-              <th className="sticky top-0 z-10 bg-[#0d1117] px-3 py-2 w-24"></th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map(a => (
-              <Fragment key={a.id}>
-                <tr className="border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
-                  <td className="px-3 py-2">{fDate(a.fecha)}</td>
-                  <td className="px-3 py-2 font-mono text-[#8b949e]">{a.numero ?? '—'}</td>
-                  <td className="px-3 py-2">
-                    <button onClick={() => toggleExpand(a)} className="text-left text-[#e6edf3] hover:underline">{a.concepto}</button>
-                  </td>
-                  <td className="px-3 py-2"><Badge variant="muted">{ORIGEN_LABEL[a.origen] ?? a.origen}</Badge></td>
-                  <td className="px-3 py-2 text-right tabular-nums">{eur(a.total_debe)}</td>
-                  <td className="py-2 text-right tabular-nums" style={{ paddingLeft: '12px', paddingRight: '24px' }}>{eur(a.total_haber)}</td>
-                  <td className="py-2" style={{ paddingLeft: '12px', paddingRight: '12px' }}><Badge variant={ESTADO_VARIANT[a.estado] ?? 'muted'}>{ESTADO_LABEL[a.estado] ?? a.estado}</Badge></td>
-                  <td className="px-3 py-2">
-                    <div className="flex items-center gap-1">
-                      <button onClick={() => toggleExpand(a)} className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d]">
-                        {expandedId === a.id ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-                      </button>
-                      {a.estado === 'confirmado' && (
-                        <button onClick={() => handleAnular(a)} title="Anular (genera una reversa)" className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
-                          <Ban size={14} />
+        {loading ? (
+          <div className="py-8 text-center text-[16px] text-[#484f58]">Cargando…</div>
+        ) : items.length === 0 ? (
+          <div className="py-8 text-center text-[16px] text-[#484f58]">No hay asientos con estos filtros.</div>
+        ) : (
+          <table className="w-full text-[14px]">
+            <thead>
+              <tr className="border-b border-[#30363d] text-left">
+                <SortTh label="Fecha" sortKey="fecha" current={sortField} dir={sortDir} onSort={onSort}
+                  className="sticky top-0 z-10 bg-[#0d1117] px-3 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58] w-28" />
+                <SortTh label="Nº" sortKey="numero" current={sortField} dir={sortDir} onSort={onSort}
+                  className="sticky top-0 z-10 bg-[#0d1117] px-3 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58] w-14" />
+                <th className="sticky top-0 z-10 bg-[#0d1117] px-3 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58]">Cuenta</th>
+                <th className="sticky top-0 z-10 bg-[#0d1117] px-3 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58]">Concepto</th>
+                <th className="sticky top-0 z-10 bg-[#0d1117] px-3 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58] text-right w-28">Debe</th>
+                <th className="sticky top-0 z-10 bg-[#0d1117] px-3 py-2 text-[13px] font-semibold uppercase tracking-widest text-[#484f58] text-right w-28">Haber</th>
+                <th className="sticky top-0 z-10 bg-[#0d1117] px-3 py-2 w-28"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map(a => (
+                <Fragment key={a.id}>
+                  {/* Fila cabecera del asiento */}
+                  <tr className="border-t-2 border-[#30363d] bg-[#161b22]">
+                    <td className="px-3 py-1.5 text-[#e6edf3] font-medium">{fDate(a.fecha)}</td>
+                    <td className="px-3 py-1.5 font-mono text-[#8b949e]">{a.numero ?? '—'}</td>
+                    <td colSpan={2} className="px-3 py-1.5 text-[#e6edf3] font-medium">
+                      {a.concepto}
+                      <Badge variant="muted" className="ml-2 text-[12px]">{ORIGEN_LABEL[a.origen] ?? a.origen}</Badge>
+                      <Badge variant={ESTADO_VARIANT[a.estado] ?? 'muted'} className="ml-1 text-[12px]">{ESTADO_LABEL[a.estado] ?? a.estado}</Badge>
+                    </td>
+                    <td className="px-3 py-1.5 text-right tabular-nums text-[#8b949e]">{eur(a.total_debe)}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums text-[#8b949e]">{eur(a.total_haber)}</td>
+                    <td className="px-3 py-1.5">
+                      <div className="flex items-center justify-end gap-1">
+                        <button onClick={() => handlePdfAsiento(a.id)} disabled={generandoPdfId === a.id} title="PDF de este asiento"
+                          className="flex h-6 w-6 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]">
+                          <Download size={13} />
                         </button>
-                      )}
-                      {a.origen === 'manual' && (
-                        <button onClick={() => handleEliminarManual(a)} title="Eliminar definitivamente" className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
-                          <Trash2 size={14} />
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-                {expandedId === a.id && detalle && detalle.id === a.id && (
-                  <tr className="border-b border-[#21262d] bg-[#0d1117]">
-                    <td colSpan={8} className="px-3 py-3">
-                      {detalle.motivo_anulacion && (
-                        <p className="text-[14px] text-[#f85149] mb-2">Motivo de anulación: {detalle.motivo_anulacion}</p>
-                      )}
-
-                      <div className="flex items-center gap-2 mb-3">
-                        {editandoConcepto ? (
-                          <>
-                            {detalle.estado !== 'anulado' && (
-                              <Input type="date" value={fechaTexto} onChange={e => setFechaTexto(e.target.value)} className="w-40" />
-                            )}
-                            <Input value={conceptoTexto} onChange={e => setConceptoTexto(e.target.value)} className="flex-1" />
-                            <Button size="sm" variant="primary" onClick={() => handleGuardarConcepto(detalle.id, detalle.estado)}>Guardar</Button>
-                            <Button size="sm" variant="secondary" onClick={() => setEditandoConcepto(false)}>Cancelar</Button>
-                          </>
-                        ) : (
-                          <>
-                            <span className="text-[15px] text-[#8b949e]">{fDate(detalle.fecha)}</span>
-                            <span className="flex-1 text-[15px] text-[#e6edf3]">{detalle.concepto}</span>
-                            <button
-                              onClick={() => { setEditandoConcepto(true); setConceptoTexto(detalle.concepto); setFechaTexto(detalle.fecha.slice(0, 10)); }}
-                              title="Editar fecha y concepto del asiento"
-                              className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]"
-                            >
-                              <PencilLine size={14} />
-                            </button>
-                            {!editandoApuntes && detalle.estado !== 'anulado' && (
-                              <Button size="sm" variant="secondary" onClick={() => iniciarEdicionApuntes(detalle)}>
-                                Editar importes / cuentas
-                              </Button>
-                            )}
-                            <Button size="sm" variant="secondary" onClick={() => handleGenerarPdfAsiento(detalle.id)} disabled={generandoAsientoPdf}>
-                              <Download size={14} /> {generandoAsientoPdf ? 'Generando…' : 'Generar PDF'}
-                            </Button>
-                          </>
+                        {a.numero != null && onEditarAsiento && (
+                          <button onClick={() => onEditarAsiento(a.numero!)} title="Editar en Asiento manual"
+                            className="flex h-6 w-6 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#58a6ff]">
+                            <PencilLine size={13} />
+                          </button>
+                        )}
+                        {a.estado === 'confirmado' && (
+                          <button onClick={() => handleAnular(a)} title="Anular (genera una reversa)"
+                            className="flex h-6 w-6 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
+                            <Ban size={13} />
+                          </button>
+                        )}
+                        {a.origen === 'manual' && (
+                          <button onClick={() => handleEliminarManual(a)} title="Eliminar definitivamente"
+                            className="flex h-6 w-6 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
+                            <Trash2 size={13} />
+                          </button>
                         )}
                       </div>
-
-                      {editandoApuntes ? (
-                        <div className="flex flex-col gap-2">
-                          {apuntesEdit.map((l, idx) => (
-                            <div key={idx} className="grid items-end gap-2" style={{ gridTemplateColumns: '2fr 100px 140px 1.5fr 40px' }}>
-                              <Select label={idx === 0 ? 'Cuenta' : undefined} value={l.cuenta_id === '' ? '' : String(l.cuenta_id)}
-                                onChange={e => actualizarLineaEdit(idx, { cuenta_id: e.target.value === '' ? '' : Number(e.target.value) })}>
-                                <SelectOption value="">— Selecciona —</SelectOption>
-                                {cuentasPlan.map(c => <SelectOption key={c.id} value={String(c.id)}>{c.codigo} — {c.nombre}</SelectOption>)}
-                              </Select>
-                              <Select label={idx === 0 ? 'Lado' : undefined} value={l.lado} onChange={e => actualizarLineaEdit(idx, { lado: e.target.value as 'debe' | 'haber' })}>
-                                <SelectOption value="debe">Debe</SelectOption>
-                                <SelectOption value="haber">Haber</SelectOption>
-                              </Select>
-                              <MoneyInput label={idx === 0 ? 'Importe (€)' : undefined} value={l.importe_euros} onChange={v => actualizarLineaEdit(idx, { importe_euros: v })}
-                                onFocus={() => setFocusedIdxEdit(idx)} onBlur={() => setFocusedIdxEdit(null)} />
-                              <Input label={idx === 0 ? 'Concepto de línea' : undefined} value={l.concepto_linea} onChange={e => actualizarLineaEdit(idx, { concepto_linea: e.target.value })} placeholder="Opcional" />
-                              <button onClick={() => quitarLineaEdit(idx)} disabled={apuntesEdit.length <= 2} title="Quitar línea"
-                                className="flex h-9 w-9 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149] disabled:opacity-30">
-                                <Trash2 size={14} />
-                              </button>
-                            </div>
-                          ))}
-
-                          <div className="flex items-center gap-2">
-                            <Button size="sm" variant="secondary" onClick={addLineaEdit} className="self-start">
-                              <Plus size={15} /> Añadir línea
-                            </Button>
-                            <Button size="sm" variant="secondary" disabled={focusedIdxEdit === null} onMouseDown={e => e.preventDefault()} onClick={handleCuadrarEdit}
-                              title="Rellena la casilla Debe/Haber activa con el importe que falta para cuadrar">
-                              Cuadrar
-                            </Button>
-                          </div>
-
-                          <div className="flex items-center justify-between rounded-md border border-[#30363d] px-4 py-3">
-                            <span className="text-[15px] text-[#8b949e]">Debe: <span className="text-[#e6edf3] font-medium">{eur(totalDebeEdit)}</span></span>
-                            <span className="text-[15px] text-[#8b949e]">Haber: <span className="text-[#e6edf3] font-medium">{eur(totalHaberEdit)}</span></span>
-                            <Badge variant={cuadraEdit ? 'ok' : 'warn'}>{cuadraEdit ? 'Cuadra' : 'No cuadra'}</Badge>
-                          </div>
-
-                          <div className="flex justify-end gap-2">
-                            <Button size="sm" variant="secondary" onClick={() => setEditandoApuntes(false)}>Cancelar</Button>
-                            <Button size="sm" variant="primary" disabled={!cuadraEdit || guardandoApuntes} onClick={() => handleGuardarApuntes(detalle.id, detalle)}>
-                              {guardandoApuntes ? 'Guardando…' : 'Guardar'}
-                            </Button>
-                          </div>
-                        </div>
-                      ) : (
-                        <table className="w-full text-[14px]">
-                          <thead>
-                            <tr className="text-left text-[#484f58]">
-                              <th className="py-1 pr-3">Cuenta</th>
-                              <th className="py-1 pr-3">Concepto</th>
-                              <th className="py-1 pr-3 text-right">Debe</th>
-                              <th className="py-1 text-right">Haber</th>
-                              <th className="py-1 w-8"></th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {detalle.apuntes.map(ap => (
-                              <tr key={ap.id}>
-                                <td className="py-1 pr-3 font-mono text-[#e6edf3]">
-                                  {editandoCuentaApunteId === ap.id ? (
-                                    <div className="flex items-center gap-1.5">
-                                      <Select
-                                        value={String(cuentaApunteValue)}
-                                        onChange={e => setCuentaApunteValue(Number(e.target.value))}
-                                        className="h-7 flex-1 text-[13px]"
-                                      >
-                                        {cuentasPlan.map(c => (
-                                          <SelectOption key={c.id} value={String(c.id)}>{c.codigo} — {c.nombre}</SelectOption>
-                                        ))}
-                                      </Select>
-                                      <button onClick={() => handleGuardarCuentaApunte(detalle.id, ap)} title="Guardar" className="text-[#3fb950] hover:text-[#56d364]">
-                                        <Check size={14} />
-                                      </button>
-                                      <button onClick={() => setEditandoCuentaApunteId(null)} title="Cancelar" className="text-[#8b949e] hover:text-[#e6edf3]">
-                                        <X size={14} />
-                                      </button>
-                                    </div>
-                                  ) : (
-                                    <span className="group/cuenta inline-flex items-center gap-1">
-                                      {ap.cuenta_codigo} — {ap.cuenta_nombre}
-                                      {detalle.estado !== 'anulado' && (
-                                        <button
-                                          onClick={() => { setEditandoCuentaApunteId(ap.id); setCuentaApunteValue(ap.cuenta_id); }}
-                                          title="Cambiar cuenta"
-                                          className="flex h-5 w-5 items-center justify-center rounded text-[#484f58] opacity-0 group-hover/cuenta:opacity-100 hover:bg-[#21262d] hover:text-[#e6edf3] transition-opacity"
-                                        >
-                                          <PencilLine size={11} />
-                                        </button>
-                                      )}
-                                    </span>
-                                  )}
-                                </td>
-                                <td className="py-1 pr-3 text-[#8b949e]">
-                                  {editandoApunteId === ap.id ? (
-                                    <div className="flex items-center gap-1.5">
-                                      <input
-                                        value={conceptoLineaTexto}
-                                        onChange={e => setConceptoLineaTexto(e.target.value)}
-                                        autoFocus
-                                        className="h-7 flex-1 rounded border border-[#30363d] bg-[#0d1117] text-[14px] text-[#e6edf3] outline-none focus:border-[#58a6ff]"
-                                        style={{ paddingLeft: '8px', paddingRight: '8px' }}
-                                      />
-                                      <button onClick={() => handleGuardarConceptoLinea(detalle.id, ap.id)} title="Guardar" className="text-[#3fb950] hover:text-[#56d364]">
-                                        <Check size={14} />
-                                      </button>
-                                      <button onClick={() => setEditandoApunteId(null)} title="Cancelar" className="text-[#8b949e] hover:text-[#e6edf3]">
-                                        <X size={14} />
-                                      </button>
-                                    </div>
-                                  ) : (
-                                    ap.concepto_linea ?? '—'
-                                  )}
-                                </td>
-                                <td className="py-1 pr-3 text-right tabular-nums">{ap.debe > 0 ? eur(ap.debe) : ''}</td>
-                                <td className="py-1 text-right tabular-nums">{ap.haber > 0 ? eur(ap.haber) : ''}</td>
-                                <td className="py-1 text-right">
-                                  {editandoApunteId !== ap.id && (
-                                    <button
-                                      onClick={() => { setEditandoApunteId(ap.id); setConceptoLineaTexto(ap.concepto_linea ?? ''); }}
-                                      title="Editar concepto de la línea"
-                                      className="flex h-6 w-6 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]"
-                                    >
-                                      <PencilLine size={12} />
-                                    </button>
-                                  )}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      )}
                     </td>
                   </tr>
-                )}
-              </Fragment>
-            ))}
-          </tbody>
-        </table>
-      )}
+                  {/* Filas de apuntes */}
+                  {a.apuntes.map((ap, i) => (
+                    <tr key={ap.id} className={`border-b border-[#1c2128] ${i === a.apuntes.length - 1 ? 'border-b-[#21262d]' : ''}`}>
+                      <td className="px-3 py-1"></td>
+                      <td className="px-3 py-1"></td>
+                      <td className="px-3 py-1 font-mono text-[#8b949e]">{ap.cuenta_codigo} — {ap.cuenta_nombre}</td>
+                      <td className="px-3 py-1 text-[#6e7681]">{ap.concepto_linea ?? ''}</td>
+                      <td className="px-3 py-1 text-right tabular-nums text-[#e6edf3]">{ap.debe > 0 ? eur(ap.debe) : ''}</td>
+                      <td className="px-3 py-1 text-right tabular-nums text-[#e6edf3]">{ap.haber > 0 ? eur(ap.haber) : ''}</td>
+                      <td></td>
+                    </tr>
+                  ))}
+                </Fragment>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
     </div>
   );
@@ -932,6 +626,8 @@ function LibroMayorContenido({ cuenta }: { cuenta: CuentaContableItem }) {
   });
   const totalDebe  = items.reduce((s, i) => s + i.debe, 0);
   const totalHaber = items.reduce((s, i) => s + i.haber, 0);
+  // D = saldo neto deudor (debe > haber), A = acreedor (haber > debe)
+  const doa = (s: number) => s > 0 ? 'D' : s < 0 ? 'A' : '';
 
   return (
     <div className="flex flex-col gap-4">
@@ -952,7 +648,7 @@ function LibroMayorContenido({ cuenta }: { cuenta: CuentaContableItem }) {
               <th className="py-1.5" style={{ paddingRight: '28px' }}>Concepto</th>
               <th className="py-1.5 text-right" style={{ paddingRight: '28px' }}>Debe</th>
               <th className="py-1.5 text-right" style={{ paddingRight: '28px' }}>Haber</th>
-              <th className="py-1.5 text-right">Saldo</th>
+              <th className="py-1.5 text-right">Saldo D/A</th>
             </tr>
           </thead>
           <tbody>
@@ -965,7 +661,10 @@ function LibroMayorContenido({ cuenta }: { cuenta: CuentaContableItem }) {
                 <td className="py-1.5 text-[#8b949e]" style={{ paddingRight: '28px' }}>{f.concepto}</td>
                 <td className="py-1.5 text-right tabular-nums" style={{ paddingRight: '28px' }}>{f.debe > 0 ? eur(f.debe) : ''}</td>
                 <td className="py-1.5 text-right tabular-nums" style={{ paddingRight: '28px' }}>{f.haber > 0 ? eur(f.haber) : ''}</td>
-                <td className="py-1.5 text-right tabular-nums font-medium text-[#e6edf3]">{eur(f.saldo)}</td>
+                <td className="py-1.5 text-right tabular-nums font-medium text-[#e6edf3]">
+                  {eur(Math.abs(f.saldo))}{' '}
+                  <span className="text-[12px] font-bold text-[#58a6ff]">{doa(f.saldo)}</span>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -974,7 +673,10 @@ function LibroMayorContenido({ cuenta }: { cuenta: CuentaContableItem }) {
               <td colSpan={3} className="py-2 text-right" style={{ paddingRight: '28px' }}>Totales</td>
               <td className="py-2 text-right tabular-nums" style={{ paddingRight: '28px' }}>{eur(totalDebe)}</td>
               <td className="py-2 text-right tabular-nums" style={{ paddingRight: '28px' }}>{eur(totalHaber)}</td>
-              <td className="py-2 text-right tabular-nums">{eur(saldoAcumulado)}</td>
+              <td className="py-2 text-right tabular-nums">
+                {eur(Math.abs(saldoAcumulado))}{' '}
+                <span className="text-[12px] font-bold text-[#58a6ff]">{doa(saldoAcumulado)}</span>
+              </td>
             </tr>
           </tfoot>
         </table>
@@ -988,9 +690,10 @@ function LibroMayorContenido({ cuenta }: { cuenta: CuentaContableItem }) {
   );
 }
 
-// ── Nuevo asiento manual ──────────────────────────────────────
+// ── Asiento manual ────────────────────────────────────────────
 
 interface LineaForm {
+  id?:            number | null;
   cuenta_id:      number | '';
   lado:           'debe' | 'haber';
   importe_euros:  string;
@@ -998,20 +701,76 @@ interface LineaForm {
 }
 
 function lineaVacia(lado: 'debe' | 'haber'): LineaForm {
-  return { cuenta_id: '', lado, importe_euros: '', concepto_linea: '' };
+  return { id: null, cuenta_id: '', lado, importe_euros: '', concepto_linea: '' };
 }
 
-function NuevoAsientoTab({ titularId, onCreado }: { titularId: number; onCreado: () => void }) {
-  const [cuentas, setCuentas] = useState<CuentaContableItem[]>([]);
-  const [fecha, setFecha]     = useState(new Date().toISOString().slice(0, 10));
-  const [concepto, setConcepto] = useState('');
-  const [lineas, setLineas]   = useState<LineaForm[]>([lineaVacia('debe'), lineaVacia('haber')]);
-  const [saving, setSaving]   = useState(false);
-  const [focusedIdx, setFocusedIdx] = useState<number | null>(null);
+function NuevoAsientoTab({ titularId, onCreado, numeroInicial }: { titularId: number; onCreado: () => void; numeroInicial?: number | null }) {
+  const [cuentas, setCuentas]             = useState<CuentaContableItem[]>([]);
+  const [busqueda, setBusqueda]           = useState(numeroInicial ? String(numeroInicial) : '');
+  const [buscando, setBuscando]           = useState(false);
+  const [asientoEditando, setAsientoEditando] = useState<AsientoDetalle | null>(null);
+  const [vecinos, setVecinos]             = useState<VecinosAsiento | null>(null);
+  const [fecha, setFecha]                 = useState(new Date().toISOString().slice(0, 10));
+  const [concepto, setConcepto]           = useState('');
+  const [lineas, setLineas]               = useState<LineaForm[]>([lineaVacia('debe'), lineaVacia('haber')]);
+  const [saving, setSaving]               = useState(false);
+  const [focusedIdx, setFocusedIdx]       = useState<number | null>(null);
 
   useEffect(() => {
     api.listarPlanCuentas(titularId).then(cs => setCuentas(cs.filter(c => c.codigo.length === 8))).catch(() => {});
   }, [titularId]);
+
+  useEffect(() => {
+    if (!numeroInicial) return;
+    cargarPorNumero(numeroInicial);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function cargarDesdeDetalle(d: AsientoDetalle) {
+    setAsientoEditando(d);
+    setFecha(d.fecha.slice(0, 10));
+    setConcepto(d.concepto);
+    setLineas(d.apuntes.map(ap => ({
+      id: ap.id,
+      cuenta_id: ap.cuenta_id,
+      lado: ap.debe > 0 ? 'debe' : 'haber',
+      importe_euros: ((ap.debe > 0 ? ap.debe : ap.haber) / 100).toFixed(2),
+      concepto_linea: ap.concepto_linea ?? '',
+    })));
+  }
+
+  async function cargarPorNumero(numero: number) {
+    setBuscando(true);
+    try {
+      const result = await api.buscarAsientoPorNumero(titularId, numero);
+      if (result) {
+        cargarDesdeDetalle(result);
+        setBusqueda(String(numero));
+        if (result.numero != null) {
+          const v = await api.vecinosAsiento(titularId, result.numero);
+          setVecinos(v);
+        }
+      } else {
+        await message(`No se encontró el asiento nº ${numero}.`, { title: 'No encontrado', kind: 'info' });
+      }
+    } catch (e: any) {
+      await message(e?.mensaje ?? String(e), { title: 'Error al buscar', kind: 'error' });
+    } finally { setBuscando(false); }
+  }
+
+  async function handleBuscar() {
+    const numero = parseInt(busqueda);
+    if (isNaN(numero) || numero <= 0) return;
+    await cargarPorNumero(numero);
+  }
+
+  function limpiarFormulario() {
+    setBusqueda('');
+    setAsientoEditando(null);
+    setVecinos(null);
+    setFecha(new Date().toISOString().slice(0, 10));
+    setConcepto('');
+    setLineas([lineaVacia('debe'), lineaVacia('haber')]);
+  }
 
   function actualizarLinea(idx: number, patch: Partial<LineaForm>) {
     setLineas(ls => ls.map((l, i) => (i === idx ? { ...l, ...patch } : l)));
@@ -1020,10 +779,12 @@ function NuevoAsientoTab({ titularId, onCreado }: { titularId: number; onCreado:
   function quitarLinea(idx: number) { setLineas(ls => ls.filter((_, i) => i !== idx)); }
 
   const importeCentimos = (l: LineaForm) => Math.round((parseFloat(l.importe_euros || '0') || 0) * 100);
-  const totalDebe  = lineas.reduce((s, l) => s + (l.lado === 'debe' ? importeCentimos(l) : 0), 0);
-  const totalHaber = lineas.reduce((s, l) => s + (l.lado === 'haber' ? importeCentimos(l) : 0), 0);
+  const totalDebe    = lineas.reduce((s, l) => s + (l.lado === 'debe'  ? importeCentimos(l) : 0), 0);
+  const totalHaber   = lineas.reduce((s, l) => s + (l.lado === 'haber' ? importeCentimos(l) : 0), 0);
   const lineasValidas = lineas.filter(l => l.cuenta_id !== '' && importeCentimos(l) > 0);
   const cuadra = totalDebe === totalHaber && totalDebe > 0 && lineasValidas.length >= 2;
+  const esAnulado = asientoEditando?.estado === 'anulado';
+  const esAutomatico = asientoEditando != null && asientoEditando.origen !== 'manual';
 
   function handleCuadrar() {
     if (focusedIdx === null) return;
@@ -1035,77 +796,170 @@ function NuevoAsientoTab({ titularId, onCreado }: { titularId: number; onCreado:
     actualizarLinea(focusedIdx, { importe_euros: (Math.max(necesario, 0) / 100).toFixed(2) });
   }
 
-  async function handleCrear() {
+  async function handleGuardar() {
     if (!concepto.trim() || !cuadra) return;
     setSaving(true);
     try {
-      const asiento = await api.crearAsiento({ titular_id: titularId, fecha, concepto: concepto.trim() });
-      for (const l of lineasValidas) {
-        const importe = importeCentimos(l);
-        await api.agregarApunte(asiento.id, {
-          cuenta_id: Number(l.cuenta_id),
-          debe:  l.lado === 'debe'  ? importe : 0,
-          haber: l.lado === 'haber' ? importe : 0,
-          concepto_linea: l.concepto_linea.trim() || null,
-        });
+      if (asientoEditando) {
+        if (!esAnulado) {
+          await api.actualizarCabecera(asientoEditando.id, fecha, concepto.trim());
+        } else {
+          await api.actualizarConcepto(asientoEditando.id, concepto.trim());
+        }
+        if (!esAnulado) {
+          for (const l of lineasValidas) {
+            const data = {
+              cuenta_id: Number(l.cuenta_id),
+              debe:  l.lado === 'debe'  ? importeCentimos(l) : 0,
+              haber: l.lado === 'haber' ? importeCentimos(l) : 0,
+              concepto_linea: l.concepto_linea.trim() || null,
+            };
+            if (!l.id) await api.agregarApunte(asientoEditando.id, data);
+            else await api.actualizarApunte(l.id, data);
+          }
+          const idsFinales = new Set(lineasValidas.filter(l => l.id).map(l => l.id as number));
+          for (const ap of asientoEditando.apuntes) {
+            if (!idsFinales.has(ap.id)) await api.eliminarApunte(ap.id);
+          }
+        }
+        await message('Asiento actualizado correctamente.', { title: 'Guardado', kind: 'info' });
+        const actualizado = await api.obtenerAsiento(asientoEditando.id);
+        cargarDesdeDetalle(actualizado);
+      } else {
+        const asiento = await api.crearAsiento({ titular_id: titularId, fecha, concepto: concepto.trim() });
+        for (const l of lineasValidas) {
+          const importe = importeCentimos(l);
+          await api.agregarApunte(asiento.id, {
+            cuenta_id: Number(l.cuenta_id),
+            debe:  l.lado === 'debe'  ? importe : 0,
+            haber: l.lado === 'haber' ? importe : 0,
+            concepto_linea: l.concepto_linea.trim() || null,
+          });
+        }
+        await api.confirmar(asiento.id);
+        limpiarFormulario();
+        onCreado();
       }
-      await api.confirmar(asiento.id);
-      setConcepto('');
-      setLineas([lineaVacia('debe'), lineaVacia('haber')]);
-      onCreado();
     } catch (e: any) {
-      await message(e?.mensaje ?? String(e), { title: 'No se pudo crear el asiento', kind: 'error' });
+      await message(e?.mensaje ?? String(e), { title: 'No se pudo guardar el asiento', kind: 'error' });
     } finally { setSaving(false); }
   }
 
   return (
     <div className="flex flex-col gap-4 py-6 max-w-4xl" style={{ paddingLeft: '32px', paddingRight: '27px' }}>
+
+      {/* Búsqueda por número */}
+      <div className="flex items-end gap-2">
+        {/* Flecha ← anterior */}
+        <button
+          onClick={() => { if (vecinos?.anterior != null) cargarPorNumero(vecinos.anterior); }}
+          disabled={!asientoEditando || !vecinos?.anterior || buscando}
+          title={vecinos?.anterior != null ? `Ir al asiento nº ${vecinos.anterior}` : 'No hay asiento anterior'}
+          className="flex h-9 w-9 items-center justify-center rounded border border-[#30363d] text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3] disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+        >
+          <ChevronLeft size={16} />
+        </button>
+        <Input
+          label="Nº de asiento"
+          value={busqueda}
+          onChange={e => setBusqueda(e.target.value.replace(/\D/g, ''))}
+          onKeyDown={e => { if (e.key === 'Enter' && busqueda) handleBuscar(); }}
+          placeholder="Vacío = nuevo asiento"
+          className="w-36"
+        />
+        {/* Flecha → siguiente */}
+        <button
+          onClick={() => { if (vecinos?.siguiente != null) cargarPorNumero(vecinos.siguiente); }}
+          disabled={!asientoEditando || !vecinos?.siguiente || buscando}
+          title={vecinos?.siguiente != null ? `Ir al asiento nº ${vecinos.siguiente}` : 'No hay asiento siguiente'}
+          className="flex h-9 w-9 items-center justify-center rounded border border-[#30363d] text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3] disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+        >
+          <ChevronRight size={16} />
+        </button>
+        <Button size="sm" variant="secondary" onClick={handleBuscar} disabled={!busqueda || buscando}>
+          {buscando ? 'Buscando…' : 'Cargar'}
+        </Button>
+        {asientoEditando && (
+          <Button size="sm" variant="secondary" onClick={limpiarFormulario}>
+            + Nuevo asiento
+          </Button>
+        )}
+      </div>
+
+      {/* Banner asiento automático */}
+      {esAutomatico && (
+        <div className="flex items-center gap-2 rounded-md px-4 py-2.5 text-[14px]"
+          style={{ background: 'rgba(210,153,34,0.10)', border: '1px solid rgba(210,153,34,0.35)', color: '#d29922' }}>
+          Asiento generado automáticamente ({ORIGEN_LABEL[asientoEditando!.origen] ?? asientoEditando!.origen}). Puedes editarlo, pero los cambios no se reflejan en el documento origen.
+        </div>
+      )}
+
+      {/* Banner asiento anulado */}
+      {esAnulado && (
+        <div className="flex items-center gap-2 rounded-md px-4 py-2.5 text-[14px]"
+          style={{ background: 'rgba(248,81,73,0.08)', border: '1px solid rgba(248,81,73,0.30)', color: '#f85149' }}>
+          Asiento anulado — solo se puede modificar el concepto. Las cuentas e importes no se pueden editar.
+        </div>
+      )}
+
+      {/* Cabecera */}
       <div className="grid grid-cols-2 gap-3">
-        <Input label="Fecha" type="date" value={fecha} onChange={e => setFecha(e.target.value)} />
+        <Input label="Fecha" type="date" value={fecha} onChange={e => setFecha(e.target.value)} disabled={esAnulado} />
         <Input label="Concepto" value={concepto} onChange={e => setConcepto(e.target.value)} placeholder="Descripción del asiento" />
       </div>
 
-      <div className="flex flex-col gap-2">
-        {lineas.map((l, idx) => (
-          <div key={idx} className="grid items-end gap-2" style={{ gridTemplateColumns: '2fr 100px 140px 1.5fr 40px' }}>
-            <Select label={idx === 0 ? 'Cuenta' : undefined} value={l.cuenta_id === '' ? '' : String(l.cuenta_id)}
-              onChange={e => actualizarLinea(idx, { cuenta_id: e.target.value === '' ? '' : Number(e.target.value) })}>
-              <SelectOption value="">— Selecciona —</SelectOption>
-              {cuentas.map(c => <SelectOption key={c.id} value={String(c.id)}>{c.codigo} — {c.nombre}</SelectOption>)}
-            </Select>
-            <Select label={idx === 0 ? 'Lado' : undefined} value={l.lado} onChange={e => actualizarLinea(idx, { lado: e.target.value as 'debe' | 'haber' })}>
-              <SelectOption value="debe">Debe</SelectOption>
-              <SelectOption value="haber">Haber</SelectOption>
-            </Select>
-            <MoneyInput label={idx === 0 ? 'Importe (€)' : undefined} value={l.importe_euros} onChange={v => actualizarLinea(idx, { importe_euros: v })}
-              onFocus={() => setFocusedIdx(idx)} onBlur={() => setFocusedIdx(null)} />
-            <Input label={idx === 0 ? 'Concepto de línea' : undefined} value={l.concepto_linea} onChange={e => actualizarLinea(idx, { concepto_linea: e.target.value })} placeholder="Opcional" />
-            <button onClick={() => quitarLinea(idx)} disabled={lineas.length <= 2} title="Quitar línea"
-              className="flex h-9 w-9 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149] disabled:opacity-30">
-              <Trash2 size={14} />
-            </button>
-          </div>
-        ))}
-      </div>
+      {/* Líneas / apuntes */}
+      {!esAnulado && (
+        <div className="flex flex-col gap-2">
+          {lineas.map((l, idx) => (
+            <div key={idx} className="grid items-end gap-2" style={{ gridTemplateColumns: '2fr 100px 140px 1.5fr 40px' }}>
+              <Select label={idx === 0 ? 'Cuenta' : undefined} value={l.cuenta_id === '' ? '' : String(l.cuenta_id)}
+                onChange={e => actualizarLinea(idx, { cuenta_id: e.target.value === '' ? '' : Number(e.target.value) })}>
+                <SelectOption value="">— Selecciona —</SelectOption>
+                {cuentas.map(c => <SelectOption key={c.id} value={String(c.id)}>{c.codigo} — {c.nombre}</SelectOption>)}
+              </Select>
+              <Select label={idx === 0 ? 'Lado' : undefined} value={l.lado} onChange={e => actualizarLinea(idx, { lado: e.target.value as 'debe' | 'haber' })}>
+                <SelectOption value="debe">Debe</SelectOption>
+                <SelectOption value="haber">Haber</SelectOption>
+              </Select>
+              <MoneyInput label={idx === 0 ? 'Importe (€)' : undefined} value={l.importe_euros} onChange={v => actualizarLinea(idx, { importe_euros: v })}
+                onFocus={() => setFocusedIdx(idx)} onBlur={() => setFocusedIdx(null)} />
+              <Input label={idx === 0 ? 'Concepto de línea' : undefined} value={l.concepto_linea} onChange={e => actualizarLinea(idx, { concepto_linea: e.target.value })} placeholder="Opcional" />
+              <button onClick={() => quitarLinea(idx)} disabled={lineas.length <= 2} title="Quitar línea"
+                className="flex h-9 w-9 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149] disabled:opacity-30">
+                <Trash2 size={14} />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
 
-      <div className="flex items-center gap-2">
-        <Button size="sm" variant="secondary" onClick={addLinea} className="self-start">
-          <Plus size={15} /> Añadir línea
-        </Button>
-        <Button size="sm" variant="secondary" disabled={focusedIdx === null} onMouseDown={e => e.preventDefault()} onClick={handleCuadrar}
-          title="Rellena la casilla Debe/Haber activa con el importe que falta para cuadrar">
-          Cuadrar
-        </Button>
-      </div>
+      {!esAnulado && (
+        <div className="flex items-center gap-2">
+          <Button size="sm" variant="secondary" onClick={addLinea} className="self-start">
+            <Plus size={15} /> Añadir línea
+          </Button>
+          <Button size="sm" variant="secondary" disabled={focusedIdx === null} onMouseDown={e => e.preventDefault()} onClick={handleCuadrar}
+            title="Rellena la casilla Debe/Haber activa con el importe que falta para cuadrar">
+            Cuadrar
+          </Button>
+        </div>
+      )}
 
-      <div className="flex items-center justify-between rounded-md border border-[#30363d] px-4 py-3">
-        <span className="text-[15px] text-[#8b949e]">Debe: <span className="text-[#e6edf3] font-medium">{eur(totalDebe)}</span></span>
-        <span className="text-[15px] text-[#8b949e]">Haber: <span className="text-[#e6edf3] font-medium">{eur(totalHaber)}</span></span>
-        <Badge variant={cuadra ? 'ok' : 'warn'}>{cuadra ? 'Cuadra' : 'No cuadra'}</Badge>
-      </div>
+      {!esAnulado && (
+        <div className="flex items-center justify-between rounded-md border border-[#30363d] px-4 py-3">
+          <span className="text-[15px] text-[#8b949e]">Debe: <span className="text-[#e6edf3] font-medium">{eur(totalDebe)}</span></span>
+          <span className="text-[15px] text-[#8b949e]">Haber: <span className="text-[#e6edf3] font-medium">{eur(totalHaber)}</span></span>
+          <Badge variant={cuadra ? 'ok' : 'warn'}>{cuadra ? 'Cuadra' : 'No cuadra'}</Badge>
+        </div>
+      )}
 
-      <Button size="sm" variant="primary" onClick={handleCrear} disabled={saving || !cuadra || !concepto.trim()} className="self-end">
-        {saving ? 'Creando…' : 'Crear y confirmar asiento'}
+      <Button
+        size="sm" variant="primary" className="self-end"
+        onClick={handleGuardar}
+        disabled={saving || !concepto.trim() || (!esAnulado && !cuadra)}
+      >
+        {saving ? 'Guardando…' : asientoEditando ? 'Guardar cambios' : 'Crear y confirmar asiento'}
       </Button>
     </div>
   );

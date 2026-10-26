@@ -930,19 +930,19 @@ pub fn generar_pdf_libro_mayor(
     pag.layer.use_text(periodo, 11.0, Mm(left), Mm(y), &font);
     y -= 10.0;
 
-    // Columnas de importes alineadas a la derecha por su borde, igual que en
-    // el resto de PDFs (factura, informes) — un número termina en la misma
-    // posición siempre, en vez de empezar alineado a la izquierda.
-    let x_debe_right  = left + 143.0;
-    let x_haber_right = left + 171.0;
-    let x_saldo_right = 195.0;
+    // Columnas de importes alineadas a la derecha por su borde.
+    // Separación mínima 25 mm entre columnas para que un número grande
+    // (hasta "999.999,99 €" ≈ 19 mm, negativo ≈ 20 mm) no se superponga.
+    let x_debe_right  = left + 130.0; // 145 mm desde el borde izquierdo
+    let x_haber_right = left + 155.0; // 170 mm
+    let x_saldo_right = 195.0;        // 195 mm (borde derecho)
 
     pag.layer.use_text("Fecha", 8.5, Mm(left), Mm(y), &font_bold);
     pag.layer.use_text("Nº", 8.5, Mm(left + 22.0), Mm(y), &font_bold);
     pag.layer.use_text("Concepto", 8.5, Mm(left + 38.0), Mm(y), &font_bold);
     pag.layer.use_text("Debe", 8.5, Mm(x_debe_right - ancho_aproximado_mm("Debe", 8.5, true)), Mm(y), &font_bold);
     pag.layer.use_text("Haber", 8.5, Mm(x_haber_right - ancho_aproximado_mm("Haber", 8.5, true)), Mm(y), &font_bold);
-    pag.layer.use_text("Saldo", 8.5, Mm(x_saldo_right - ancho_aproximado_mm("Saldo", 8.5, true)), Mm(y), &font_bold);
+    pag.layer.use_text("Saldo D/A", 8.5, Mm(x_saldo_right - ancho_aproximado_mm("Saldo D/A", 8.5, true)), Mm(y), &font_bold);
     y -= 5.0;
 
     let mut saldo = 0i64;
@@ -968,7 +968,8 @@ pub fn generar_pdf_libro_mayor(
             let texto = eur(fila.haber);
             pag.layer.use_text(&texto, 8.5, Mm(x_haber_right - ancho_aproximado_mm(&texto, 8.5, false)), Mm(y), &font);
         }
-        let texto_saldo = eur(saldo);
+        let doa = if saldo > 0 { " D" } else if saldo < 0 { " A" } else { "" };
+        let texto_saldo = format!("{}{}", eur(saldo.unsigned_abs() as i64), doa);
         pag.layer.use_text(&texto_saldo, 8.5, Mm(x_saldo_right - ancho_aproximado_mm(&texto_saldo, 8.5, false)), Mm(y), &font);
         y -= 5.5;
     }
@@ -977,7 +978,7 @@ pub fn generar_pdf_libro_mayor(
     y -= 2.0;
     pag.layer.add_line(Line {
         points: vec![
-            (Point::new(Mm(left + 120.0), Mm(y)), false),
+            (Point::new(Mm(left + 103.0), Mm(y)), false),
             (Point::new(Mm(195.0), Mm(y)), false),
         ],
         is_closed: false,
@@ -985,7 +986,8 @@ pub fn generar_pdf_libro_mayor(
     y -= 5.0;
     let texto_td = eur(total_debe);
     let texto_th = eur(total_haber);
-    let texto_s  = eur(saldo);
+    let doa_total = if saldo > 0 { " D" } else if saldo < 0 { " A" } else { "" };
+    let texto_s  = format!("{}{}", eur(saldo.unsigned_abs() as i64), doa_total);
     pag.layer.use_text("Totales", 9.0, Mm(left), Mm(y), &font_bold);
     pag.layer.use_text(&texto_td, 9.0, Mm(x_debe_right - ancho_aproximado_mm(&texto_td, 9.0, true)), Mm(y), &font_bold);
     pag.layer.use_text(&texto_th, 9.0, Mm(x_haber_right - ancho_aproximado_mm(&texto_th, 9.0, true)), Mm(y), &font_bold);

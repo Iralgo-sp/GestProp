@@ -16,7 +16,7 @@
 /// el libro diario (`anular_asiento`), que sí genera una reversa (Debe/
 /// Haber intercambiados): ahí el asiento no tiene una operación que
 /// deshacer, así que borrarlo sin más perdería la referencia contable.
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
@@ -552,6 +552,31 @@ pub struct AsientoListItem {
 }
 
 #[derive(Debug, Serialize)]
+pub struct ApunteLinea {
+    pub id:             i64,
+    pub cuenta_codigo:  String,
+    pub cuenta_nombre:  String,
+    pub concepto_linea: Option<String>,
+    pub debe:           i64,
+    pub haber:          i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AsientoConLineas {
+    pub id:          i64,
+    pub titular_id:  i64,
+    pub ejercicio:   i64,
+    pub numero:      Option<i64>,
+    pub fecha:       String,
+    pub concepto:    String,
+    pub origen:      String,
+    pub estado:      String,
+    pub total_debe:  i64,
+    pub total_haber: i64,
+    pub apuntes:     Vec<ApunteLinea>,
+}
+
+#[derive(Debug, Serialize)]
 pub struct ApunteItem {
     pub id:             i64,
     pub cuenta_id:      i64,
@@ -633,6 +658,42 @@ pub fn crear_asiento_manual(data: NuevoAsientoManualInput, state: State<DbState>
 pub fn obtener_asiento(id: i64, state: State<DbState>) -> Result<AsientoDetalle, AppError> {
     let conn = state.0.lock().unwrap();
     fetch_asiento_detalle(&conn, id)
+}
+
+#[tauri::command]
+pub fn buscar_asiento_por_numero(titular_id: i64, numero: i64, state: State<DbState>) -> Result<Option<AsientoDetalle>, AppError> {
+    let conn = state.0.lock().unwrap();
+    let id: Option<i64> = conn.query_row(
+        "SELECT id FROM asiento_contable WHERE titular_id = ?1 AND numero = ?2 ORDER BY ejercicio DESC LIMIT 1",
+        params![titular_id, numero],
+        |r| r.get(0),
+    ).optional()?;
+    match id {
+        None => Ok(None),
+        Some(id) => Ok(Some(fetch_asiento_detalle(&conn, id)?)),
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct VecinosAsiento {
+    pub anterior: Option<i64>,
+    pub siguiente: Option<i64>,
+}
+
+#[tauri::command]
+pub fn vecinos_asiento(titular_id: i64, numero: i64, state: State<DbState>) -> Result<VecinosAsiento, AppError> {
+    let conn = state.0.lock().unwrap();
+    let anterior: Option<i64> = conn.query_row(
+        "SELECT numero FROM asiento_contable WHERE titular_id = ?1 AND numero < ?2 AND numero IS NOT NULL ORDER BY numero DESC LIMIT 1",
+        params![titular_id, numero],
+        |r| r.get(0),
+    ).optional()?;
+    let siguiente: Option<i64> = conn.query_row(
+        "SELECT numero FROM asiento_contable WHERE titular_id = ?1 AND numero > ?2 AND numero IS NOT NULL ORDER BY numero ASC LIMIT 1",
+        params![titular_id, numero],
+        |r| r.get(0),
+    ).optional()?;
+    Ok(VecinosAsiento { anterior, siguiente })
 }
 
 #[tauri::command]
@@ -723,6 +784,58 @@ pub fn listar_asientos(
 ) -> Result<Vec<AsientoListItem>, AppError> {
     let conn = state.0.lock().unwrap();
     Ok(obtener_asientos(&conn, titular_id, desde.as_deref(), hasta.as_deref(), origen.as_deref(), cuenta_id, estado.as_deref())?)
+}
+
+#[tauri::command]
+pub fn listar_asientos_con_lineas(
+    titular_id: i64,
+    desde:      Option<String>,
+    hasta:      Option<String>,
+    origen:     Option<String>,
+    estado:     Option<String>,
+    state: State<DbState>,
+) -> Result<Vec<AsientoConLineas>, AppError> {
+    let conn = state.0.lock().unwrap();
+    let base = obtener_asientos(&conn, titular_id, desde.as_deref(), hasta.as_deref(), origen.as_deref(), None, estado.as_deref())?;
+    if base.is_empty() { return Ok(vec![]); }
+
+    // Construir IN (?1, ?2, …) con los IDs de los asientos ya filtrados
+    let placeholders: String = base.iter().enumerate().map(|(i, _)| format!("?{}", i + 1)).collect::<Vec<_>>().join(",");
+    let sql = format!(
+        "SELECT ap.asiento_id, ap.id, c.codigo, c.nombre, ap.concepto_linea, ap.debe, ap.haber
+         FROM apunte_contable ap JOIN cuenta_contable c ON c.id = ap.cuenta_id
+         WHERE ap.asiento_id IN ({})
+         ORDER BY ap.asiento_id, ap.orden",
+        placeholders
+    );
+    let ids: Vec<i64> = base.iter().map(|a| a.id).collect();
+    let params_ref: Vec<&dyn rusqlite::ToSql> = ids.iter().map(|v| v as &dyn rusqlite::ToSql).collect();
+    let mut stmt = conn.prepare(&sql)?;
+    let apuntes_raw = stmt.query_map(params_ref.as_slice(), |r| Ok((
+        r.get::<_, i64>(0)?,
+        ApunteLinea {
+            id: r.get(1)?, cuenta_codigo: r.get(2)?, cuenta_nombre: r.get(3)?,
+            concepto_linea: r.get(4)?, debe: r.get(5)?, haber: r.get(6)?,
+        },
+    )))?.collect::<rusqlite::Result<Vec<_>>>()?;
+
+    // Agrupar apuntes por asiento_id usando un índice posicional
+    use std::collections::HashMap;
+    let mut mapa: HashMap<i64, Vec<ApunteLinea>> = HashMap::new();
+    for (asiento_id, ap) in apuntes_raw {
+        mapa.entry(asiento_id).or_default().push(ap);
+    }
+
+    Ok(base.into_iter().map(|a| {
+        let apuntes = mapa.remove(&a.id).unwrap_or_default();
+        AsientoConLineas {
+            id: a.id, titular_id: a.titular_id, ejercicio: a.ejercicio,
+            numero: a.numero, fecha: a.fecha, concepto: a.concepto,
+            origen: a.origen, estado: a.estado,
+            total_debe: a.total_debe, total_haber: a.total_haber,
+            apuntes,
+        }
+    }).collect())
 }
 
 #[tauri::command]
