@@ -188,12 +188,20 @@ pub fn archivar_arrendatario(id: i64, state: State<DbState>) -> Result<(), AppEr
 
 #[tauri::command]
 pub fn eliminar_arrendatario(id: i64, state: State<DbState>) -> Result<(), AppError> {
-    let conn = state.0.lock().unwrap();
-    match conn.execute("DELETE FROM arrendatario WHERE id = ?1", params![id]) {
-        Ok(_) => Ok(()),
+    let mut conn = state.0.lock().unwrap();
+    let tx = conn.transaction()?;
+
+    // Datos propios del arrendatario: se eliminan con él.
+    tx.execute("DELETE FROM arrendatario_cuenta_bancaria  WHERE arrendatario_id = ?1", params![id])?;
+    tx.execute("DELETE FROM arrendatario_cuenta_contable  WHERE arrendatario_id = ?1", params![id])?;
+    tx.execute("DELETE FROM contrato_participante         WHERE arrendatario_id = ?1", params![id])?;
+
+    // El propio arrendatario: falla si tiene facturas o cobros vinculados.
+    match tx.execute("DELETE FROM arrendatario WHERE id = ?1", params![id]) {
+        Ok(_) => { tx.commit()?; Ok(()) }
         Err(e) if crate::db::es_violacion_fk(&e) => Err(AppError {
             codigo:  "EN_USO".into(),
-            mensaje: "No se puede eliminar: el arrendatario tiene contratos o cobros vinculados. Archívalo en su lugar.".into(),
+            mensaje: "No se puede eliminar: el arrendatario tiene facturas o cobros vinculados. Archívalo en su lugar.".into(),
         }),
         Err(e) => Err(e.into()),
     }
