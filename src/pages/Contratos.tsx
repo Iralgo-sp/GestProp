@@ -1013,6 +1013,17 @@ function EditarContratoBtn({ item, onDone }: { item: ContratoItem; onDone: () =>
   );
 }
 
+const MESES_LARGOS = [
+  'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
+  'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre',
+];
+
+/** Formatea "AAAA-MM" a "mes de AAAA" (p. ej. "octubre de 2026"). */
+function mesLargo(mesStr: string): string {
+  const [anio, mes] = mesStr.split('-').map(Number);
+  return `${MESES_LARGOS[mes - 1]} de ${anio}`;
+}
+
 function FacturarEnBloqueBtn({ contratosActivos, onDone }: { contratosActivos: ContratoItem[]; onDone: () => void }) {
   const [open, setOpen] = useState(false);
   const [mes, setMes] = useState(() => new Date().toISOString().slice(0, 7));
@@ -1040,6 +1051,12 @@ function FacturarEnBloqueBtn({ contratosActivos, onDone }: { contratosActivos: C
   }
 
   async function handleGenerar() {
+    const ok = await confirm(
+      `Se va a facturar el mes de ${mesLargo(mes)} para ${seleccion.size} contrato${seleccion.size !== 1 ? 's' : ''}.`,
+      { title: 'Facturar en bloque', kind: 'info' },
+    );
+    if (!ok) return;
+
     const desde = `${mes}-01`;
     const hasta = finDeMes(mes);
     setProcesando(true);
@@ -1064,7 +1081,7 @@ function FacturarEnBloqueBtn({ contratosActivos, onDone }: { contratosActivos: C
         <Receipt size={15} /> Facturar en bloque
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent title="Facturar en bloque" description="Crea un borrador por cada contrato para el mismo período. Revísalos, añade líneas si hace falta y emítelos desde Facturación." className="max-w-xl">
+        <DialogContent title="Facturar en bloque" description="Crea un borrador por cada contrato para el mismo período. Revísalos, añade líneas si hace falta y emítelos desde Facturación." className="max-w-4xl">
           {!resultados ? (
             <div className="flex flex-col gap-4">
               <Input label="Mes a facturar" type="month" value={mes} onChange={e => setMes(e.target.value)} />
@@ -1082,8 +1099,8 @@ function FacturarEnBloqueBtn({ contratosActivos, onDone }: { contratosActivos: C
                     <input type="checkbox" checked={seleccion.has(c.id)} onChange={() => toggle(c.id)} className="accent-[#58a6ff]" />
                     <span className="font-mono text-[#8b949e]">{c.codigo}</span>
                     <span className="text-[#e6edf3] flex-1 truncate">{c.inmueble_nombre ?? c.inmueble_direccion ?? '—'}</span>
-                    <span className="text-[#8b949e] truncate">{c.arrendatario_nombre ?? '—'}</span>
-                    <span className="text-[#e6edf3] font-medium tabular-nums">{c.renta_importe != null ? eurMc(c.renta_importe) : '—'}</span>
+                    <span className="text-[#8b949e] truncate w-[22.5rem] text-right">{c.arrendatario_nombre ?? '—'}</span>
+                    <span className="text-[#e6edf3] font-medium tabular-nums w-24 text-right">{c.renta_importe != null ? eurMc(c.renta_importe) : '—'}</span>
                   </label>
                 ))}
               </div>
