@@ -93,6 +93,17 @@ fn no_vacio(s: &Option<String>) -> Option<String> {
 /// Reparte un texto en líneas de como máximo `ancho_max_mm`, hasta un
 /// máximo de 3 (si no cabe, la última se recorta con "…") — así el concepto
 /// de una línea de factura nunca se solapa con las columnas de importes.
+fn truncar_texto(texto: &str, ancho_max_mm: f32, tamano_pt: f32) -> String {
+    if ancho_aproximado_mm(texto, tamano_pt, false) <= ancho_max_mm {
+        return texto.to_string();
+    }
+    let mut s = texto.to_string();
+    while ancho_aproximado_mm(&format!("{s}…"), tamano_pt, false) > ancho_max_mm && !s.is_empty() {
+        s.pop();
+    }
+    format!("{s}…")
+}
+
 fn envolver_texto(texto: &str, ancho_max_mm: f32, tamano_pt: f32) -> Vec<String> {
     let mut lineas: Vec<String> = Vec::new();
     let mut actual = String::new();
@@ -1036,7 +1047,7 @@ fn rol_fiscal_label(rol: &str) -> &'static str {
 /// PDF del libro diario: un asiento por fila (fecha, nº, concepto, origen,
 /// debe, haber, estado), con los mismos filtros aplicados en pantalla.
 pub fn generar_pdf_libro_diario(
-    items: &[crate::commands::contabilidad::AsientoListItem],
+    items: &[crate::commands::contabilidad::AsientoConLineas],
     titular_nombre: Option<&str>,
     desde: Option<&str>,
     hasta: Option<&str>,
@@ -1052,6 +1063,7 @@ pub fn generar_pdf_libro_diario(
     let mut y: f32 = top;
     let mut pag = PaginadorPdf { doc, layer: layer1, top };
 
+    // Encabezado
     pag.layer.use_text("Libro diario", 18.0, Mm(left), Mm(y), &font_bold);
     y -= 9.0;
     pag.layer.use_text(titular_nombre.unwrap_or("Todos los titulares"), 11.0, Mm(left), Mm(y), &font);
@@ -1065,52 +1077,98 @@ pub fn generar_pdf_libro_diario(
     pag.layer.use_text(periodo, 11.0, Mm(left), Mm(y), &font);
     y -= 10.0;
 
-    let x_debe_right  = left + 128.0;
-    let x_haber_right = left + 150.0;
-    let x_estado_right = 195.0;
+    // Layout: Fecha | Nº | Cuenta/Concepto | Concepto línea | Debe | Haber
+    // Columnas de importe con separación ≥25 mm para evitar solapamiento.
+    let x_num          = left + 18.0; //  33 mm
+    let x_cuenta       = left + 30.0; //  45 mm — concepto asiento y código de cuenta
+    let x_linea        = left + 98.0; // 113 mm — concepto de línea y origen/estado
+    let x_debe_right   = 168.0;       // derecho Debe  (55 mm desde x_linea)
+    let x_haber_right  = 195.0;       // derecho Haber (27 mm desde Debe)
 
-    pag.layer.use_text("Fecha", 8.5, Mm(left), Mm(y), &font_bold);
-    pag.layer.use_text("Nº", 8.5, Mm(left + 18.0), Mm(y), &font_bold);
-    pag.layer.use_text("Concepto", 8.5, Mm(left + 30.0), Mm(y), &font_bold);
-    pag.layer.use_text("Origen", 8.5, Mm(left + 95.0), Mm(y), &font_bold);
-    pag.layer.use_text("Debe", 8.5, Mm(x_debe_right - ancho_aproximado_mm("Debe", 8.5, true)), Mm(y), &font_bold);
-    pag.layer.use_text("Haber", 8.5, Mm(x_haber_right - ancho_aproximado_mm("Haber", 8.5, true)), Mm(y), &font_bold);
-    pag.layer.use_text("Estado", 8.5, Mm(x_estado_right - ancho_aproximado_mm("Estado", 8.5, true)), Mm(y), &font_bold);
-    y -= 5.0;
+    // Cabecera de columnas
+    pag.layer.use_text("Fecha",   8.5, Mm(left),    Mm(y), &font_bold);
+    pag.layer.use_text("Nº",      8.5, Mm(x_num),   Mm(y), &font_bold);
+    pag.layer.use_text("Cuenta",  8.5, Mm(x_cuenta),Mm(y), &font_bold);
+    pag.layer.use_text("Concepto",8.5, Mm(x_linea), Mm(y), &font_bold);
+    pag.layer.use_text("Debe",    8.5, Mm(x_debe_right  - ancho_aproximado_mm("Debe",  8.5, true)), Mm(y), &font_bold);
+    pag.layer.use_text("Haber",   8.5, Mm(x_haber_right - ancho_aproximado_mm("Haber", 8.5, true)), Mm(y), &font_bold);
+    y -= 1.5;
+    pag.layer.add_line(Line {
+        points: vec![(Point::new(Mm(left), Mm(y)), false), (Point::new(Mm(195.0), Mm(y)), false)],
+        is_closed: false,
+    });
+    y -= 4.0;
 
     let mut total_debe = 0i64;
     let mut total_haber = 0i64;
+
     for a in items {
-        pag.asegurar_espacio(&mut y, 20.0);
-        total_debe += a.total_debe;
+        // Calcular espacio necesario: cabecera (5mm) + apuntes (5mm cada uno)
+        let espacio = (5.0 + a.apuntes.len() as f32 * 5.0).min(50.0);
+        pag.asegurar_espacio(&mut y, espacio);
+
+        total_debe  += a.total_debe;
         total_haber += a.total_haber;
 
-        pag.layer.use_text(formatear_fecha(&a.fecha), 8.5, Mm(left), Mm(y), &font);
+        // — Fila cabecera del asiento (negrita) ——————————————————————————
+        pag.layer.use_text(formatear_fecha(&a.fecha), 8.5, Mm(left), Mm(y), &font_bold);
         let numero = a.numero.map(|n| n.to_string()).unwrap_or_else(|| "—".to_string());
-        pag.layer.use_text(numero, 8.5, Mm(left + 18.0), Mm(y), &font);
-        let concepto = if a.concepto.chars().count() > 30 {
-            format!("{}…", a.concepto.chars().take(29).collect::<String>())
-        } else { a.concepto.clone() };
-        pag.layer.use_text(concepto, 8.5, Mm(left + 30.0), Mm(y), &font);
-        pag.layer.use_text(origen_label(&a.origen), 8.5, Mm(left + 95.0), Mm(y), &font);
-        if a.total_debe > 0 {
-            let texto = eur(a.total_debe);
-            pag.layer.use_text(&texto, 8.5, Mm(x_debe_right - ancho_aproximado_mm(&texto, 8.5, false)), Mm(y), &font);
+        pag.layer.use_text(&numero, 8.5, Mm(x_num), Mm(y), &font_bold);
+
+        // Concepto del asiento (hasta la columna x_linea, truncado)
+        let max_concepto_mm = x_linea - x_cuenta - 2.0;
+        let concepto = truncar_texto(&a.concepto, max_concepto_mm, 8.5);
+        pag.layer.use_text(&concepto, 8.5, Mm(x_cuenta), Mm(y), &font_bold);
+
+        // Origen · Estado en la columna de concepto de línea
+        let origen_estado = format!("{} · {}", origen_label(&a.origen), estado_label(&a.estado));
+        let os = truncar_texto(&origen_estado, x_debe_right - x_linea - 22.0, 8.5);
+        pag.layer.use_text(&os, 8.5, Mm(x_linea), Mm(y), &font);
+        y -= 5.0;
+
+        // — Filas de apunte ————————————————————————————————————————————
+        for ap in &a.apuntes {
+            pag.asegurar_espacio(&mut y, 5.0);
+
+            // Código — nombre de cuenta (columna Cuenta)
+            let cuenta_txt = format!("{} — {}", ap.cuenta_codigo, ap.cuenta_nombre);
+            let cuenta = truncar_texto(&cuenta_txt, x_linea - x_cuenta - 2.0, 8.5);
+            pag.layer.use_text(&cuenta, 8.5, Mm(x_cuenta), Mm(y), &font);
+
+            // Concepto de línea
+            if let Some(ref cl) = ap.concepto_linea {
+                if !cl.is_empty() {
+                    let cl_t = truncar_texto(cl, x_debe_right - x_linea - 22.0, 8.5);
+                    pag.layer.use_text(&cl_t, 8.5, Mm(x_linea), Mm(y), &font);
+                }
+            }
+
+            // Debe / Haber
+            if ap.debe > 0 {
+                let t = eur(ap.debe);
+                pag.layer.use_text(&t, 8.5, Mm(x_debe_right - ancho_aproximado_mm(&t, 8.5, false)), Mm(y), &font);
+            }
+            if ap.haber > 0 {
+                let t = eur(ap.haber);
+                pag.layer.use_text(&t, 8.5, Mm(x_haber_right - ancho_aproximado_mm(&t, 8.5, false)), Mm(y), &font);
+            }
+            y -= 5.0;
         }
-        if a.total_haber > 0 {
-            let texto = eur(a.total_haber);
-            pag.layer.use_text(&texto, 8.5, Mm(x_haber_right - ancho_aproximado_mm(&texto, 8.5, false)), Mm(y), &font);
-        }
-        let estado_txt = estado_label(&a.estado);
-        pag.layer.use_text(estado_txt, 8.5, Mm(x_estado_right - ancho_aproximado_mm(estado_txt, 8.5, false)), Mm(y), &font);
-        y -= 5.5;
+
+        // Separador fino entre asientos
+        pag.layer.add_line(Line {
+            points: vec![(Point::new(Mm(left), Mm(y + 1.5)), false), (Point::new(Mm(195.0), Mm(y + 1.5)), false)],
+            is_closed: false,
+        });
+        y -= 2.0;
     }
 
-    pag.asegurar_espacio(&mut y, 20.0);
-    y -= 2.0;
+    // Totales
+    pag.asegurar_espacio(&mut y, 15.0);
+    y -= 1.0;
     pag.layer.add_line(Line {
         points: vec![
-            (Point::new(Mm(left + 95.0), Mm(y)), false),
+            (Point::new(Mm(left + 103.0), Mm(y)), false),
             (Point::new(Mm(195.0), Mm(y)), false),
         ],
         is_closed: false,
@@ -1119,7 +1177,7 @@ pub fn generar_pdf_libro_diario(
     let texto_td = eur(total_debe);
     let texto_th = eur(total_haber);
     pag.layer.use_text("Totales", 9.0, Mm(left), Mm(y), &font_bold);
-    pag.layer.use_text(&texto_td, 9.0, Mm(x_debe_right - ancho_aproximado_mm(&texto_td, 9.0, true)), Mm(y), &font_bold);
+    pag.layer.use_text(&texto_td, 9.0, Mm(x_debe_right  - ancho_aproximado_mm(&texto_td, 9.0, true)), Mm(y), &font_bold);
     pag.layer.use_text(&texto_th, 9.0, Mm(x_haber_right - ancho_aproximado_mm(&texto_th, 9.0, true)), Mm(y), &font_bold);
 
     std::fs::create_dir_all(carpeta_base)?;

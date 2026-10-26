@@ -381,21 +381,75 @@ fn codigo_cuenta_cliente(conn: &Connection, titular_id: i64, factura_id: i64) ->
         params![factura_id], |r| r.get(0),
     ).ok();
     let cuenta_id = arrendatario_id.and_then(|aid| crate::commands::arrendatarios::resolver_cuenta_cliente_arrendatario(conn, aid, titular_id));
-    match cuenta_id {
-        Some(cid) => conn.query_row("SELECT codigo FROM cuenta_contable WHERE id = ?1 AND titular_id = ?2", params![cid, titular_id], |r| r.get(0)),
-        None => Ok("430".to_string()),
+    if let Some(cid) = cuenta_id {
+        return conn.query_row("SELECT codigo FROM cuenta_contable WHERE id = ?1 AND titular_id = ?2", params![cid, titular_id], |r| r.get(0));
     }
+    // Sin cuenta configurada: auto-crear 430XXXXX a partir del ordinal del arrendatario
+    if let Some(aid) = arrendatario_id {
+        if let Ok((codigo_arr, nombre_arr)) = conn.query_row(
+            "SELECT codigo, nombre FROM arrendatario WHERE id = ?1",
+            params![aid], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+        ) {
+            let ordinal: i64 = codigo_arr.split('-').last()
+                .and_then(|s| s.parse().ok()).unwrap_or(0);
+            if ordinal > 0 {
+                let codigo_cuenta = format!("430{:05}", ordinal);
+                let nombre_cuenta = format!("Clientes - {}", nombre_arr);
+                if let Ok(c) = crate::commands::contabilidad::obtener_o_crear_cuenta(
+                    conn, titular_id, &codigo_cuenta, &nombre_cuenta, "deudora", None,
+                ) {
+                    // Guardar la relación para no volver a crearla
+                    let _ = conn.execute(
+                        "INSERT INTO arrendatario_cuenta_contable (arrendatario_id, titular_id, cuenta_contable_id) \
+                         SELECT ?1, ?2, id FROM cuenta_contable WHERE titular_id = ?2 AND codigo = ?3 \
+                         ON CONFLICT (arrendatario_id, titular_id) DO NOTHING",
+                        params![aid, titular_id, c],
+                    );
+                    return Ok(c);
+                }
+            }
+        }
+    }
+    Ok("430".to_string())
 }
 
 /// Código de la cuenta de Proveedores/Acreedores a usar para un gasto: la
-/// que tenga configurada (para este titular) el proveedor, o "410" si no
-/// hay ninguna configurada o el gasto no tiene proveedor.
+/// que tenga configurada (para este titular) el proveedor, o auto-crea
+/// 400XXXXX/410XXXXX según el tipo_contable del proveedor.
 fn codigo_cuenta_acreedor(conn: &Connection, titular_id: i64, proveedor_id: Option<i64>) -> rusqlite::Result<String> {
     let cuenta_id = proveedor_id.and_then(|pid| crate::commands::proveedores::resolver_cuenta_proveedor(conn, pid, titular_id, "acreedor"));
-    match cuenta_id {
-        Some(cid) => conn.query_row("SELECT codigo FROM cuenta_contable WHERE id = ?1 AND titular_id = ?2", params![cid, titular_id], |r| r.get(0)),
-        None => Ok("410".to_string()),
+    if let Some(cid) = cuenta_id {
+        return conn.query_row("SELECT codigo FROM cuenta_contable WHERE id = ?1 AND titular_id = ?2", params![cid, titular_id], |r| r.get(0));
     }
+    if let Some(pid) = proveedor_id {
+        if let Ok((codigo_prv, nombre_prv, tipo_contable)) = conn.query_row(
+            "SELECT codigo, nombre, tipo_contable FROM proveedor WHERE id = ?1",
+            params![pid], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)),
+        ) {
+            let ordinal: i64 = codigo_prv.split('-').last()
+                .and_then(|s| s.parse().ok()).unwrap_or(0);
+            if ordinal > 0 {
+                let prefijo = if tipo_contable == "proveedor" { "400" } else { "410" };
+                let tipo_label = if tipo_contable == "proveedor" { "Proveedores" } else { "Acreedores" };
+                let codigo_cuenta = format!("{}{:05}", prefijo, ordinal);
+                let nombre_cuenta = format!("{} - {}", tipo_label, nombre_prv);
+                let naturaleza = "acreedora";
+                if let Ok(c) = crate::commands::contabilidad::obtener_o_crear_cuenta(
+                    conn, titular_id, &codigo_cuenta, &nombre_cuenta, naturaleza, None,
+                ) {
+                    let _ = conn.execute(
+                        "INSERT INTO proveedor_cuenta_contable (proveedor_id, titular_id, rol, cuenta_contable_id) \
+                         SELECT ?1, ?2, 'acreedor', id FROM cuenta_contable WHERE titular_id = ?2 AND codigo = ?3 \
+                         ON CONFLICT (proveedor_id, titular_id, rol) DO NOTHING",
+                        params![pid, titular_id, c],
+                    );
+                    return Ok(c);
+                }
+                return Ok(format!("{}", prefijo));
+            }
+        }
+    }
+    Ok("410".to_string())
 }
 
 /// Emite una factura en borrador: le asigna serie, número correlativo (sin

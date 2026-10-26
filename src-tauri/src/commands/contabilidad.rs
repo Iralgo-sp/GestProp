@@ -312,13 +312,37 @@ impl ApunteNuevo {
 
 /// Resuelve la cuenta contable para IVA o retención buscando, entre las
 /// cuentas activas del titular con el `rol_fiscal` indicado, aquella cuyo
+/// Obtiene la cuenta con el `codigo` dado para el titular, creándola si no
+/// existe. Devuelve el mismo `codigo` en ambos casos.
+pub fn obtener_o_crear_cuenta(
+    conn: &Connection,
+    titular_id: i64,
+    codigo: &str,
+    nombre: &str,
+    naturaleza: &str,
+    rol_fiscal: Option<&str>,
+) -> Result<String, AppError> {
+    let existe: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM cuenta_contable WHERE titular_id = ?1 AND codigo = ?2)",
+        params![titular_id, codigo],
+        |r| r.get(0),
+    )?;
+    if !existe {
+        conn.execute(
+            "INSERT INTO cuenta_contable (titular_id, codigo, nombre, naturaleza, rol_fiscal, activa) \
+             VALUES (?1,?2,?3,?4,?5,1)",
+            params![titular_id, codigo, nombre, naturaleza, rol_fiscal],
+        )?;
+    }
+    Ok(codigo.to_string())
+}
+
 /// código termina en los dos dígitos del porcentaje (p. ej. IVA 21 % →
 /// "21", retención 19 % → "19"). Así, una subcuenta de 8 dígitos como
 /// "47700021" queda automáticamente asociada al 21 % de IVA repercutido en
 /// cuanto se le marca el rol fiscal correspondiente — sin más configuración.
-/// Si no hay ninguna coincidencia, devuelve el `fallback` (una cuenta de
-/// grupo como "477", que a su vez hará fallar el asiento con un aviso claro
-/// si no es una subcuenta de 8 dígitos).
+/// Si no hay ninguna coincidencia (y el prefijo es "472"/"477"), auto-crea
+/// la cuenta con el código `prefijo + porcentaje_en_5_digitos`.
 pub fn resolver_cuenta_iva(
     conn: &Connection,
     titular_id: i64,
@@ -337,6 +361,18 @@ pub fn resolver_cuenta_iva(
             |r| r.get::<_, String>(0),
         ) {
             return codigo;
+        }
+        // Auto-crear solo para cuentas de IVA (prefijos "472" y "477")
+        if fallback.len() == 3 && (fallback == "472" || fallback == "477") {
+            let codigo = format!("{}{:05}", fallback, pct);
+            let tipo = if rol_fiscal.contains("soportado") { "soportado" }
+                       else if rol_fiscal.contains("repercutido") { "repercutido" }
+                       else { "IVA" };
+            let nombre = format!("HP IVA {} {}%", tipo, pct);
+            let naturaleza = if fallback == "472" { "deudora" } else { "acreedora" };
+            if let Ok(c) = obtener_o_crear_cuenta(conn, titular_id, &codigo, &nombre, naturaleza, Some(rol_fiscal)) {
+                return c;
+            }
         }
     }
     fallback.to_string()
@@ -551,7 +587,7 @@ pub struct AsientoListItem {
     pub total_haber: i64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct ApunteLinea {
     pub id:             i64,
     pub cuenta_codigo:  String,
@@ -561,7 +597,7 @@ pub struct ApunteLinea {
     pub haber:          i64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct AsientoConLineas {
     pub id:          i64,
     pub titular_id:  i64,
@@ -841,7 +877,7 @@ pub fn listar_asientos_con_lineas(
 #[tauri::command]
 pub fn exportar_libro_diario_pdf(
     titular_id: i64,
-    items:      Vec<AsientoListItem>,
+    items:      Vec<AsientoConLineas>,
     desde:      Option<String>,
     hasta:      Option<String>,
     app: tauri::AppHandle,

@@ -194,6 +194,7 @@ export interface Proveedor {
   creado_en:        string;
   modificado_en:    string;
   archivado_en:     string | null;
+  tipo_contable:    string;
 }
 
 export type ProveedorInput = Omit<Proveedor, 'id' | 'codigo' | 'creado_en' | 'modificado_en'>;

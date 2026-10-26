@@ -30,6 +30,7 @@ pub struct Proveedor {
     pub creado_en:        String,
     pub modificado_en:    String,
     pub archivado_en:     Option<String>,
+    pub tipo_contable:    String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -51,12 +52,14 @@ pub struct ProveedorInput {
     pub iban:             Option<String>,
     pub iva_defecto:      Option<i64>,
     pub notas:            Option<String>,
+    pub tipo_contable:    Option<String>,
 }
 
 const SELECT_COLS: &str =
     "id, codigo, tipo, nombre, nif, nombre_comercial, telefono, email, direccion,
      cp, municipio, provincia, domicilio_fiscal, pais_residencia, plazo_pago_dias,
-     forma_pago, iban, iva_defecto, estado, notas, creado_en, modificado_en, archivado_en";
+     forma_pago, iban, iva_defecto, estado, notas, creado_en, modificado_en, archivado_en,
+     tipo_contable";
 
 fn map_proveedor(row: &rusqlite::Row) -> rusqlite::Result<Proveedor> {
     Ok(Proveedor {
@@ -83,6 +86,7 @@ fn map_proveedor(row: &rusqlite::Row) -> rusqlite::Result<Proveedor> {
         creado_en:        row.get(20)?,
         modificado_en:    row.get(21)?,
         archivado_en:     row.get(22)?,
+        tipo_contable:    row.get::<_, Option<String>>(23)?.unwrap_or_else(|| "acreedor".into()),
     })
 }
 
@@ -117,8 +121,8 @@ pub fn crear_proveedor(data: ProveedorInput, state: State<DbState>) -> Result<Pr
     conn.execute(
         "INSERT INTO proveedor (codigo, tipo, nombre, nif, nombre_comercial, telefono, email,
              direccion, cp, municipio, provincia, domicilio_fiscal, pais_residencia,
-             plazo_pago_dias, forma_pago, iban, iva_defecto, notas)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)",
+             plazo_pago_dias, forma_pago, iban, iva_defecto, notas, tipo_contable)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19)",
         params![
             codigo,
             data.tipo.unwrap_or_else(|| "empresa".into()),
@@ -130,6 +134,7 @@ pub fn crear_proveedor(data: ProveedorInput, state: State<DbState>) -> Result<Pr
             data.plazo_pago_dias.unwrap_or(30),
             data.forma_pago.unwrap_or_else(|| "transferencia".into()),
             data.iban, data.iva_defecto, data.notas,
+            data.tipo_contable.unwrap_or_else(|| "acreedor".into()),
         ],
     )?;
     Ok(fetch_proveedor(&conn, conn.last_insert_rowid())?)
@@ -142,9 +147,9 @@ pub fn actualizar_proveedor(id: i64, data: ProveedorInput, state: State<DbState>
         "UPDATE proveedor SET tipo=?1, nombre=?2, nif=?3, nombre_comercial=?4,
              telefono=?5, email=?6, direccion=?7, cp=?8, municipio=?9, provincia=?10,
              domicilio_fiscal=?11, pais_residencia=?12, plazo_pago_dias=?13,
-             forma_pago=?14, iban=?15, iva_defecto=?16, notas=?17,
+             forma_pago=?14, iban=?15, iva_defecto=?16, notas=?17, tipo_contable=?18,
              modificado_en=strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         WHERE id=?18",
+         WHERE id=?19",
         params![
             data.tipo.unwrap_or_else(|| "empresa".into()),
             data.nombre, data.nif, data.nombre_comercial,
@@ -154,7 +159,9 @@ pub fn actualizar_proveedor(id: i64, data: ProveedorInput, state: State<DbState>
             data.pais_residencia.unwrap_or_else(|| "ES".into()),
             data.plazo_pago_dias.unwrap_or(30),
             data.forma_pago.unwrap_or_else(|| "transferencia".into()),
-            data.iban, data.iva_defecto, data.notas, id,
+            data.iban, data.iva_defecto, data.notas,
+            data.tipo_contable.unwrap_or_else(|| "acreedor".into()),
+            id,
         ],
     )?;
     Ok(fetch_proveedor(&conn, id)?)

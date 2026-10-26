@@ -1297,7 +1297,7 @@ export const contabilidad = {
     invoke<number>('exportar_libro_diario', {
       data: { titular_id: titularId, ruta, desde: desde ?? null, hasta: hasta ?? null },
     }),
-  exportarLibroDiarioPdf: (titularId: number, items: AsientoListItem[], desde?: string, hasta?: string) =>
+  exportarLibroDiarioPdf: (titularId: number, items: AsientoConLineas[], desde?: string, hasta?: string) =>
     invoke<void>('exportar_libro_diario_pdf', {
       titularId, items, desde: desde ?? null, hasta: hasta ?? null,
     }),

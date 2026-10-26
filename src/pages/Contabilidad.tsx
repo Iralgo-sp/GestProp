@@ -4,7 +4,7 @@ import { save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Input, MoneyInput } from '@/components/ui/input';
+import { Input } from '@/components/ui/input';
 import { Select, SelectOption } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/ui/dialog';
 import { confirm, message } from '@/components/ui/confirm-dialog';
@@ -695,13 +695,13 @@ function LibroMayorContenido({ cuenta }: { cuenta: CuentaContableItem }) {
 interface LineaForm {
   id?:            number | null;
   cuenta_id:      number | '';
-  lado:           'debe' | 'haber';
-  importe_euros:  string;
+  debe_euros:     string;
+  haber_euros:    string;
   concepto_linea: string;
 }
 
-function lineaVacia(lado: 'debe' | 'haber'): LineaForm {
-  return { id: null, cuenta_id: '', lado, importe_euros: '', concepto_linea: '' };
+function lineaVacia(): LineaForm {
+  return { id: null, cuenta_id: '', debe_euros: '', haber_euros: '', concepto_linea: '' };
 }
 
 function NuevoAsientoTab({ titularId, onCreado, numeroInicial }: { titularId: number; onCreado: () => void; numeroInicial?: number | null }) {
@@ -712,7 +712,7 @@ function NuevoAsientoTab({ titularId, onCreado, numeroInicial }: { titularId: nu
   const [vecinos, setVecinos]             = useState<VecinosAsiento | null>(null);
   const [fecha, setFecha]                 = useState(new Date().toISOString().slice(0, 10));
   const [concepto, setConcepto]           = useState('');
-  const [lineas, setLineas]               = useState<LineaForm[]>([lineaVacia('debe'), lineaVacia('haber')]);
+  const [lineas, setLineas]               = useState<LineaForm[]>([lineaVacia(), lineaVacia()]);
   const [saving, setSaving]               = useState(false);
   const [focusedIdx, setFocusedIdx]       = useState<number | null>(null);
 
@@ -732,8 +732,8 @@ function NuevoAsientoTab({ titularId, onCreado, numeroInicial }: { titularId: nu
     setLineas(d.apuntes.map(ap => ({
       id: ap.id,
       cuenta_id: ap.cuenta_id,
-      lado: ap.debe > 0 ? 'debe' : 'haber',
-      importe_euros: ((ap.debe > 0 ? ap.debe : ap.haber) / 100).toFixed(2),
+      debe_euros:  ap.debe  > 0 ? (ap.debe  / 100).toFixed(2) : '',
+      haber_euros: ap.haber > 0 ? (ap.haber / 100).toFixed(2) : '',
       concepto_linea: ap.concepto_linea ?? '',
     })));
   }
@@ -769,31 +769,35 @@ function NuevoAsientoTab({ titularId, onCreado, numeroInicial }: { titularId: nu
     setVecinos(null);
     setFecha(new Date().toISOString().slice(0, 10));
     setConcepto('');
-    setLineas([lineaVacia('debe'), lineaVacia('haber')]);
+    setLineas([lineaVacia(), lineaVacia()]);
   }
 
   function actualizarLinea(idx: number, patch: Partial<LineaForm>) {
     setLineas(ls => ls.map((l, i) => (i === idx ? { ...l, ...patch } : l)));
   }
-  function addLinea() { setLineas(ls => [...ls, lineaVacia('debe')]); }
+  function addLinea() { setLineas(ls => [...ls, lineaVacia()]); }
   function quitarLinea(idx: number) { setLineas(ls => ls.filter((_, i) => i !== idx)); }
 
-  const importeCentimos = (l: LineaForm) => Math.round((parseFloat(l.importe_euros || '0') || 0) * 100);
-  const totalDebe    = lineas.reduce((s, l) => s + (l.lado === 'debe'  ? importeCentimos(l) : 0), 0);
-  const totalHaber   = lineas.reduce((s, l) => s + (l.lado === 'haber' ? importeCentimos(l) : 0), 0);
-  const lineasValidas = lineas.filter(l => l.cuenta_id !== '' && importeCentimos(l) > 0);
+  const debeCentimos  = (l: LineaForm) => Math.round((parseFloat(l.debe_euros  || '0') || 0) * 100);
+  const haberCentimos = (l: LineaForm) => Math.round((parseFloat(l.haber_euros || '0') || 0) * 100);
+  const totalDebe    = lineas.reduce((s, l) => s + debeCentimos(l),  0);
+  const totalHaber   = lineas.reduce((s, l) => s + haberCentimos(l), 0);
+  const lineasValidas = lineas.filter(l => l.cuenta_id !== '' && (debeCentimos(l) > 0 || haberCentimos(l) > 0));
   const cuadra = totalDebe === totalHaber && totalDebe > 0 && lineasValidas.length >= 2;
   const esAnulado = asientoEditando?.estado === 'anulado';
   const esAutomatico = asientoEditando != null && asientoEditando.origen !== 'manual';
 
   function handleCuadrar() {
     if (focusedIdx === null) return;
-    const objetivo = lineas[focusedIdx];
-    if (!objetivo) return;
-    const totalDebeOtras  = lineas.reduce((s, l, i) => s + (i !== focusedIdx && l.lado === 'debe'  ? importeCentimos(l) : 0), 0);
-    const totalHaberOtras = lineas.reduce((s, l, i) => s + (i !== focusedIdx && l.lado === 'haber' ? importeCentimos(l) : 0), 0);
-    const necesario = objetivo.lado === 'debe' ? totalHaberOtras - totalDebeOtras : totalDebeOtras - totalHaberOtras;
-    actualizarLinea(focusedIdx, { importe_euros: (Math.max(necesario, 0) / 100).toFixed(2) });
+    const otrosDebe  = lineas.reduce((s, l, i) => i !== focusedIdx ? s + debeCentimos(l)  : s, 0);
+    const otrosHaber = lineas.reduce((s, l, i) => i !== focusedIdx ? s + haberCentimos(l) : s, 0);
+    if (otrosDebe > otrosHaber) {
+      // faltan habers: poner en haber, limpiar debe de esta línea
+      actualizarLinea(focusedIdx, { haber_euros: ((otrosDebe - otrosHaber) / 100).toFixed(2), debe_euros: '' });
+    } else if (otrosHaber > otrosDebe) {
+      // faltan debes: poner en debe, limpiar haber de esta línea
+      actualizarLinea(focusedIdx, { debe_euros: ((otrosHaber - otrosDebe) / 100).toFixed(2), haber_euros: '' });
+    }
   }
 
   async function handleGuardar() {
@@ -810,8 +814,8 @@ function NuevoAsientoTab({ titularId, onCreado, numeroInicial }: { titularId: nu
           for (const l of lineasValidas) {
             const data = {
               cuenta_id: Number(l.cuenta_id),
-              debe:  l.lado === 'debe'  ? importeCentimos(l) : 0,
-              haber: l.lado === 'haber' ? importeCentimos(l) : 0,
+              debe:  debeCentimos(l),
+              haber: haberCentimos(l),
               concepto_linea: l.concepto_linea.trim() || null,
             };
             if (!l.id) await api.agregarApunte(asientoEditando.id, data);
@@ -828,11 +832,10 @@ function NuevoAsientoTab({ titularId, onCreado, numeroInicial }: { titularId: nu
       } else {
         const asiento = await api.crearAsiento({ titular_id: titularId, fecha, concepto: concepto.trim() });
         for (const l of lineasValidas) {
-          const importe = importeCentimos(l);
           await api.agregarApunte(asiento.id, {
             cuenta_id: Number(l.cuenta_id),
-            debe:  l.lado === 'debe'  ? importe : 0,
-            haber: l.lado === 'haber' ? importe : 0,
+            debe:  debeCentimos(l),
+            haber: haberCentimos(l),
             concepto_linea: l.concepto_linea.trim() || null,
           });
         }
@@ -911,20 +914,37 @@ function NuevoAsientoTab({ titularId, onCreado, numeroInicial }: { titularId: nu
       {/* Líneas / apuntes */}
       {!esAnulado && (
         <div className="flex flex-col gap-2">
+          {/* Cabecera de columnas */}
+          <div className="grid gap-2 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]"
+            style={{ gridTemplateColumns: '3fr 110px 110px 2fr 36px' }}>
+            <span className="px-1">Cuenta</span>
+            <span className="px-1 text-right">Debe</span>
+            <span className="px-1 text-right">Haber</span>
+            <span className="px-1">Concepto de línea</span>
+            <span />
+          </div>
           {lineas.map((l, idx) => (
-            <div key={idx} className="grid items-end gap-2" style={{ gridTemplateColumns: '2fr 100px 140px 1.5fr 40px' }}>
-              <Select label={idx === 0 ? 'Cuenta' : undefined} value={l.cuenta_id === '' ? '' : String(l.cuenta_id)}
+            <div key={idx} className="grid items-center gap-2" style={{ gridTemplateColumns: '3fr 110px 110px 2fr 36px' }}>
+              <Select value={l.cuenta_id === '' ? '' : String(l.cuenta_id)}
                 onChange={e => actualizarLinea(idx, { cuenta_id: e.target.value === '' ? '' : Number(e.target.value) })}>
-                <SelectOption value="">— Selecciona —</SelectOption>
+                <SelectOption value="">— Selecciona cuenta —</SelectOption>
                 {cuentas.map(c => <SelectOption key={c.id} value={String(c.id)}>{c.codigo} — {c.nombre}</SelectOption>)}
               </Select>
-              <Select label={idx === 0 ? 'Lado' : undefined} value={l.lado} onChange={e => actualizarLinea(idx, { lado: e.target.value as 'debe' | 'haber' })}>
-                <SelectOption value="debe">Debe</SelectOption>
-                <SelectOption value="haber">Haber</SelectOption>
-              </Select>
-              <MoneyInput label={idx === 0 ? 'Importe (€)' : undefined} value={l.importe_euros} onChange={v => actualizarLinea(idx, { importe_euros: v })}
-                onFocus={() => setFocusedIdx(idx)} onBlur={() => setFocusedIdx(null)} />
-              <Input label={idx === 0 ? 'Concepto de línea' : undefined} value={l.concepto_linea} onChange={e => actualizarLinea(idx, { concepto_linea: e.target.value })} placeholder="Opcional" />
+              <input
+                type="number" min="0" step="0.01" placeholder="0.00"
+                value={l.debe_euros}
+                onChange={e => actualizarLinea(idx, { debe_euros: e.target.value })}
+                onFocus={() => setFocusedIdx(idx)} onBlur={() => setFocusedIdx(null)}
+                className="h-9 w-full rounded border border-[#30363d] bg-[#0d1117] px-2 text-right text-[14px] text-[#e6edf3] tabular-nums focus:border-[#58a6ff] focus:outline-none"
+              />
+              <input
+                type="number" min="0" step="0.01" placeholder="0.00"
+                value={l.haber_euros}
+                onChange={e => actualizarLinea(idx, { haber_euros: e.target.value })}
+                onFocus={() => setFocusedIdx(idx)} onBlur={() => setFocusedIdx(null)}
+                className="h-9 w-full rounded border border-[#30363d] bg-[#0d1117] px-2 text-right text-[14px] text-[#e6edf3] tabular-nums focus:border-[#58a6ff] focus:outline-none"
+              />
+              <Input value={l.concepto_linea} onChange={e => actualizarLinea(idx, { concepto_linea: e.target.value })} placeholder="Opcional" />
               <button onClick={() => quitarLinea(idx)} disabled={lineas.length <= 2} title="Quitar línea"
                 className="flex h-9 w-9 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149] disabled:opacity-30">
                 <Trash2 size={14} />
@@ -940,7 +960,7 @@ function NuevoAsientoTab({ titularId, onCreado, numeroInicial }: { titularId: nu
             <Plus size={15} /> Añadir línea
           </Button>
           <Button size="sm" variant="secondary" disabled={focusedIdx === null} onMouseDown={e => e.preventDefault()} onClick={handleCuadrar}
-            title="Rellena la casilla Debe/Haber activa con el importe que falta para cuadrar">
+            title="Rellena el Debe o Haber de la línea activa con el importe que falta para cuadrar">
             Cuadrar
           </Button>
         </div>
