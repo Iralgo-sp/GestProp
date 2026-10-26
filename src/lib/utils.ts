@@ -39,6 +39,13 @@ export function fDate(iso: string | null | undefined): string {
   return `${d}-${m}-${y}`;
 }
 
+/** Formatea fecha ISO a mm/aaaa */
+export function fMesAnio(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const [y, m] = iso.substring(0, 10).split('-');
+  return `${m}/${y}`;
+}
+
 /**
  * Último día de un mes "AAAA-MM" como fecha ISO "AAAA-MM-DD", calculado por
  * aritmética pura (sin pasar por Date/toISOString, que desplaza la fecha al

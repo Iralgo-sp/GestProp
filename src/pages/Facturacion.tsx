@@ -11,7 +11,7 @@ import {
   facturas as api,
   type FacturaDetalle, type FacturaLineaItem,
 } from '@/api';
-import { eur, fDate } from '@/lib/utils';
+import { eur, fDate, fMesAnio } from '@/lib/utils';
 import { useSort } from '@/hooks/useSort';
 import { SortTh } from '@/components/ui/SortTh';
 import { useTitular } from '@/context/TitularContext';
@@ -189,9 +189,7 @@ export function FacturacionPage() {
                     </td>
                     <td className="px-8 py-3 text-[#8b949e]">{fDate(f.fecha_emision)}</td>
                     <td className="px-8 py-3 text-[15px] text-[#8b949e]">
-                      {f.periodo_desde && f.periodo_hasta
-                        ? `${f.periodo_desde} – ${f.periodo_hasta}`
-                        : '—'}
+                      {fMesAnio(f.periodo_desde)}
                     </td>
                     <td className="px-8 py-3">
                       {f.inmueble_codigo && <p className="text-[14px] text-[#484f58]">{f.inmueble_codigo}</p>}

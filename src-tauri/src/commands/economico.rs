@@ -151,6 +151,8 @@ pub struct FacturaListItem {
     pub estado:          String,
     pub fecha_emision:   Option<String>,
     pub fecha_vencimiento: Option<String>,
+    pub periodo_desde:   Option<String>,
+    pub periodo_hasta:   Option<String>,
     pub total:           i64,
     pub pendiente:       i64,
     pub arrendatario_id:     Option<i64>,
@@ -169,7 +171,8 @@ pub fn listar_facturas(titular_id: Option<i64>, state: State<DbState>) -> Result
     } else { String::new() };
     let sql = format!("
         SELECT f.id, f.codigo, f.numero_completo, f.estado,
-               f.fecha_emision, f.fecha_vencimiento, f.total,
+               f.fecha_emision, f.fecha_vencimiento,
+               f.periodo_desde, f.periodo_hasta, f.total,
                f.total - COALESCE((
                  SELECT SUM(ca.importe) FROM cobro_asignacion ca
                  WHERE ca.factura_id = f.id AND ca.anulada = 0
@@ -193,11 +196,13 @@ pub fn listar_facturas(titular_id: Option<i64>, state: State<DbState>) -> Result
         estado:              row.get(3)?,
         fecha_emision:       row.get(4)?,
         fecha_vencimiento:   row.get(5)?,
-        total:               row.get(6)?,
-        pendiente:           row.get(7)?,
-        arrendatario_id:     row.get(8)?,
-        arrendatario_nombre: row.get(9)?,
-        inmueble_direccion:  row.get(10)?,
+        periodo_desde:       row.get(6)?,
+        periodo_hasta:       row.get(7)?,
+        total:               row.get(8)?,
+        pendiente:           row.get(9)?,
+        arrendatario_id:     row.get(10)?,
+        arrendatario_nombre: row.get(11)?,
+        inmueble_direccion:  row.get(12)?,
     }))?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
