@@ -152,6 +152,7 @@ pub fn run() {
             commands::informes::exportar_informe_ocupacion_pdf,
             commands::informes::informe_revisiones,
             commands::informes::exportar_informe_revisiones_pdf,
+            commands::informes::informe_modelo_303,
             // Previsiones
             commands::previsiones::listar_previsiones,
             commands::previsiones::crear_prevision,

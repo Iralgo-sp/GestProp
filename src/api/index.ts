@@ -1037,6 +1037,35 @@ export interface InformeRevisiones {
   revisiones:  InformeRevisionItem[];
 }
 
+export interface Modelo303Tipo {
+  tipo_iva: number; // centésimas de % (2100 = 21 %)
+  base:     number; // céntimos
+  cuota:    number; // céntimos
+}
+
+export interface Modelo303 {
+  anio:      number;
+  trimestre: number;
+  desde:     string;
+  hasta:     string;
+
+  devengado_por_tipo: Modelo303Tipo[];
+  deducible_por_tipo: Modelo303Tipo[];
+
+  base_exenta_no_sujeta:  number; // céntimos
+  cuota_iva_no_deducible: number; // céntimos
+
+  total_base_devengada:  number;
+  total_cuota_devengada: number;
+  total_base_deducible:  number;
+  total_cuota_deducible: number;
+
+  resultado_periodo:                number;
+  compensacion_periodos_anteriores: number;
+  resultado_liquidacion:            number;
+  credito_pendiente_siguiente:      number;
+}
+
 export const informes = {
   facturacion: (f: InformeFiltro) =>
     invoke<InformeFacturacion>('informe_facturacion', {
@@ -1078,6 +1107,8 @@ export const informes = {
     invoke<void>('exportar_informe_revisiones_pdf', {
       titularId: f.titularId ?? null, desde: f.desde ?? null, hasta: f.hasta ?? null,
     }),
+  modelo303: (titularId: number, anio: number, trimestre: number) =>
+    invoke<Modelo303>('informe_modelo_303', { titularId, anio, trimestre }),
 };
 
 // ── Archivos recientes ────────────────────────────────────────

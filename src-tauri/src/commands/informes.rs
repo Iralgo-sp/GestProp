@@ -1083,3 +1083,210 @@ pub fn exportar_informe_facturacion_pdf(
 
     Ok(())
 }
+
+// ── Modelo 303 (liquidación trimestral de IVA) ──────────────────
+//
+// Orientativo: régimen general, devengo (no criterio de caja). Desglosa el
+// IVA devengado (ventas) y el deducible (compras) por tipo impositivo, y
+// calcula el resultado del trimestre arrastrando la compensación de
+// resultados negativos de trimestres anteriores del mismo ejercicio
+// (art. 99 LIVA). No aplica prorrata automáticamente ni distingue bienes
+// de inversión: usa el % deducible ya marcado en cada gasto
+// (gasto.iva_deducible frente a su cuota de IVA total).
+
+#[derive(Debug, Serialize, Clone)]
+pub struct Modelo303Tipo {
+    pub tipo_iva: i64, // centésimas de % (2100 = 21 %)
+    pub base:     i64, // céntimos
+    pub cuota:    i64, // céntimos
+}
+
+#[derive(Debug, Serialize)]
+pub struct Modelo303 {
+    pub anio:      i64,
+    pub trimestre: i64,
+    pub desde:     String,
+    pub hasta:     String,
+
+    pub devengado_por_tipo: Vec<Modelo303Tipo>,
+    pub deducible_por_tipo: Vec<Modelo303Tipo>,
+
+    pub base_exenta_no_sujeta:  i64, // informativo: ventas exentas/no sujetas, sin cuota
+    pub cuota_iva_no_deducible: i64, // informativo: IVA soportado excluido de la liquidación
+
+    pub total_base_devengada:  i64,
+    pub total_cuota_devengada: i64,
+    pub total_base_deducible:  i64,
+    pub total_cuota_deducible: i64,
+
+    pub resultado_periodo:               i64, // devengado − deducible, solo de este trimestre
+    pub compensacion_periodos_anteriores: i64, // crédito de trimestres previos aplicado aquí
+    pub resultado_liquidacion:            i64, // a ingresar (+) o a compensar/devolver (−)
+    pub credito_pendiente_siguiente:      i64, // saldo negativo que queda por compensar más adelante
+}
+
+struct PeriodoIva {
+    devengado_por_tipo:     Vec<Modelo303Tipo>,
+    deducible_por_tipo:     Vec<Modelo303Tipo>,
+    base_exenta_no_sujeta:  i64,
+    cuota_iva_no_deducible: i64,
+    total_base_devengada:   i64,
+    total_cuota_devengada:  i64,
+    total_base_deducible:   i64,
+    total_cuota_deducible:  i64,
+}
+
+/// Primer y último día del trimestre natural `trimestre` (1-4) de `anio`.
+fn rango_trimestre(anio: i64, trimestre: i64) -> (String, String) {
+    let (mes_ini, mes_fin, dia_fin) = match trimestre {
+        1 => (1, 3, 31),
+        2 => (4, 6, 30),
+        3 => (7, 9, 30),
+        _ => (10, 12, 31),
+    };
+    (format!("{anio:04}-{mes_ini:02}-01"), format!("{anio:04}-{mes_fin:02}-{dia_fin:02}"))
+}
+
+fn calcular_periodo_iva(conn: &Connection, titular_id: i64, desde: &str, hasta: &str) -> rusqlite::Result<PeriodoIva> {
+    // IVA devengado: líneas de las facturas emitidas en el período (se excluyen borradores y
+    // anuladas; las rectificativas sí entran, con sus importes en negativo, igual que en el
+    // resto de informes — ver ESTADOS_INCLUIDOS).
+    let mut stmt = conn.prepare(&format!(
+        "SELECT fl.tipo_iva, fl.calificacion_iva, SUM(fl.base), SUM(fl.cuota_iva)
+         FROM factura_linea fl
+         JOIN factura f ON f.id = fl.factura_id
+         WHERE f.titular_id = ?1 AND f.estado IN {}
+           AND f.fecha_emision >= ?2 AND f.fecha_emision <= ?3
+         GROUP BY fl.tipo_iva, fl.calificacion_iva",
+        ESTADOS_INCLUIDOS
+    ))?;
+    let mut devengado: HashMap<i64, (i64, i64)> = HashMap::new();
+    let mut base_exenta_no_sujeta = 0i64;
+    let filas = stmt.query_map(params![titular_id, desde, hasta], |r| {
+        Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?))
+    })?;
+    for fila in filas {
+        let (tipo_iva, calificacion, base, cuota) = fila?;
+        if calificacion == "gravada" {
+            let e = devengado.entry(tipo_iva).or_insert((0, 0));
+            e.0 += base;
+            e.1 += cuota;
+        } else {
+            base_exenta_no_sujeta += base;
+        }
+    }
+
+    // IVA deducible: líneas de gasto registradas (no borrador/anulado) con fecha de documento
+    // en el período, prorrateadas según el % deducible marcado en cada gasto.
+    let mut stmt2 = conn.prepare(
+        "SELECT gl.tipo_iva, gl.base, gl.cuota_iva, g.iva_deducible, g.cuota_iva
+         FROM gasto_linea gl
+         JOIN gasto g ON g.id = gl.gasto_id
+         WHERE g.titular_id = ?1 AND g.estado = 'registrado'
+           AND g.fecha_documento >= ?2 AND g.fecha_documento <= ?3",
+    )?;
+    let mut deducible: HashMap<i64, (i64, i64)> = HashMap::new();
+    let mut cuota_bruta_gastos = 0i64;
+    let filas2 = stmt2.query_map(params![titular_id, desde, hasta], |r| {
+        Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?, r.get::<_, i64>(4)?))
+    })?;
+    for fila in filas2 {
+        let (tipo_iva, base, cuota_linea, iva_deducible_cab, cuota_iva_cab) = fila?;
+        cuota_bruta_gastos += cuota_linea;
+        let ratio = if cuota_iva_cab > 0 { iva_deducible_cab as f64 / cuota_iva_cab as f64 } else { 1.0 };
+        let cuota_ded = (cuota_linea as f64 * ratio).round() as i64;
+        let base_ded  = (base as f64 * ratio).round() as i64;
+        let e = deducible.entry(tipo_iva).or_insert((0, 0));
+        e.0 += base_ded;
+        e.1 += cuota_ded;
+    }
+
+    let mut devengado_por_tipo: Vec<Modelo303Tipo> = devengado.into_iter()
+        .map(|(tipo_iva, (base, cuota))| Modelo303Tipo { tipo_iva, base, cuota })
+        .collect();
+    devengado_por_tipo.sort_by_key(|t| t.tipo_iva);
+
+    let mut deducible_por_tipo: Vec<Modelo303Tipo> = deducible.into_iter()
+        .map(|(tipo_iva, (base, cuota))| Modelo303Tipo { tipo_iva, base, cuota })
+        .collect();
+    deducible_por_tipo.sort_by_key(|t| t.tipo_iva);
+
+    let total_base_devengada:  i64 = devengado_por_tipo.iter().map(|t| t.base).sum();
+    let total_cuota_devengada: i64 = devengado_por_tipo.iter().map(|t| t.cuota).sum();
+    let total_base_deducible:  i64 = deducible_por_tipo.iter().map(|t| t.base).sum();
+    let total_cuota_deducible: i64 = deducible_por_tipo.iter().map(|t| t.cuota).sum();
+
+    Ok(PeriodoIva {
+        devengado_por_tipo,
+        deducible_por_tipo,
+        base_exenta_no_sujeta,
+        cuota_iva_no_deducible: cuota_bruta_gastos - total_cuota_deducible,
+        total_base_devengada,
+        total_cuota_devengada,
+        total_base_deducible,
+        total_cuota_deducible,
+    })
+}
+
+pub fn calcular_modelo_303(conn: &Connection, titular_id: i64, anio: i64, trimestre: i64) -> Result<Modelo303, AppError> {
+    if !(1..=4).contains(&trimestre) {
+        return Err(AppError { codigo: "TRIMESTRE_INVALIDO".into(), mensaje: "El trimestre debe ser 1, 2, 3 o 4.".into() });
+    }
+
+    // Compensación de resultados negativos entre trimestres del mismo ejercicio (art. 99 LIVA):
+    // se recalculan todos los trimestres anteriores del año para arrastrar el crédito pendiente
+    // hasta el trimestre solicitado.
+    let mut credito_pendiente = 0i64;
+    let mut periodo_actual: Option<PeriodoIva> = None;
+    let mut resultado_periodo_actual = 0i64;
+    let mut compensacion_aplicada_actual = 0i64;
+
+    for t in 1..=trimestre {
+        let (desde, hasta) = rango_trimestre(anio, t);
+        let periodo = calcular_periodo_iva(conn, titular_id, &desde, &hasta)?;
+        let resultado_periodo = periodo.total_cuota_devengada - periodo.total_cuota_deducible;
+        let compensacion_aplicada = if resultado_periodo > 0 { resultado_periodo.min(credito_pendiente) } else { 0 };
+        let resultado_liquidacion = resultado_periodo - compensacion_aplicada;
+        credito_pendiente = if resultado_liquidacion < 0 {
+            credito_pendiente - compensacion_aplicada - resultado_liquidacion
+        } else {
+            credito_pendiente - compensacion_aplicada
+        };
+        if t == trimestre {
+            resultado_periodo_actual = resultado_periodo;
+            compensacion_aplicada_actual = compensacion_aplicada;
+            periodo_actual = Some(periodo);
+        }
+    }
+
+    let periodo = periodo_actual.unwrap();
+    let (desde, hasta) = rango_trimestre(anio, trimestre);
+    let resultado_liquidacion = resultado_periodo_actual - compensacion_aplicada_actual;
+
+    Ok(Modelo303 {
+        anio, trimestre, desde, hasta,
+        devengado_por_tipo: periodo.devengado_por_tipo,
+        deducible_por_tipo: periodo.deducible_por_tipo,
+        base_exenta_no_sujeta: periodo.base_exenta_no_sujeta,
+        cuota_iva_no_deducible: periodo.cuota_iva_no_deducible,
+        total_base_devengada: periodo.total_base_devengada,
+        total_cuota_devengada: periodo.total_cuota_devengada,
+        total_base_deducible: periodo.total_base_deducible,
+        total_cuota_deducible: periodo.total_cuota_deducible,
+        resultado_periodo: resultado_periodo_actual,
+        compensacion_periodos_anteriores: compensacion_aplicada_actual,
+        resultado_liquidacion,
+        credito_pendiente_siguiente: credito_pendiente,
+    })
+}
+
+#[tauri::command]
+pub fn informe_modelo_303(
+    titular_id: i64,
+    anio: i64,
+    trimestre: i64,
+    state: State<DbState>,
+) -> Result<Modelo303, AppError> {
+    let conn = state.0.lock().unwrap();
+    calcular_modelo_303(&conn, titular_id, anio, trimestre)
+}

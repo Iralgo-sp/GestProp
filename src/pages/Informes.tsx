@@ -3,11 +3,12 @@ import { BarChart2, FileText, TrendingUp, Home, Euro, Download, Receipt, Buildin
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Select, SelectOption } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog';
 import { message } from '@/components/ui/confirm-dialog';
 import { KpiCard } from '@/components/dashboard/KpiCard';
 import { useTitular } from '@/context/TitularContext';
-import { informes, type InformeFacturacion, type FlujoCajaMensual, type InformeGastos, type InformeIrpf, type InformeOcupacion, type InformeRevisiones } from '@/api';
+import { informes, type InformeFacturacion, type FlujoCajaMensual, type InformeGastos, type InformeIrpf, type InformeOcupacion, type InformeRevisiones, type Modelo303 } from '@/api';
 import { eur, eurMc, fDate } from '@/lib/utils';
 
 const INFORMES = [
@@ -57,6 +58,14 @@ const INFORMES = [
     titulo: 'Revisiones de renta',
     descripcion: 'Historial de actualizaciones de renta. IPC aplicado vs. importe anterior.',
     categoria: 'Contratos',
+    disponible: true,
+  },
+  {
+    id: 'modelo303',
+    icono: Percent,
+    titulo: 'Modelo 303 (IVA trimestral)',
+    descripcion: 'IVA devengado y deducible por tipo, con compensación de trimestres anteriores.',
+    categoria: 'Fiscal',
     disponible: true,
   },
 ] as const;
@@ -147,6 +156,12 @@ export function InformesPage() {
       <Dialog open={abierto === 'revisiones'} onOpenChange={open => !open && setAbierto(null)}>
         <DialogContent title="Revisiones de renta" description="Historial de actualizaciones de renta confirmadas" className="max-w-3xl">
           <InformeRevisionesView />
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={abierto === 'modelo303'} onOpenChange={open => !open && setAbierto(null)}>
+        <DialogContent title="Modelo 303 (IVA trimestral)" description="IVA devengado y deducible por tipo, con compensación de trimestres anteriores" className="max-w-3xl">
+          <InformeModelo303View />
         </DialogContent>
       </Dialog>
     </>
@@ -811,6 +826,187 @@ function InformeRevisionesView() {
           <Download size={14} /> {generando ? 'Generando…' : 'Generar PDF'}
         </Button>
       </DialogFooter>
+    </div>
+  );
+}
+
+// ── Informe: Modelo 303 (IVA trimestral) ──────────────────────
+
+function trimestreActual(): number {
+  return Math.floor(new Date().getMonth() / 3) + 1;
+}
+
+function pct(centesimas: number): string {
+  return `${(centesimas / 100).toFixed(centesimas % 100 === 0 ? 0 : 2)} %`;
+}
+
+function InformeModelo303View() {
+  const { activoId, activo } = useTitular();
+  const [anio, setAnio] = useState(new Date().getFullYear());
+  const [trimestre, setTrimestre] = useState(trimestreActual());
+  const [data, setData] = useState<Modelo303 | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (activoId == null) { setData(null); return; }
+    setLoading(true);
+    informes.modelo303(activoId, anio, trimestre)
+      .then(setData)
+      .catch(e => message(e?.mensaje ?? String(e), { title: 'No se pudo calcular el modelo 303', kind: 'error' }))
+      .finally(() => setLoading(false));
+  }, [activoId, anio, trimestre]);
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="flex items-start gap-2.5 rounded-lg border border-[#d29922]/40 bg-[#d29922]/10" style={{ padding: '16px' }}>
+        <AlertTriangle size={16} className="text-[#d29922] shrink-0 mt-0.5" />
+        <p className="text-[13px] text-[#d29922] leading-snug">
+          Cálculo orientativo (régimen general, devengo): no sustituye la presentación oficial.
+          No aplica prorrata de deducción ni distingue bienes de inversión — usa el % deducible
+          que conste en cada gasto. Revísalo con tu asesor fiscal antes de presentarlo.
+        </p>
+      </div>
+
+      {activoId == null ? (
+        <p className="text-[14px] text-[#484f58]">
+          El modelo 303 se calcula por NIF. Selecciona un titular en la barra lateral.
+        </p>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-4">
+            <Input label="Ejercicio" type="number" value={anio} onChange={e => setAnio(Number(e.target.value))} />
+            <Select label="Trimestre" value={trimestre} onChange={e => setTrimestre(Number(e.target.value))}>
+              <SelectOption value="1">1T (enero – marzo)</SelectOption>
+              <SelectOption value="2">2T (abril – junio)</SelectOption>
+              <SelectOption value="3">3T (julio – septiembre)</SelectOption>
+              <SelectOption value="4">4T (octubre – diciembre)</SelectOption>
+            </Select>
+          </div>
+
+          {loading || !data ? (
+            <div className="flex items-center justify-center py-12 text-[#484f58] text-[15px]">Cargando…</div>
+          ) : (
+            <>
+              <p className="text-[13px] text-[#484f58]">
+                {activo?.nombre} · período {fDate(data.desde)} – {fDate(data.hasta)}
+              </p>
+
+              <section>
+                <h3 className="text-[13px] font-semibold uppercase tracking-widest text-[#484f58] mb-2">
+                  IVA devengado (repercutido en ventas)
+                </h3>
+                {data.devengado_por_tipo.length === 0 ? (
+                  <p className="text-[14px] text-[#484f58]">Sin operaciones gravadas en este período.</p>
+                ) : (
+                  <div className="rounded-lg border border-[#30363d]" style={{ padding: '10px 12px' }}>
+                    <table className="w-full text-[14px]">
+                      <thead>
+                        <tr className="border-b border-[#30363d] text-left bg-[#161b22]">
+                          <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Tipo</th>
+                          <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Base imponible</th>
+                          <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Cuota</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {data.devengado_por_tipo.map(t => (
+                          <tr key={t.tipo_iva} className="border-b border-[#21262d] last:border-b-0">
+                            <td className="px-4 py-3 text-[#e6edf3]">{pct(t.tipo_iva)}</td>
+                            <td className="px-4 py-3 text-right text-[#8b949e]">{eur(t.base)}</td>
+                            <td className="px-4 py-3 text-right text-[#e6edf3] font-medium">{eur(t.cuota)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot>
+                        <tr className="border-t border-[#30363d] font-medium">
+                          <td className="px-4 py-3 text-[#e6edf3]">Total</td>
+                          <td className="px-4 py-3 text-right text-[#e6edf3]">{eur(data.total_base_devengada)}</td>
+                          <td className="px-4 py-3 text-right text-[#e6edf3]">{eur(data.total_cuota_devengada)}</td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                )}
+                {data.base_exenta_no_sujeta !== 0 && (
+                  <p className="mt-2 text-[13px] text-[#484f58]">
+                    Informativo: {eur(data.base_exenta_no_sujeta)} en operaciones exentas o no sujetas
+                    (sin derecho a deducción), no incluidas en los totales anteriores.
+                  </p>
+                )}
+              </section>
+
+              <section>
+                <h3 className="text-[13px] font-semibold uppercase tracking-widest text-[#484f58] mb-2">
+                  IVA deducible (soportado en compras)
+                </h3>
+                {data.deducible_por_tipo.length === 0 ? (
+                  <p className="text-[14px] text-[#484f58]">Sin gastos con IVA deducible en este período.</p>
+                ) : (
+                  <div className="rounded-lg border border-[#30363d]" style={{ padding: '10px 12px' }}>
+                    <table className="w-full text-[14px]">
+                      <thead>
+                        <tr className="border-b border-[#30363d] text-left bg-[#161b22]">
+                          <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Tipo</th>
+                          <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Base imponible</th>
+                          <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Cuota</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {data.deducible_por_tipo.map(t => (
+                          <tr key={t.tipo_iva} className="border-b border-[#21262d] last:border-b-0">
+                            <td className="px-4 py-3 text-[#e6edf3]">{pct(t.tipo_iva)}</td>
+                            <td className="px-4 py-3 text-right text-[#8b949e]">{eur(t.base)}</td>
+                            <td className="px-4 py-3 text-right text-[#e6edf3] font-medium">{eur(t.cuota)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot>
+                        <tr className="border-t border-[#30363d] font-medium">
+                          <td className="px-4 py-3 text-[#e6edf3]">Total</td>
+                          <td className="px-4 py-3 text-right text-[#e6edf3]">{eur(data.total_base_deducible)}</td>
+                          <td className="px-4 py-3 text-right text-[#e6edf3]">{eur(data.total_cuota_deducible)}</td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                )}
+                {data.cuota_iva_no_deducible !== 0 && (
+                  <p className="mt-2 text-[13px] text-[#484f58]">
+                    Informativo: {eur(data.cuota_iva_no_deducible)} de IVA soportado no deducible, excluido de la liquidación.
+                  </p>
+                )}
+              </section>
+
+              <section className="rounded-lg border border-[#30363d]" style={{ padding: '14px 16px' }}>
+                <div className="flex items-center justify-between text-[14px]">
+                  <span className="text-[#8b949e]">IVA devengado − IVA deducible (resultado del trimestre)</span>
+                  <span className="font-medium text-[#e6edf3]">{eur(data.resultado_periodo)}</span>
+                </div>
+                {data.compensacion_periodos_anteriores !== 0 && (
+                  <div className="flex items-center justify-between text-[14px] mt-1.5">
+                    <span className="text-[#8b949e]">Compensación de trimestres anteriores del ejercicio</span>
+                    <span className="font-medium text-[#e6edf3]">−{eur(data.compensacion_periodos_anteriores)}</span>
+                  </div>
+                )}
+                <div className="flex items-center justify-between text-[16px] mt-2.5 pt-2.5 border-t border-[#30363d]">
+                  <span className="font-semibold text-[#e6edf3]">Resultado de la liquidación</span>
+                  <span className={`font-semibold ${data.resultado_liquidacion > 0 ? 'text-[#f85149]' : data.resultado_liquidacion < 0 ? 'text-[#3fb950]' : 'text-[#e6edf3]'}`}>
+                    {eur(data.resultado_liquidacion)}
+                  </span>
+                </div>
+                <p className="mt-1.5 text-[13px] text-[#484f58]">
+                  {data.resultado_liquidacion > 0
+                    ? 'A ingresar.'
+                    : data.resultado_liquidacion < 0
+                      ? `A compensar en períodos siguientes${trimestre === 4 ? ', o a devolver si se solicita en este 4T' : ''}.`
+                      : 'Sin resultado a ingresar ni a compensar.'}
+                  {data.credito_pendiente_siguiente !== 0 &&
+                    ` Queda un crédito de ${eur(data.credito_pendiente_siguiente)} pendiente de compensar en trimestres futuros.`}
+                </p>
+              </section>
+            </>
+          )}
+        </>
+      )}
     </div>
   );
 }
