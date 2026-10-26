@@ -74,10 +74,11 @@ pub fn siguiente_codigo(conn: &Connection, prefijo: &str, tabla: &str) -> Result
 /// True si el error de rusqlite corresponde a una violación de clave foránea
 /// (p. ej. al intentar borrar una fila todavía referenciada por otra tabla).
 pub fn es_violacion_fk(e: &rusqlite::Error) -> bool {
-    matches!(
-        e,
-        rusqlite::Error::SqliteFailure(_, Some(msg)) if msg.contains("FOREIGN KEY constraint failed")
-    )
+    // 787 = SQLITE_CONSTRAINT_FOREIGNKEY (extended error code); más fiable que
+    // comparar el mensaje de texto.
+    matches!(e, rusqlite::Error::SqliteFailure(err, _) if err.extended_code == 787)
+        || matches!(e, rusqlite::Error::SqliteFailure(_, Some(msg))
+            if msg.to_ascii_lowercase().contains("foreign key"))
 }
 
 /// True si el error de rusqlite corresponde a una violación de restricción

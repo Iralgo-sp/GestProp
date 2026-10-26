@@ -849,7 +849,7 @@ function NuevoAsientoTab({ titularId, onCreado, numeroInicial }: { titularId: nu
   }
 
   return (
-    <div className="flex flex-col gap-4 py-6 max-w-4xl" style={{ paddingLeft: '32px', paddingRight: '27px' }}>
+    <div className="flex flex-col gap-4 py-6" style={{ paddingLeft: '32px', paddingRight: '27px' }}>
 
       {/* Búsqueda por número */}
       <div className="flex items-end gap-2">
@@ -906,7 +906,7 @@ function NuevoAsientoTab({ titularId, onCreado, numeroInicial }: { titularId: nu
       )}
 
       {/* Cabecera */}
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid gap-3 max-w-2xl" style={{ gridTemplateColumns: '160px 1fr' }}>
         <Input label="Fecha" type="date" value={fecha} onChange={e => setFecha(e.target.value)} disabled={esAnulado} />
         <Input label="Concepto" value={concepto} onChange={e => setConcepto(e.target.value)} placeholder="Descripción del asiento" />
       </div>

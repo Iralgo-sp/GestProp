@@ -310,7 +310,11 @@ export function ContratosPage() {
     if (!ok) return;
     try { await api.eliminar(item.id); await load(); }
     catch (e: any) {
-      await message(e?.mensaje ?? String(e), { title: 'No se puede eliminar', kind: 'error' });
+      const raw = e?.mensaje ?? String(e);
+      const msg = /foreign key/i.test(raw)
+        ? 'No se puede eliminar: el contrato tiene facturas, gastos o fianzas vinculadas. Finalízalo en su lugar.'
+        : raw;
+      await message(msg, { title: 'No se puede eliminar', kind: 'error' });
     }
   }
 
