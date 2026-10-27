@@ -180,6 +180,27 @@ pub fn archivar_proveedor(id: i64, state: State<DbState>) -> Result<(), AppError
     Ok(())
 }
 
+#[tauri::command]
+pub fn eliminar_proveedor(id: i64, state: State<DbState>) -> Result<(), AppError> {
+    let mut conn = state.0.lock().unwrap();
+    let tx = conn.transaction()?;
+
+    // Datos propios del proveedor: se eliminan con él.
+    tx.execute("DELETE FROM proveedor_cuenta_bancaria WHERE proveedor_id = ?1", params![id])?;
+    tx.execute("DELETE FROM proveedor_cuenta_contable WHERE proveedor_id = ?1", params![id])?;
+
+    // El propio proveedor: falla si tiene gastos, pagos, incidencias o
+    // previsiones de gasto vinculados.
+    match tx.execute("DELETE FROM proveedor WHERE id = ?1", params![id]) {
+        Ok(_) => { tx.commit()?; Ok(()) }
+        Err(e) if crate::db::es_violacion_fk(&e) => Err(AppError {
+            codigo:  "EN_USO".into(),
+            mensaje: "No se puede eliminar: el proveedor tiene gastos, pagos o incidencias vinculados. Archívalo en su lugar.".into(),
+        }),
+        Err(e) => Err(e.into()),
+    }
+}
+
 // ── Cuentas por defecto del proveedor (contabilidad, por titular) ──
 // Dos roles posibles: "gasto" (6xx, usada al contabilizar sus facturas)
 // y "acreedor" (400/410, su propia cuenta de pasivo — sustituye al 410

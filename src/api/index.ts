@@ -359,6 +359,7 @@ export const proveedores = {
   crear:    (data: ProveedorInput)           => invoke<Proveedor>('crear_proveedor', { data }),
   actualizar:(id: number, data: Partial<ProveedorInput>) => invoke<Proveedor>('actualizar_proveedor', { id, data }),
   archivar: (id: number)                     => invoke<void>('archivar_proveedor', { id }),
+  eliminar: (id: number)                     => invoke<void>('eliminar_proveedor', { id }),
   obtenerCuenta: (proveedorId: number, titularId: number, rol: RolCuentaProveedor) =>
     invoke<CuentaProveedorItem | null>('obtener_cuenta_proveedor', { proveedorId, titularId, rol }),
   guardarCuenta: (proveedorId: number, titularId: number, rol: RolCuentaProveedor, cuentaContableId: number | null) =>

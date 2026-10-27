@@ -82,6 +82,7 @@ pub fn run() {
             commands::proveedores::crear_proveedor,
             commands::proveedores::actualizar_proveedor,
             commands::proveedores::archivar_proveedor,
+            commands::proveedores::eliminar_proveedor,
             commands::proveedores::obtener_cuenta_proveedor,
             commands::proveedores::guardar_cuenta_proveedor,
             commands::proveedores::obtener_cuenta_bancaria_proveedor,

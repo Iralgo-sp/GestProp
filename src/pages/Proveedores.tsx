@@ -1,5 +1,5 @@
 ﻿import { useEffect, useState, useCallback } from 'react';
-import { Plus, PencilLine, Archive, Mail, Phone, Search, Truck, ExternalLink } from 'lucide-react';
+import { Plus, PencilLine, Archive, Trash2, Mail, Phone, Search, Truck, ExternalLink } from 'lucide-react';
 import { PageHeader }  from '@/components/layout/PageHeader';
 import { Button }      from '@/components/ui/button';
 import { Input, Textarea } from '@/components/ui/input';
@@ -199,6 +199,13 @@ export function ProveedoresPage() {
     catch (e: any) { await message(e?.mensaje ?? String(e), { title: 'No se pudo archivar', kind: 'error' }); }
   }
 
+  async function handleEliminar(p: Proveedor) {
+    const ok = await confirm(`¿Eliminar definitivamente a "${p.nombre}"? Esta acción no se puede deshacer.`, { title: 'Eliminar proveedor', kind: 'warning' });
+    if (!ok) return;
+    try { await api.eliminar(p.id); await load(); }
+    catch (e: any) { await message(e?.mensaje ?? String(e), { title: 'No se puede eliminar', kind: 'error' }); }
+  }
+
   return (
     <>
       <PageHeader
@@ -265,7 +272,8 @@ export function ProveedoresPage() {
                   <td className="px-8 py-3">
                     <div className="flex items-center gap-1.5 ">
                       <button onClick={() => openEdit(p)} className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]"><PencilLine size={15} /></button>
-                      <button onClick={() => handleArchivar(p)} className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]"><Archive size={15} /></button>
+                      <button onClick={() => handleArchivar(p)} className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]" title="Archivar"><Archive size={15} /></button>
+                      <button onClick={() => handleEliminar(p)} className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]" title="Eliminar definitivamente"><Trash2 size={15} /></button>
                     </div>
                   </td>
                 </tr>
