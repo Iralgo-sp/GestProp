@@ -37,6 +37,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("V30__fix_contratos_sin_titular",      include_str!("../../migrations/V30__fix_contratos_sin_titular.sql")),
     ("V31__gasto_imputacion_contrato",      include_str!("../../migrations/V31__gasto_imputacion_contrato.sql")),
     ("V32__backfill_concepto_apunte",       include_str!("../../migrations/V32__backfill_concepto_apunte.sql")),
+    ("V33__proveedor_tipo_contable",        include_str!("../../migrations/V33__proveedor_tipo_contable.sql")),
 ];
 
 pub fn abrir(ruta: &Path) -> Result<Connection> {
