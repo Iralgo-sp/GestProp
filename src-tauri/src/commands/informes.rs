@@ -484,15 +484,20 @@ pub fn calcular_informe_irpf(
     {
         // Ingresos proporcionales por inmueble: para contratos con varios
         // inmuebles se reparte cada factura según el peso de cada inmueble.
+        // `importe` es NULL cuando no hay reparto explícito (caso normal de
+        // un solo inmueble, o varios sin configurar reparto) — ahí se reparte
+        // a partes iguales, igual que hace la facturación real (ver V14 y
+        // `validar_reparto` en contratos.rs). Sin este COALESCE, un contrato
+        // con `importe` NULL sumaba un peso total NULL y aportaba 0 ingresos.
         let mut stmt = conn.prepare(&format!(
             "SELECT ci.inmueble_id,
                     COALESCE(CAST(SUM(
-                        CAST(f.base_total AS REAL) * ci.importe / NULLIF(ci_sum.total, 0)
+                        CAST(f.base_total AS REAL) * COALESCE(ci.importe, 1) / NULLIF(ci_sum.total, 0)
                     ) AS INTEGER), 0)
              FROM factura f
              JOIN contrato_inmueble ci ON ci.contrato_id = f.contrato_id
              JOIN (
-                 SELECT contrato_id, SUM(importe) AS total
+                 SELECT contrato_id, SUM(COALESCE(importe, 1)) AS total
                  FROM contrato_inmueble GROUP BY contrato_id
              ) ci_sum ON ci_sum.contrato_id = f.contrato_id
              WHERE f.estado IN {}
