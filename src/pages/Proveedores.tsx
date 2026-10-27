@@ -38,9 +38,11 @@ export function ProveedoresPage() {
   const [form, setForm]             = useState<Partial<ProveedorInput>>(BLANK);
   const [errors, setErrors]         = useState<Record<string, string>>({});
 
-  // ── Cuentas por defecto (gasto y acreedor), por titular activo ──
+  // ── Cuenta de acreedor por defecto, por titular activo ──
+  // La cuenta de gasto (6xx) no se fija por proveedor: un mismo proveedor
+  // puede facturar varios tipos de gasto, así que se pregunta siempre al
+  // contabilizar cada factura (ver handleContabilizar en Gastos.tsx).
   const [cuentasPlan, setCuentasPlan] = useState<CuentaContableItem[]>([]);
-  const [cuentaGastoId, setCuentaGastoId] = useState<number | null>(null);
   const [cuentaAcreedorId, setCuentaAcreedorId] = useState<number | null>(null);
   const [cuentasCargando, setCuentasCargando] = useState(false);
 
@@ -67,7 +69,7 @@ export function ProveedoresPage() {
 
   function openNew() {
     setEditing(null); setForm(BLANK); setErrors({}); setTab('general');
-    setCuentaGastoId(null); setCuentaAcreedorId(null); setCuentasPlan([]);
+    setCuentaAcreedorId(null); setCuentasPlan([]);
     setCuentaBancariaId(null); setCuentasBancarias([]);
     setDialogOpen(true);
   }
@@ -78,18 +80,16 @@ export function ProveedoresPage() {
     if (activoId && activo?.contabilidad_activa) {
       setCuentasCargando(true);
       try {
-        const [cuentas, gasto, acreedor] = await Promise.all([
+        const [cuentas, acreedor] = await Promise.all([
           apiContabilidad.listarPlanCuentas(activoId),
-          api.obtenerCuenta(p.id, activoId, 'gasto'),
           api.obtenerCuenta(p.id, activoId, 'acreedor'),
         ]);
         setCuentasPlan(cuentas);
-        setCuentaGastoId(gasto?.cuenta_contable_id ?? null);
         setCuentaAcreedorId(acreedor?.cuenta_contable_id ?? null);
       } catch (e) { console.error(e); }
       finally { setCuentasCargando(false); }
     } else {
-      setCuentasPlan([]); setCuentaGastoId(null); setCuentaAcreedorId(null);
+      setCuentasPlan([]); setCuentaAcreedorId(null);
     }
     if (activoId) {
       setCuentaBancariaCargando(true);
@@ -176,11 +176,11 @@ export function ProveedoresPage() {
     } finally { setSaving(false); }
   }
 
-  async function handleCuentaChange(rol: 'gasto' | 'acreedor', valor: string) {
+  async function handleCuentaAcreedorChange(valor: string) {
     if (!editing || !activoId) return;
     const cuentaId = valor ? Number(valor) : null;
-    if (rol === 'gasto') setCuentaGastoId(cuentaId); else setCuentaAcreedorId(cuentaId);
-    try { await api.guardarCuenta(editing.id, activoId, rol, cuentaId); }
+    setCuentaAcreedorId(cuentaId);
+    try { await api.guardarCuenta(editing.id, activoId, 'acreedor', cuentaId); }
     catch (e: any) { await message(e?.mensaje ?? String(e), { title: 'No se pudo guardar', kind: 'error' }); }
   }
 
@@ -403,30 +403,17 @@ export function ProveedoresPage() {
               ) : !activo?.contabilidad_activa ? (
                 <p className="text-[14px] text-[#484f58]">La contabilidad no está activada para "{activo?.nombre}" — no hace falta indicar cuentas contables.</p>
               ) : (
-                <>
-                  <Select
-                    label={`Cuenta de gasto por defecto (para ${activo.nombre})`}
-                    value={cuentaGastoId !== null ? String(cuentaGastoId) : ''}
-                    onChange={e => handleCuentaChange('gasto', e.target.value)}
-                    disabled={cuentasCargando}
-                  >
-                    <SelectOption value="">Sin indicar — sus facturas se registrarán sin contabilizar</SelectOption>
-                    {cuentasPlan.filter(c => c.codigo.startsWith('6')).map(c => (
-                      <SelectOption key={c.id} value={String(c.id)}>{c.codigo} — {c.nombre}</SelectOption>
-                    ))}
-                  </Select>
-                  <Select
-                    label={`Cuenta de proveedor/acreedor (para ${activo.nombre})`}
-                    value={cuentaAcreedorId !== null ? String(cuentaAcreedorId) : ''}
-                    onChange={e => handleCuentaChange('acreedor', e.target.value)}
-                    disabled={cuentasCargando}
-                  >
-                    <SelectOption value="">Sin indicar — se usará la cuenta 410 genérica</SelectOption>
-                    {cuentasPlan.filter(c => c.codigo.startsWith('40') || c.codigo.startsWith('41')).map(c => (
-                      <SelectOption key={c.id} value={String(c.id)}>{c.codigo} — {c.nombre}</SelectOption>
-                    ))}
-                  </Select>
-                </>
+                <Select
+                  label={`Cuenta de proveedor/acreedor (para ${activo.nombre})`}
+                  value={cuentaAcreedorId !== null ? String(cuentaAcreedorId) : ''}
+                  onChange={e => handleCuentaAcreedorChange(e.target.value)}
+                  disabled={cuentasCargando}
+                >
+                  <SelectOption value="">Sin indicar — se generará una subcuenta automáticamente</SelectOption>
+                  {cuentasPlan.filter(c => c.codigo.startsWith('40') || c.codigo.startsWith('41')).map(c => (
+                    <SelectOption key={c.id} value={String(c.id)}>{c.codigo} — {c.nombre}</SelectOption>
+                  ))}
+                </Select>
               )}
             </div>
           </div>

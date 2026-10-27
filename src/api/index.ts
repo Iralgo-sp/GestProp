@@ -402,7 +402,7 @@ export interface GastoRegistrarInput {
   fecha_documento?:  string | null;
   fecha_vencimiento?: string | null;
   descripcion?:      string | null;
-  titular_id:        number;
+  titular_id:        number | null; // null → se deduce del inmueble_id (ver registrar_gasto)
   lineas:            GastoLineaInput[];
   retencion?:        number;  // céntimos
   cuenta_contable_id?: number | null;

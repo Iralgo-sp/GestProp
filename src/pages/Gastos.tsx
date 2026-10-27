@@ -65,17 +65,10 @@ export function GastosPage() {
     }
   }, [activoId, activo?.contabilidad_activa]);
 
+  // La cuenta de gasto se pregunta siempre aquí, al contabilizar — no hay
+  // cuenta por defecto del proveedor (un mismo proveedor puede facturar
+  // varios tipos de gasto, con cuentas distintas cada vez).
   async function handleContabilizar(g: GastoListItem) {
-    if (g.proveedor_id && activoId) {
-      try {
-        const actual = await apiProv.obtenerCuenta(g.proveedor_id, activoId, 'gasto');
-        if (actual) {
-          await api.contabilizar(g.id);
-          await load();
-          return;
-        }
-      } catch (e) { console.error(e); }
-    }
     if (activoId) {
       try { setCuentasContables((await apiContabilidad.listarPlanCuentas(activoId)).filter(c => c.codigo.length === 8)); }
       catch (e) { console.error(e); }
@@ -156,10 +149,10 @@ export function GastosPage() {
     setDialogOpen(true);
   }
 
-  // Al elegir proveedor, precarga su cuenta de gasto por defecto (si tiene
-  // una configurada para el titular activo) para que la factura se
-  // contabilice sin tener que elegirla a mano cada vez.
-  async function handleProveedorChange(proveedorId: string) {
+  // Al elegir proveedor, precarga su IVA por defecto. La cuenta de gasto
+  // (6xx) no se precarga: un mismo proveedor puede facturar varios tipos de
+  // gasto, así que se elige cada vez (aquí, o más tarde al contabilizar).
+  function handleProveedorChange(proveedorId: string) {
     setForm(f => ({ ...f, proveedor_id: proveedorId }));
     if (!proveedorId) return;
 
@@ -168,12 +161,6 @@ export function GastosPage() {
       const pct = String(proveedor.iva_defecto / 100);
       setLineas(ls => ls.map(l => ({ ...l, iva_pct: pct })));
     }
-
-    if (!activoId || !activo?.contabilidad_activa) return;
-    try {
-      const actual = await apiProv.obtenerCuenta(Number(proveedorId), activoId, 'gasto');
-      setForm(f => ({ ...f, cuenta_contable_id: actual ? String(actual.cuenta_contable_id) : '' }));
-    } catch (e) { console.error(e); }
   }
 
   async function openEdit(g: GastoListItem) {
@@ -240,7 +227,7 @@ export function GastosPage() {
         fecha_documento:   form.fecha_documento || null,
         fecha_vencimiento: form.fecha_vencimiento || null,
         descripcion:       form.descripcion || null,
-        titular_id:        activoId!,
+        titular_id:        activoId,
         lineas:            lineasInput,
         retencion,
         cuenta_contable_id: form.cuenta_contable_id ? Number(form.cuenta_contable_id) : null,
@@ -331,7 +318,7 @@ export function GastosPage() {
           ? (loading ? '' : `${items.length} gasto${items.length !== 1 ? 's' : ''}${totalRegistrado > 0 ? ` · ${eur(totalRegistrado)} total` : ''}`)
           : 'Gastos recurrentes con revisión y confirmación manual'}
         actions={tab === 'gastos'
-          ? <Button size="sm" variant="primary" onClick={openNew} disabled={activoId === null} title={activoId === null ? 'Selecciona un titular para registrar gastos' : undefined}><Plus size={15} /> Registrar gasto</Button>
+          ? <Button size="sm" variant="primary" onClick={openNew}><Plus size={15} /> Registrar gasto</Button>
           : undefined}
       />
 
@@ -466,6 +453,13 @@ export function GastosPage() {
                     </SelectOption>
                   ))}
                 </Select>
+                {activoId === null && (
+                  <p className="text-[14px] text-[#484f58]">
+                    {form.inmueble_id
+                      ? 'No hay un titular seleccionado arriba: el gasto se registrará al titular actual del inmueble.'
+                      : 'No hay un titular seleccionado arriba: indica un inmueble o selecciona un titular para poder guardar.'}
+                  </p>
+                )}
 
                 <Input label="Descripción" value={form.descripcion}
                   onChange={e => setForm(f => ({ ...f, descripcion: e.target.value }))}

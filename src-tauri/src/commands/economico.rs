@@ -1621,22 +1621,39 @@ pub fn listar_gastos(titular_id: Option<i64>, state: State<DbState>) -> Result<V
 #[tauri::command]
 pub fn registrar_gasto(data: GastoInput, state: State<DbState>) -> Result<GastoListItem, AppError> {
     let conn = state.0.lock().unwrap();
-    let titular_id = data.titular_id.ok_or_else(|| AppError {
-        codigo:  "TITULAR_REQUERIDO".into(),
-        mensaje: "Selecciona un titular para registrar el gasto.".into(),
-    })?;
+    // Si no hay titular activo (p. ej. vista "Todos los titulares"), se
+    // deduce del inmueble indicado — igual que al emitir una factura, el
+    // inmueble siempre tiene un único titular vigente (ver `titularidad`).
+    // Sin inmueble no hay forma de saberlo y hace falta indicarlo.
+    let titular_id = match data.titular_id {
+        Some(tid) => tid,
+        None => {
+            let inm_id = data.inmueble_id.ok_or_else(|| AppError {
+                codigo:  "TITULAR_REQUERIDO".into(),
+                mensaje: "Selecciona un titular para registrar el gasto.".into(),
+            })?;
+            conn.query_row(
+                "SELECT titular_id FROM titularidad WHERE inmueble_id = ?1 AND fecha_fin IS NULL",
+                params![inm_id],
+                |row| row.get(0),
+            ).map_err(|_| AppError {
+                codigo:  "SIN_TITULAR".into(),
+                mensaje: "El inmueble indicado no tiene un titular vigente.".into(),
+            })?
+        }
+    };
     let codigo = crate::db::siguiente_codigo(&conn, "GAS", "gasto")?;
     let base_total: i64 = data.lineas.iter().map(|l| l.base).sum();
     let iva_total:  i64 = data.lineas.iter().map(|l| (l.base * l.tipo_iva + 5000) / 10000).sum();
     let ret   = data.retencion.unwrap_or(0);
     let total = base_total + iva_total - ret;
 
-    // Cuenta de gasto a usar: la elegida en el formulario, o si no, la que
-    // tenga configurada el proveedor para este titular; si ninguna de las
-    // dos existe, la factura se registra pero no se contabiliza.
-    let cuenta_resuelta: Option<i64> = data.cuenta_contable_id.or_else(|| {
-        data.proveedor_id.and_then(|pid| crate::commands::proveedores::resolver_cuenta_proveedor(&conn, pid, titular_id, "gasto"))
-    });
+    // Cuenta de gasto a usar: la elegida en el formulario; si no se indica
+    // ninguna, la factura se registra pero no se contabiliza (se puede
+    // contabilizar después con contabilizar_gasto, que es donde se pregunta
+    // la cuenta — un mismo proveedor puede facturar varios tipos de gasto,
+    // así que no tiene sentido fijar una cuenta por defecto por proveedor).
+    let cuenta_resuelta: Option<i64> = data.cuenta_contable_id;
 
     conn.execute(
         "INSERT INTO gasto (codigo, tipo_documento, proveedor_id, numero_documento,
@@ -1758,10 +1775,10 @@ pub fn contabilizar_gasto(id: i64, cuenta_contable_id: Option<i64>, cuenta_reten
         return Err(AppError { codigo: "CONTABILIDAD_INACTIVA".into(), mensaje: "La contabilidad no está activada para este titular.".into() });
     }
 
-    let cuenta_resuelta = cuenta_contable_id.or_else(|| {
-        proveedor_id.and_then(|pid| crate::commands::proveedores::resolver_cuenta_proveedor(&conn, pid, titular_id, "gasto"))
-    });
-    let cuenta_id = cuenta_resuelta.ok_or_else(|| AppError {
+    // La cuenta de gasto se pide siempre aquí, al contabilizar — no hay
+    // cuenta por defecto del proveedor (un mismo proveedor puede facturar
+    // varios tipos de gasto, con cuentas distintas cada vez).
+    let cuenta_id = cuenta_contable_id.ok_or_else(|| AppError {
         codigo:  "SIN_CUENTA".into(),
         mensaje: "Indica una cuenta de gasto para poder contabilizar esta factura.".into(),
     })?;
