@@ -4,7 +4,7 @@ import { save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Input } from '@/components/ui/input';
+import { Input, MoneyInput } from '@/components/ui/input';
 import { Select, SelectOption } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/ui/dialog';
 import { confirm, message } from '@/components/ui/confirm-dialog';
@@ -930,19 +930,17 @@ function NuevoAsientoTab({ titularId, onCreado, numeroInicial }: { titularId: nu
                 <SelectOption value="">— Selecciona cuenta —</SelectOption>
                 {cuentas.map(c => <SelectOption key={c.id} value={String(c.id)}>{c.codigo} — {c.nombre}</SelectOption>)}
               </Select>
-              <input
-                type="number" min="0" step="0.01" placeholder="0.00"
-                value={l.debe_euros}
-                onChange={e => actualizarLinea(idx, { debe_euros: e.target.value })}
+              <MoneyInput
+                value={l.debe_euros} placeholder="0,00"
+                onChange={v => actualizarLinea(idx, { debe_euros: v })}
                 onFocus={() => setFocusedIdx(idx)} onBlur={() => setFocusedIdx(null)}
-                className="h-9 w-full rounded border border-[#30363d] bg-[#0d1117] px-2 text-right text-[14px] text-[#e6edf3] tabular-nums focus:border-[#58a6ff] focus:outline-none"
+                className="h-9 text-right text-[14px] tabular-nums"
               />
-              <input
-                type="number" min="0" step="0.01" placeholder="0.00"
-                value={l.haber_euros}
-                onChange={e => actualizarLinea(idx, { haber_euros: e.target.value })}
+              <MoneyInput
+                value={l.haber_euros} placeholder="0,00"
+                onChange={v => actualizarLinea(idx, { haber_euros: v })}
                 onFocus={() => setFocusedIdx(idx)} onBlur={() => setFocusedIdx(null)}
-                className="h-9 w-full rounded border border-[#30363d] bg-[#0d1117] px-2 text-right text-[14px] text-[#e6edf3] tabular-nums focus:border-[#58a6ff] focus:outline-none"
+                className="h-9 text-right text-[14px] tabular-nums"
               />
               <Input value={l.concepto_linea} onChange={e => actualizarLinea(idx, { concepto_linea: e.target.value })} placeholder="Opcional" />
               <button onClick={() => quitarLinea(idx)} disabled={lineas.length <= 2} title="Quitar línea"
