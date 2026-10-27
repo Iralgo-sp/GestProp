@@ -81,12 +81,3 @@ pub fn es_violacion_fk(e: &rusqlite::Error) -> bool {
         || matches!(e, rusqlite::Error::SqliteFailure(_, Some(msg))
             if msg.to_ascii_lowercase().contains("foreign key"))
 }
-
-/// True si el error de rusqlite corresponde a una violación de restricción
-/// UNIQUE (p. ej. al intentar dar de alta un código que ya existe).
-pub fn es_violacion_unique(e: &rusqlite::Error) -> bool {
-    matches!(
-        e,
-        rusqlite::Error::SqliteFailure(_, Some(msg)) if msg.contains("UNIQUE constraint failed")
-    )
-}

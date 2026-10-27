@@ -9,8 +9,7 @@ import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/u
 import { confirm, message } from '@/components/ui/confirm-dialog';
 import {
   facturas as api,
-  contabilidad as apiContab,
-  type FacturaDetalle, type FacturaLineaItem, type CuentaContableItem,
+  type FacturaDetalle, type FacturaLineaItem,
 } from '@/api';
 import { eur, fDate, fMesAnio } from '@/lib/utils';
 import { useSort } from '@/hooks/useSort';
@@ -269,8 +268,6 @@ function FacturaDetailDialog({ facturaId, onClose, onNavigate, onChanged }: {
   const [editLineaForm, setEditLineaForm] = useState({ descripcion: '', importe_euros: '' });
   const [emitirOpen, setEmitirOpen] = useState(false);
   const [fechaEmision, setFechaEmision] = useState(() => new Date().toISOString().slice(0, 10));
-  const [cuentaRetencion, setCuentaRetencion] = useState<number | ''>('');
-  const [cuentasRetencion, setCuentasRetencion] = useState<CuentaContableItem[]>([]);
   const [emitiendo, setEmitiendo] = useState(false);
   const { activoId } = useTitular();
   const [rectificarOpen, setRectificarOpen] = useState(false);
@@ -299,11 +296,6 @@ function FacturaDetailDialog({ facturaId, onClose, onNavigate, onChanged }: {
   }, [facturaId]);
 
   useEffect(() => { load(); }, [load]);
-
-  useEffect(() => {
-    if (!activoId) { setCuentasRetencion([]); return; }
-    apiContab.listarPlanCuentas(activoId).then(cs => setCuentasRetencion(cs.filter(c => c.codigo.length === 8))).catch(() => {});
-  }, [activoId]);
 
   const esBorrador = detalle?.estado === 'borrador';
   const puedeRectificar = !!detalle
@@ -380,7 +372,7 @@ function FacturaDetailDialog({ facturaId, onClose, onNavigate, onChanged }: {
   async function handleEmitir() {
     setEmitiendo(true);
     try {
-      await api.emitir(facturaId, fechaEmision, cuentaRetencion || undefined);
+      await api.emitir(facturaId, fechaEmision);
       setEmitirOpen(false);
       onChanged();
       await load();
@@ -599,18 +591,6 @@ function FacturaDetailDialog({ facturaId, onClose, onNavigate, onChanged }: {
             {esBorrador && emitirOpen && (
               <div className="rounded-md border border-[#58a6ff]/40 bg-[#58a6ff]/10 p-3 flex flex-col gap-3">
                 <Input label="Fecha de emisión" type="date" value={fechaEmision} onChange={e => setFechaEmision(e.target.value)} />
-                {detalle && detalle.retencion_total !== 0 && (
-                  <Select
-                    label="Cuenta de retención (opcional — si no se indica, se resuelve sola por el % de la factura)"
-                    value={cuentaRetencion}
-                    onChange={e => setCuentaRetencion(e.target.value ? Number(e.target.value) : '')}
-                  >
-                    <SelectOption value="">Automática</SelectOption>
-                    {cuentasRetencion.map(c => (
-                      <SelectOption key={c.id} value={String(c.id)}>{c.codigo} — {c.nombre}</SelectOption>
-                    ))}
-                  </Select>
-                )}
                 <div className="flex items-center justify-end gap-2">
                   <Button size="sm" variant="secondary" onClick={() => setEmitirOpen(false)}>Cancelar</Button>
                   <Button size="sm" variant="primary" onClick={handleEmitir} disabled={emitiendo}>
@@ -650,7 +630,6 @@ function FacturaDetailDialog({ facturaId, onClose, onNavigate, onChanged }: {
             <Button size="sm" variant="primary" onClick={() => {
               const mesAnio = detalle?.periodo_desde ? detalle.periodo_desde.slice(0, 7) : new Date().toISOString().slice(0, 7);
               setFechaEmision(`${mesAnio}-01`);
-              setCuentaRetencion('');
               setEmitirOpen(true);
             }}>Emitir factura</Button>
           )}

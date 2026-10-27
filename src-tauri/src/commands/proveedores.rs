@@ -187,7 +187,6 @@ pub fn eliminar_proveedor(id: i64, state: State<DbState>) -> Result<(), AppError
 
     // Datos propios del proveedor: se eliminan con él.
     tx.execute("DELETE FROM proveedor_cuenta_bancaria WHERE proveedor_id = ?1", params![id])?;
-    tx.execute("DELETE FROM proveedor_cuenta_contable WHERE proveedor_id = ?1", params![id])?;
 
     // El propio proveedor: falla si tiene gastos, pagos, incidencias o
     // previsiones de gasto vinculados.
@@ -199,62 +198,6 @@ pub fn eliminar_proveedor(id: i64, state: State<DbState>) -> Result<(), AppError
         }),
         Err(e) => Err(e.into()),
     }
-}
-
-// ── Cuentas por defecto del proveedor (contabilidad, por titular) ──
-// Dos roles posibles: "gasto" (6xx, usada al contabilizar sus facturas)
-// y "acreedor" (400/410, su propia cuenta de pasivo — sustituye al 410
-// genérico si se indica).
-
-#[derive(Debug, Serialize)]
-pub struct CuentaProveedorItem {
-    pub cuenta_contable_id: i64,
-    pub codigo:             String,
-    pub nombre:             String,
-}
-
-/// Uso interno (p. ej. desde economico.rs al registrar/contabilizar un
-/// gasto o al aplicar un pago) — sin envolver en AppError, solo el id
-/// resuelto o None. `rol` es "gasto" o "acreedor".
-pub fn resolver_cuenta_proveedor(conn: &rusqlite::Connection, proveedor_id: i64, titular_id: i64, rol: &str) -> Option<i64> {
-    conn.query_row(
-        "SELECT cuenta_contable_id FROM proveedor_cuenta_contable WHERE proveedor_id = ?1 AND titular_id = ?2 AND rol = ?3",
-        params![proveedor_id, titular_id, rol],
-        |r| r.get(0),
-    ).ok()
-}
-
-#[tauri::command]
-pub fn obtener_cuenta_proveedor(proveedor_id: i64, titular_id: i64, rol: String, state: State<DbState>) -> Result<Option<CuentaProveedorItem>, AppError> {
-    let conn = state.0.lock().unwrap();
-    Ok(conn.query_row(
-        "SELECT c.id, c.codigo, c.nombre FROM proveedor_cuenta_contable pcc
-         JOIN cuenta_contable c ON c.id = pcc.cuenta_contable_id
-         WHERE pcc.proveedor_id = ?1 AND pcc.titular_id = ?2 AND pcc.rol = ?3",
-        params![proveedor_id, titular_id, rol],
-        |row| Ok(CuentaProveedorItem { cuenta_contable_id: row.get(0)?, codigo: row.get(1)?, nombre: row.get(2)? }),
-    ).ok())
-}
-
-#[tauri::command]
-pub fn guardar_cuenta_proveedor(proveedor_id: i64, titular_id: i64, rol: String, cuenta_contable_id: Option<i64>, state: State<DbState>) -> Result<(), AppError> {
-    let conn = state.0.lock().unwrap();
-    match cuenta_contable_id {
-        Some(cid) => {
-            conn.execute(
-                "INSERT INTO proveedor_cuenta_contable (proveedor_id, titular_id, rol, cuenta_contable_id) VALUES (?1,?2,?3,?4)
-                 ON CONFLICT (proveedor_id, titular_id, rol) DO UPDATE SET cuenta_contable_id = excluded.cuenta_contable_id",
-                params![proveedor_id, titular_id, rol, cid],
-            )?;
-        }
-        None => {
-            conn.execute(
-                "DELETE FROM proveedor_cuenta_contable WHERE proveedor_id = ?1 AND titular_id = ?2 AND rol = ?3",
-                params![proveedor_id, titular_id, rol],
-            )?;
-        }
-    }
-    Ok(())
 }
 
 // ── Cuenta bancaria propia para pagar por recibo ──────────────────

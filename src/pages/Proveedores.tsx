@@ -7,8 +7,8 @@ import { Select, SelectOption } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/ui/dialog';
 import { confirm, message } from '@/components/ui/confirm-dialog';
 import {
-  proveedores as api, contabilidad as apiContabilidad, cuentas as apiCuentasBancarias,
-  type CuentaContableItem, type CuentaBancaria,
+  proveedores as api, cuentas as apiCuentasBancarias,
+  type CuentaBancaria,
 } from '@/api';
 import type { Proveedor, ProveedorInput } from '@/types';
 import { useTitular } from '@/context/TitularContext';
@@ -32,19 +32,11 @@ export function ProveedoresPage() {
   const [loading, setLoading]   = useState(true);
   const [search, setSearch]     = useState('');
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [tab, setTab]               = useState<'general' | 'contabilidad'>('general');
+  const [tab, setTab]               = useState<'general' | 'facturacion'>('general');
   const [editing, setEditing]       = useState<Proveedor | null>(null);
   const [saving, setSaving]         = useState(false);
   const [form, setForm]             = useState<Partial<ProveedorInput>>(BLANK);
   const [errors, setErrors]         = useState<Record<string, string>>({});
-
-  // ── Cuenta de acreedor por defecto, por titular activo ──
-  // La cuenta de gasto (6xx) no se fija por proveedor: un mismo proveedor
-  // puede facturar varios tipos de gasto, así que se pregunta siempre al
-  // contabilizar cada factura (ver handleContabilizar en Gastos.tsx).
-  const [cuentasPlan, setCuentasPlan] = useState<CuentaContableItem[]>([]);
-  const [cuentaAcreedorId, setCuentaAcreedorId] = useState<number | null>(null);
-  const [cuentasCargando, setCuentasCargando] = useState(false);
 
   // ── Cuenta bancaria propia (para pagar por recibo), por titular activo ──
   const [cuentasBancarias, setCuentasBancarias] = useState<CuentaBancaria[]>([]);
@@ -69,7 +61,6 @@ export function ProveedoresPage() {
 
   function openNew() {
     setEditing(null); setForm(BLANK); setErrors({}); setTab('general');
-    setCuentaAcreedorId(null); setCuentasPlan([]);
     setCuentaBancariaId(null); setCuentasBancarias([]);
     setDialogOpen(true);
   }
@@ -77,20 +68,6 @@ export function ProveedoresPage() {
   async function openEdit(p: Proveedor) {
     setEditing(p);
     setTab('general');
-    if (activoId && activo?.contabilidad_activa) {
-      setCuentasCargando(true);
-      try {
-        const [cuentas, acreedor] = await Promise.all([
-          apiContabilidad.listarPlanCuentas(activoId),
-          api.obtenerCuenta(p.id, activoId, 'acreedor'),
-        ]);
-        setCuentasPlan(cuentas);
-        setCuentaAcreedorId(acreedor?.cuenta_contable_id ?? null);
-      } catch (e) { console.error(e); }
-      finally { setCuentasCargando(false); }
-    } else {
-      setCuentasPlan([]); setCuentaAcreedorId(null);
-    }
     if (activoId) {
       setCuentaBancariaCargando(true);
       try {
@@ -174,14 +151,6 @@ export function ProveedoresPage() {
     } catch (err: any) {
       await message(err?.mensaje ?? String(err), { title: 'Error al guardar', kind: 'error' });
     } finally { setSaving(false); }
-  }
-
-  async function handleCuentaAcreedorChange(valor: string) {
-    if (!editing || !activoId) return;
-    const cuentaId = valor ? Number(valor) : null;
-    setCuentaAcreedorId(cuentaId);
-    try { await api.guardarCuenta(editing.id, activoId, 'acreedor', cuentaId); }
-    catch (e: any) { await message(e?.mensaje ?? String(e), { title: 'No se pudo guardar', kind: 'error' }); }
   }
 
   async function handleCuentaBancariaChange(valor: string) {
@@ -286,7 +255,7 @@ export function ProveedoresPage() {
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent title={editing ? `Editar ${editing.codigo}` : 'Nuevo proveedor'} description="Empresa o profesional que emite facturas al propietario" className="max-w-xl">
           <div className="flex gap-6 border-b border-[#30363d] mb-4">
-            {([['general', 'General'], ['contabilidad', 'Contabilidad']] as const).map(([id, label]) => (
+            {([['general', 'General'], ['facturacion', 'Facturación']] as const).map(([id, label]) => (
               <button
                 key={id}
                 type="button"
@@ -339,8 +308,8 @@ export function ProveedoresPage() {
 
             <div
               className="flex flex-col gap-4"
-              style={{ gridArea: '1 / 1', visibility: tab === 'contabilidad' ? 'visible' : 'hidden', pointerEvents: tab === 'contabilidad' ? 'auto' : 'none' }}
-              aria-hidden={tab !== 'contabilidad'}
+              style={{ gridArea: '1 / 1', visibility: tab === 'facturacion' ? 'visible' : 'hidden', pointerEvents: tab === 'facturacion' ? 'auto' : 'none' }}
+              aria-hidden={tab !== 'facturacion'}
             >
               <Select
                 label="Tipo contable"
@@ -396,25 +365,6 @@ export function ProveedoresPage() {
                 )
               )}
 
-              {!editing ? (
-                <p className="text-[14px] text-[#484f58]">Guarda el proveedor primero para poder indicar sus cuentas contables.</p>
-              ) : !activoId ? (
-                <p className="text-[14px] text-[#484f58]">Selecciona un titular para configurar sus cuentas contables con este proveedor.</p>
-              ) : !activo?.contabilidad_activa ? (
-                <p className="text-[14px] text-[#484f58]">La contabilidad no está activada para "{activo?.nombre}" — no hace falta indicar cuentas contables.</p>
-              ) : (
-                <Select
-                  label={`Cuenta de proveedor/acreedor (para ${activo.nombre})`}
-                  value={cuentaAcreedorId !== null ? String(cuentaAcreedorId) : ''}
-                  onChange={e => handleCuentaAcreedorChange(e.target.value)}
-                  disabled={cuentasCargando}
-                >
-                  <SelectOption value="">Sin indicar — se generará una subcuenta automáticamente</SelectOption>
-                  {cuentasPlan.filter(c => c.codigo.startsWith('40') || c.codigo.startsWith('41')).map(c => (
-                    <SelectOption key={c.id} value={String(c.id)}>{c.codigo} — {c.nombre}</SelectOption>
-                  ))}
-                </Select>
-              )}
             </div>
           </div>
           <DialogFooter>

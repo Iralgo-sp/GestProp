@@ -207,60 +207,6 @@ pub fn eliminar_arrendatario(id: i64, state: State<DbState>) -> Result<(), AppEr
     }
 }
 
-// ── Cuenta de cliente por defecto (contabilidad, por titular) ────
-// 430, usada al emitir sus facturas y al aplicarles un cobro — sustituye
-// al 430 genérico si se indica.
-
-#[derive(Debug, Serialize)]
-pub struct CuentaClienteArrendatario {
-    pub cuenta_contable_id: i64,
-    pub codigo:             String,
-    pub nombre:             String,
-}
-
-/// Uso interno (desde economico.rs al emitir una factura o aplicar un
-/// cobro) — sin envolver en AppError, solo el id resuelto o None.
-pub fn resolver_cuenta_cliente_arrendatario(conn: &rusqlite::Connection, arrendatario_id: i64, titular_id: i64) -> Option<i64> {
-    conn.query_row(
-        "SELECT cuenta_contable_id FROM arrendatario_cuenta_contable WHERE arrendatario_id = ?1 AND titular_id = ?2",
-        params![arrendatario_id, titular_id],
-        |r| r.get(0),
-    ).ok()
-}
-
-#[tauri::command]
-pub fn obtener_cuenta_cliente_arrendatario(arrendatario_id: i64, titular_id: i64, state: State<DbState>) -> Result<Option<CuentaClienteArrendatario>, AppError> {
-    let conn = state.0.lock().unwrap();
-    Ok(conn.query_row(
-        "SELECT c.id, c.codigo, c.nombre FROM arrendatario_cuenta_contable acc
-         JOIN cuenta_contable c ON c.id = acc.cuenta_contable_id
-         WHERE acc.arrendatario_id = ?1 AND acc.titular_id = ?2",
-        params![arrendatario_id, titular_id],
-        |row| Ok(CuentaClienteArrendatario { cuenta_contable_id: row.get(0)?, codigo: row.get(1)?, nombre: row.get(2)? }),
-    ).ok())
-}
-
-#[tauri::command]
-pub fn guardar_cuenta_cliente_arrendatario(arrendatario_id: i64, titular_id: i64, cuenta_contable_id: Option<i64>, state: State<DbState>) -> Result<(), AppError> {
-    let conn = state.0.lock().unwrap();
-    match cuenta_contable_id {
-        Some(cid) => {
-            conn.execute(
-                "INSERT INTO arrendatario_cuenta_contable (arrendatario_id, titular_id, cuenta_contable_id) VALUES (?1,?2,?3)
-                 ON CONFLICT (arrendatario_id, titular_id) DO UPDATE SET cuenta_contable_id = excluded.cuenta_contable_id",
-                params![arrendatario_id, titular_id, cid],
-            )?;
-        }
-        None => {
-            conn.execute(
-                "DELETE FROM arrendatario_cuenta_contable WHERE arrendatario_id = ?1 AND titular_id = ?2",
-                params![arrendatario_id, titular_id],
-            )?;
-        }
-    }
-    Ok(())
-}
-
 // ── Cuenta bancaria propia para cobrar por transferencia ──────────
 // (una de las cuentas del propio titular, no del arrendatario — para
 // cuando forma_pago = 'transferencia': a cuál de nuestras cuentas nos

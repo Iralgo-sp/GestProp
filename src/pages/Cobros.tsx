@@ -8,7 +8,7 @@ import { Select, SelectOption } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/ui/dialog';
 import { confirm, message } from '@/components/ui/confirm-dialog';
 import {
-  cobros as api, facturas as apiFac, cuentas as apiCuentas, arrendatariosContabilidad as apiArrCont,
+  cobros as api, facturas as apiFac, cuentas as apiCuentas, arrendatarios as apiArr,
   type CobroListItem, type FacturaListItem, type CobroAsignacionItem, type CuentaBancaria, type CuentaBancariaRef,
 } from '@/api';
 import { useTitular } from '@/context/TitularContext';
@@ -252,7 +252,7 @@ function CobrarFacturaBtn({ factura, onDone }: { factura: FacturaListItem; onDon
     setOpen(true);
     setCuentaAsignada(null);
     if (activoId && factura.arrendatario_id) {
-      apiArrCont.obtenerCuentaBancaria(factura.arrendatario_id, activoId).then(ref => {
+      apiArr.obtenerCuentaBancaria(factura.arrendatario_id, activoId).then(ref => {
         if (ref) {
           setCuentaAsignada(ref);
           setForm(f => ({ ...f, medio: 'transferencia', cuenta_bancaria_id: ref.cuenta_bancaria_id }));

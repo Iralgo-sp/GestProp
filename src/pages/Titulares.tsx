@@ -9,7 +9,7 @@ import { Input, Textarea } from '@/components/ui/input';
 import { Select, SelectOption } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/ui/dialog';
 import { confirm, message } from '@/components/ui/confirm-dialog';
-import { titulares as api, contabilidad as apiContabilidad } from '@/api';
+import { titulares as api } from '@/api';
 import type { Titular } from '@/types';
 import { useTitular } from '@/context/TitularContext';
 import { tipoDocumento, validarNif, validarCif } from '@/lib/validaciones';
@@ -156,18 +156,6 @@ export function TitularesPage() {
     catch (e) { console.error(e); }
   }
 
-  async function handleContabilidad(t: Titular, activar: boolean) {
-    try {
-      if (activar) await apiContabilidad.activar(t.id);
-      else         await apiContabilidad.desactivar(t.id);
-      setEditing(ed => (ed && ed.id === t.id) ? { ...ed, contabilidad_activa: activar } : ed);
-      await load();
-      recargarSidebar();
-    } catch (err: any) {
-      await message(err?.mensaje ?? String(err), { title: 'No se pudo cambiar la contabilidad', kind: 'error' });
-    }
-  }
-
   async function handleEliminar(t: Titular) {
     const ok = await confirm(`¿Eliminar definitivamente el titular "${t.nombre}"? Esta acción no se puede deshacer.`, { title: 'Eliminar titular', kind: 'warning' });
     if (!ok) return;
@@ -220,21 +208,6 @@ export function TitularesPage() {
           description={editing ? editing.nombre : 'Propietario o sociedad que figura en las facturas'}
           className="max-w-xl"
         >
-          {editing && (
-            <label className="flex items-center gap-3 rounded-md border border-[#30363d] bg-[#161b22] mb-4" style={{ padding: '12px 14px' }}>
-              <input
-                type="checkbox"
-                checked={editing.contabilidad_activa}
-                onChange={e => handleContabilidad(editing, e.target.checked)}
-                className="accent-[#58a6ff]"
-                style={{ width: '16px', height: '16px' }}
-              />
-              <span>
-                <span className="block text-[15px] font-medium text-[#e6edf3]">Contabilidad activada</span>
-                <span className="block text-[14px] text-[#8b949e]">Genera asientos automáticos al emitir facturas, registrar gastos, cobros y pagos de este titular.</span>
-              </span>
-            </label>
-          )}
           <TitularForm
             form={form}
             errors={errors}

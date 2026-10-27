@@ -420,20 +420,6 @@ pub struct ContratoBasicoUpdate {
     pub notas:               Option<String>,
 }
 
-/// Uso interno (desde economico.rs al emitir una factura):
-/// devuelve el código de la cuenta de ingresos configurada en el contrato,
-/// o None si no tiene ninguna (el caller usará "752" como fallback).
-pub fn resolver_cuenta_ingresos_contrato(conn: &rusqlite::Connection, titular_id: i64, factura_id: i64) -> Option<String> {
-    conn.query_row(
-        "SELECT cc.codigo FROM factura f
-         JOIN contrato co ON co.id = f.contrato_id
-         JOIN cuenta_contable cc ON cc.id = co.cuenta_ingresos_id AND cc.titular_id = ?2 AND cc.activa = 1
-         WHERE f.id = ?1",
-        params![factura_id, titular_id],
-        |r| r.get(0),
-    ).ok()
-}
-
 #[tauri::command]
 pub fn actualizar_contrato_basico(id: i64, data: ContratoBasicoUpdate, state: State<DbState>) -> Result<(), AppError> {
     validar_reparto(&data.reparto_inmuebles, data.inmueble_id, &data.inmuebles_adicionales, data.renta_importe)?;

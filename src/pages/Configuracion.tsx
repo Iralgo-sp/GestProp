@@ -9,7 +9,6 @@ import { save as saveDialog, open as openDialog } from '@tauri-apps/plugin-dialo
 import {
   config as api, series as apiSeries, type SerieConfigItem,
   cuentas as apiCuentas, type CuentaBancaria,
-  contabilidad as apiContabilidad, type CuentaContableItem,
   backup as apiBackup, type TitularBackupInfo, type BackupManifest, type ExportResult,
 } from '@/api';
 import { useTitular } from '@/context/TitularContext';
@@ -253,15 +252,14 @@ function AparienciaSection() {
 // ── Cuentas bancarias ────────────────────────────────────────────
 
 function CuentasSection() {
-  const { activoId, activo } = useTitular();
+  const { activoId } = useTitular();
   const [items, setItems] = useState<CuentaBancaria[]>([]);
   const [loading, setLoading] = useState(true);
   const [nuevaOpen, setNuevaOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState({ alias: '', iban: '', es_predeterminada: false, notas: '', cuenta_contable_id: '' as number | '' });
+  const [form, setForm] = useState({ alias: '', iban: '', es_predeterminada: false, notas: '' });
   const [ibanError, setIbanError] = useState<string | null>(null);
-  const [cuentasContables, setCuentasContables] = useState<CuentaContableItem[]>([]);
 
   const load = useCallback(() => {
     if (!activoId) { setItems([]); setLoading(false); return; }
@@ -271,23 +269,9 @@ function CuentasSection() {
 
   useEffect(() => { load(); }, [load]);
 
-  useEffect(() => {
-    if (activoId && activo?.contabilidad_activa) {
-      apiContabilidad.listarPlanCuentas(activoId).then(setCuentasContables).catch(() => {});
-    } else {
-      setCuentasContables([]);
-    }
-  }, [activoId, activo?.contabilidad_activa]);
-
-  function cuentaContableLabel(id: number | null): string | null {
-    if (id === null) return null;
-    const c = cuentasContables.find(x => x.id === id);
-    return c ? `${c.codigo} — ${c.nombre}` : null;
-  }
-
   function openNew() {
     setEditingId(null);
-    setForm({ alias: '', iban: '', es_predeterminada: items.length === 0, notas: '', cuenta_contable_id: '' });
+    setForm({ alias: '', iban: '', es_predeterminada: items.length === 0, notas: '' });
     setIbanError(null);
     setNuevaOpen(true);
   }
@@ -296,7 +280,6 @@ function CuentasSection() {
     setEditingId(c.id);
     setForm({
       alias: c.alias, iban: c.iban, es_predeterminada: c.es_predeterminada, notas: c.notas ?? '',
-      cuenta_contable_id: c.cuenta_contable_id ?? '',
     });
     setIbanError(null);
     setNuevaOpen(true);
@@ -311,7 +294,6 @@ function CuentasSection() {
       const data = {
         titular_id: activoId, alias: form.alias.trim(), iban: form.iban.trim().toUpperCase().replace(/\s+/g, ''),
         es_predeterminada: form.es_predeterminada, notas: form.notas || null,
-        cuenta_contable_id: form.cuenta_contable_id === '' ? null : Number(form.cuenta_contable_id),
       };
       if (editingId !== null) await apiCuentas.actualizar(editingId, data);
       else                    await apiCuentas.crear(data);
@@ -334,7 +316,6 @@ function CuentasSection() {
     try {
       await apiCuentas.actualizar(c.id, {
         titular_id: c.titular_id, alias: c.alias, iban: c.iban, es_predeterminada: true, notas: c.notas,
-        cuenta_contable_id: c.cuenta_contable_id,
       });
       await load();
     } catch (e: any) {
@@ -373,11 +354,6 @@ function CuentasSection() {
               <div className="flex-1 min-w-0">
                 <p className="text-[15px] font-medium text-[#e6edf3] truncate">{c.alias}</p>
                 <p className="text-[14px] font-mono text-[#8b949e] truncate">{formatIban(c.iban)}</p>
-                {activo?.contabilidad_activa && (
-                  <p className="text-[13px] text-[#484f58] truncate">
-                    {cuentaContableLabel(c.cuenta_contable_id) ?? 'Sin cuenta contable vinculada'}
-                  </p>
-                )}
               </div>
               <button onClick={() => openEdit(c)} title="Editar" className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3] shrink-0">
                 <PencilLine size={15} />
@@ -413,18 +389,6 @@ function CuentasSection() {
                   />
                   {ibanError && <p className="text-[14px] text-[#f85149]">{ibanError}</p>}
                 </div>
-                {activo?.contabilidad_activa && (
-                  <Select
-                    label="Cuenta contable (tesorería)"
-                    value={form.cuenta_contable_id === '' ? '' : String(form.cuenta_contable_id)}
-                    onChange={e => setForm(f => ({ ...f, cuenta_contable_id: e.target.value === '' ? '' : Number(e.target.value) }))}
-                  >
-                    <SelectOption value="">Sin vincular (usa la 572 genérica)</SelectOption>
-                    {cuentasContables.filter(c => c.codigo.startsWith('57')).map(c => (
-                      <SelectOption key={c.id} value={String(c.id)}>{c.codigo} — {c.nombre}</SelectOption>
-                    ))}
-                  </Select>
-                )}
               </div>
               <label className="flex items-center gap-2 text-[14px] text-[#8b949e]">
                 <input

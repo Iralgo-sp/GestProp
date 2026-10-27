@@ -1,7 +1,7 @@
 ﻿import { useEffect, useState, useCallback } from 'react';
 import {
   Plus, ArrowUpCircle, Search, CalendarClock, CheckCircle2, Clock, XCircle, Pause, Play, Flag, Trash2,
-  Paperclip, FileText, ExternalLink, Pencil, BookOpen,
+  Paperclip, FileText, ExternalLink, Pencil,
 } from 'lucide-react';
 import { PageHeader }  from '@/components/layout/PageHeader';
 import { Button }      from '@/components/ui/button';
@@ -12,10 +12,10 @@ import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/u
 import { confirm, message } from '@/components/ui/confirm-dialog';
 import {
   gastos as api, proveedores as apiProv, previsiones as apiPrev, documentos as apiDocs,
-  contabilidad as apiContabilidad, config as apiConfig, inmuebles as apiInmuebles,
+  config as apiConfig, inmuebles as apiInmuebles,
   type GastoRegistrarInput, type GastoLineaInput, type GastoListItem, type DocItem,
   type PrevisionListItem, type PrevisionInput, type PrevisionEdicion, type OcurrenciaPendiente,
-  type GastoDetalle, type CuentaContableItem,
+  type GastoDetalle,
 } from '@/api';
 import { open as openFileDialog } from '@tauri-apps/plugin-dialog';
 import type { Proveedor, Categoria, Inmueble } from '@/types';
@@ -48,46 +48,8 @@ const PERIODICIDAD_LABEL: Record<string, string> = {
 // ── Página ────────────────────────────────────────────────────
 
 export function GastosPage() {
-  const { activoId, activo } = useTitular();
+  const { activoId } = useTitular();
   const [tab, setTab] = useState<'gastos' | 'previsiones'>('gastos');
-  const [cuentasContables, setCuentasContables] = useState<CuentaContableItem[]>([]);
-  const [contabilizando, setContabilizando] = useState<GastoListItem | null>(null);
-  const [cuentaPrompt, setCuentaPrompt] = useState('');
-  const [cuentaRetencionPrompt, setCuentaRetencionPrompt] = useState('');
-
-  useEffect(() => {
-    if (activoId && activo?.contabilidad_activa) {
-      // Solo cuentas "posteables" (8 dígitos) — las de grupo no aceptan
-      // apuntes directamente, ver exigir_cuenta_postable en el backend.
-      apiContabilidad.listarPlanCuentas(activoId).then(cs => setCuentasContables(cs.filter(c => c.codigo.length === 8))).catch(() => {});
-    } else {
-      setCuentasContables([]);
-    }
-  }, [activoId, activo?.contabilidad_activa]);
-
-  // La cuenta de gasto se pregunta siempre aquí, al contabilizar — no hay
-  // cuenta por defecto del proveedor (un mismo proveedor puede facturar
-  // varios tipos de gasto, con cuentas distintas cada vez).
-  async function handleContabilizar(g: GastoListItem) {
-    if (activoId) {
-      try { setCuentasContables((await apiContabilidad.listarPlanCuentas(activoId)).filter(c => c.codigo.length === 8)); }
-      catch (e) { console.error(e); }
-    }
-    setCuentaPrompt('');
-    setCuentaRetencionPrompt('');
-    setContabilizando(g);
-  }
-
-  async function handleConfirmarContabilizar() {
-    if (!contabilizando || !cuentaPrompt) return;
-    try {
-      await api.contabilizar(contabilizando.id, Number(cuentaPrompt), cuentaRetencionPrompt ? Number(cuentaRetencionPrompt) : undefined);
-      setContabilizando(null);
-      await load();
-    } catch (e: any) {
-      await message(e?.mensaje ?? String(e), { title: 'No se pudo contabilizar', kind: 'error' });
-    }
-  }
 
   const [items, setItems]   = useState<GastoListItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -107,8 +69,6 @@ export function GastosPage() {
     fecha_vencimiento: '',
     descripcion:       '',
     retencion_pct:     '0',
-    cuenta_contable_id: '',
-    cuenta_retencion_id: '',
     notas:             '',
     categoria_id:      '',
     inmueble_id:       '',
@@ -132,16 +92,11 @@ export function GastosPage() {
     apiProv.listar().then(setProvList);
     apiConfig.categorias().then(cs => setCategoriasGasto(cs.filter(c => c.tipo === 'gasto'))).catch(() => {});
     apiInmuebles.listar(activoId).then(setInmuebleList).catch(() => {});
-    if (activoId && activo?.contabilidad_activa) {
-      apiContabilidad.listarPlanCuentas(activoId).then(cs => setCuentasContables(cs.filter(c => c.codigo.length === 8))).catch(() => {});
-    } else {
-      setCuentasContables([]);
-    }
     setEditingId(null);
     setForm({
       tipo_documento: 'factura', proveedor_id: '', numero_documento: '',
       fecha_documento: new Date().toISOString().slice(0, 10), fecha_vencimiento: '',
-      descripcion: '', retencion_pct: '0', cuenta_contable_id: '', cuenta_retencion_id: '', notas: '', categoria_id: '',
+      descripcion: '', retencion_pct: '0', notas: '', categoria_id: '',
       inmueble_id: '',
     });
     setLineas([{ ...LINEA_BLANK }]);
@@ -182,8 +137,6 @@ export function GastosPage() {
         retencion_pct:     detalle.retencion > 0
           ? String(detalle.retencion / (detalle.lineas.reduce((s, l) => s + l.base, 0) || 1) * 100)
           : '0',
-        cuenta_contable_id: '',
-        cuenta_retencion_id: '',
         notas:             detalle.notas ?? '',
         categoria_id:      detalle.categoria_id != null ? String(detalle.categoria_id) : '',
         inmueble_id:       detalle.inmueble_id != null ? String(detalle.inmueble_id) : '',
@@ -230,8 +183,6 @@ export function GastosPage() {
         titular_id:        activoId,
         lineas:            lineasInput,
         retencion,
-        cuenta_contable_id: form.cuenta_contable_id ? Number(form.cuenta_contable_id) : null,
-        cuenta_retencion_id: form.cuenta_retencion_id ? Number(form.cuenta_retencion_id) : null,
         notas:             form.notas || null,
         categoria_id:      form.categoria_id ? Number(form.categoria_id) : null,
         inmueble_id:       form.inmueble_id ? Number(form.inmueble_id) : null,
@@ -396,13 +347,6 @@ export function GastosPage() {
                             className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#58a6ff]/10 hover:text-[#58a6ff]">
                             <Paperclip size={15} />
                           </button>
-                          {activo?.contabilidad_activa && !g.contabilizado && (
-                            <button onClick={e => { e.stopPropagation(); handleContabilizar(g); }}
-                              title="Contabilizar factura"
-                              className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#3fb950]/10 hover:text-[#3fb950]">
-                              <BookOpen size={15} />
-                            </button>
-                          )}
                         </div>
                       </td>
                     </tr>
@@ -533,29 +477,6 @@ export function GastosPage() {
                   )}
                 </div>
 
-                {editingId === null && cuentasContables.length > 0 && (
-                  <Select label="Cuenta de gasto (para contabilizar esta factura)" value={form.cuenta_contable_id}
-                    onChange={e => setForm(f => ({ ...f, cuenta_contable_id: e.target.value }))}>
-                    <SelectOption value="">Sin indicar — se registrará sin contabilizar</SelectOption>
-                    {cuentasContables.map(c => (
-                      <SelectOption key={c.id} value={String(c.id)}>{c.codigo} — {c.nombre}</SelectOption>
-                    ))}
-                  </Select>
-                )}
-
-                {editingId === null && retPctNum > 0 && cuentasContables.length > 0 && (
-                  <Select
-                    label="Cuenta de retención (opcional — si no se indica, se resuelve sola por el rol fiscal)"
-                    value={form.cuenta_retencion_id}
-                    onChange={e => setForm(f => ({ ...f, cuenta_retencion_id: e.target.value }))}
-                  >
-                    <SelectOption value="">Automática</SelectOption>
-                    {cuentasContables.map(c => (
-                      <SelectOption key={c.id} value={String(c.id)}>{c.codigo} — {c.nombre}</SelectOption>
-                    ))}
-                  </Select>
-                )}
-
                 <Textarea label="Notas" value={form.notas} onChange={e => setForm(f => ({ ...f, notas: e.target.value }))} rows={2} />
               </div>
               <DialogFooter>
@@ -602,37 +523,6 @@ export function GastosPage() {
             </DialogContent>
           </Dialog>
 
-          {/* ── Diálogo: pedir cuenta de gasto al contabilizar ── */}
-          <Dialog open={!!contabilizando} onOpenChange={o => { if (!o) setContabilizando(null); }}>
-            <DialogContent
-              title="Contabilizar factura"
-              description={contabilizando ? `${contabilizando.codigo} — este proveedor no tiene cuenta de gasto configurada` : undefined}
-              className="max-w-sm"
-            >
-              <Select label="Cuenta de gasto" value={cuentaPrompt} onChange={e => setCuentaPrompt(e.target.value)}>
-                <SelectOption value="">— Selecciona —</SelectOption>
-                {cuentasContables.map(c => (
-                  <SelectOption key={c.id} value={String(c.id)}>{c.codigo} — {c.nombre}</SelectOption>
-                ))}
-              </Select>
-              <Select
-                label="Cuenta de retención (solo si esta factura tiene retención; si no se indica, se resuelve sola)"
-                value={cuentaRetencionPrompt}
-                onChange={e => setCuentaRetencionPrompt(e.target.value)}
-              >
-                <SelectOption value="">Automática</SelectOption>
-                {cuentasContables.map(c => (
-                  <SelectOption key={c.id} value={String(c.id)}>{c.codigo} — {c.nombre}</SelectOption>
-                ))}
-              </Select>
-              <DialogFooter>
-                <DialogClose asChild><Button size="sm" variant="secondary">Cancelar</Button></DialogClose>
-                <Button size="sm" variant="primary" onClick={handleConfirmarContabilizar} disabled={!cuentaPrompt}>
-                  Contabilizar
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
         </>
       ) : (
         <PrevisionesPanel />

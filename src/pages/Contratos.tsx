@@ -13,9 +13,8 @@ import { confirm, message } from '@/components/ui/confirm-dialog';
 import {
   contratos as api, facturas as apiFac, fianzas as apiFianzas, revisiones as apiRevisiones,
   inmuebles as apiInm, arrendatarios as apiArr, cuentas as apiCuentas,
-  contabilidad as apiContabilidad,
   type ContratoBasicoInput, type FianzaListItem, type FianzaMovimientoItem, type CuentaBancaria,
-  type RevisionRentaItem, type CuentaContableItem,
+  type RevisionRentaItem,
 } from '@/api';
 import type { Inmueble, Arrendatario } from '@/types';
 import { useTitular } from '@/context/TitularContext';
@@ -732,7 +731,6 @@ function EditarContratoBtn({ item, onDone }: { item: ContratoItem; onDone: () =>
   const [inmueblesList, setInmueblesList] = useState<Inmueble[]>([]);
   const [arrList, setArrList] = useState<Arrendatario[]>([]);
   const [cuentasList, setCuentasList] = useState<CuentaBancaria[]>([]);
-  const [cuentasPlan, setCuentasPlan] = useState<CuentaContableItem[]>([]);
   const [corrigiendoRenta, setCorrigiendoRenta] = useState(false);
   const [correccionEuros, setCorreccionEuros] = useState('');
   const [form, setForm] = useState({
@@ -751,7 +749,6 @@ function EditarContratoBtn({ item, onDone }: { item: ContratoItem; onDone: () =>
     iva_pct:            '0',
     retencion_pct:      '0',
     cuenta_bancaria_id: '',
-    cuenta_ingresos_id: '',
     notas:              '',
   });
 
@@ -760,17 +757,15 @@ function EditarContratoBtn({ item, onDone }: { item: ContratoItem; onDone: () =>
     setDialogTab('contrato');
     setLoaded(false);
     try {
-      const [detalle, inm, arr, cuentasRes, planRes] = await Promise.all([
+      const [detalle, inm, arr, cuentasRes] = await Promise.all([
         api.obtener(item.id) as Promise<any>,
         apiInm.listar(null),
         apiArr.listar(),
         activoId ? apiCuentas.listar(activoId) : Promise.resolve([]),
-        activoId && activo?.contabilidad_activa ? apiContabilidad.listarPlanCuentas(activoId) : Promise.resolve([]),
       ]);
       setInmueblesList(inm);
       setArrList(arr.filter(a => a.estado === 'activo'));
       setCuentasList(cuentasRes);
-      setCuentasPlan(planRes);
       setEditableCompleto(!!detalle.editable_completo);
       setForm({
         tipo:               detalle.tipo ?? 'vivienda_habitual',
@@ -792,7 +787,6 @@ function EditarContratoBtn({ item, onDone }: { item: ContratoItem; onDone: () =>
         iva_pct:            String((detalle.iva_defecto ?? 0) / 100),
         retencion_pct:      String((detalle.retencion_defecto ?? 0) / 100),
         cuenta_bancaria_id: detalle.cuenta_bancaria_id != null ? String(detalle.cuenta_bancaria_id) : '',
-        cuenta_ingresos_id: detalle.cuenta_ingresos_id != null ? String(detalle.cuenta_ingresos_id) : '',
         notas:              detalle.notas ?? '',
       });
       setLoaded(true);
@@ -833,7 +827,6 @@ function EditarContratoBtn({ item, onDone }: { item: ContratoItem; onDone: () =>
         iva_defecto:        Math.round(parseFloat(form.iva_pct || '0') * 100),
         retencion_defecto:  Math.round(parseFloat(form.retencion_pct || '0') * 100),
         cuenta_bancaria_id:  form.cuenta_bancaria_id ? Number(form.cuenta_bancaria_id) : null,
-        cuenta_ingresos_id:  form.cuenta_ingresos_id ? Number(form.cuenta_ingresos_id) : null,
         notas:               form.notas || null,
       });
       setOpen(false);
@@ -991,15 +984,6 @@ function EditarContratoBtn({ item, onDone }: { item: ContratoItem; onDone: () =>
                         <SelectOption key={c.id} value={String(c.id)}>{c.alias} — {c.iban}</SelectOption>
                       ))}
                     </Select>
-                    {activo?.contabilidad_activa && (
-                      <Select label="Cuenta de ingresos (contabilidad)" value={form.cuenta_ingresos_id}
-                        onChange={e => setForm(f => ({ ...f, cuenta_ingresos_id: e.target.value }))}>
-                        <SelectOption value="">Sin indicar — se usará la cuenta 752 genérica</SelectOption>
-                        {cuentasPlan.filter(c => c.codigo.startsWith('7')).map(c => (
-                          <SelectOption key={c.id} value={String(c.id)}>{c.codigo} — {c.nombre}</SelectOption>
-                        ))}
-                      </Select>
-                    )}
                   </div>
                 </div>
               </div>

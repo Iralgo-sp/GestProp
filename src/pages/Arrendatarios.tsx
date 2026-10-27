@@ -9,9 +9,8 @@ import { Select, SelectOption } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/ui/dialog';
 import { confirm, message } from '@/components/ui/confirm-dialog';
 import {
-  arrendatarios as api, arrendatariosContabilidad as apiCuentaCliente,
-  contabilidad as apiContabilidad, cuentas as apiCuentasBancarias,
-  type CuentaContableItem, type CuentaBancaria,
+  arrendatarios as api, cuentas as apiCuentasBancarias,
+  type CuentaBancaria,
 } from '@/api';
 import { cleanNif, formatNif, cleanIban, formatIban } from '@/lib/utils';
 import { tipoDocumento, validarNif, validarCif, validarIban } from '@/lib/validaciones';
@@ -37,16 +36,11 @@ export function ArrendatariosPage() {
   const [loading, setLoading]   = useState(true);
   const [search, setSearch]     = useState('');
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [tab, setTab]               = useState<'general' | 'contabilidad'>('general');
+  const [tab, setTab]               = useState<'general' | 'facturacion'>('general');
   const [editing, setEditing]       = useState<Arrendatario | null>(null);
   const [saving, setSaving]         = useState(false);
   const [form, setForm]             = useState<typeof BLANK>(BLANK);
   const [errors, setErrors]         = useState<Record<string,string>>({});
-
-  // ── Cuenta de cliente por defecto (por titular activo) ────────
-  const [cuentasPlan, setCuentasPlan] = useState<CuentaContableItem[]>([]);
-  const [cuentaClienteId, setCuentaClienteId] = useState<number | null>(null);
-  const [cuentaCargando, setCuentaCargando] = useState(false);
 
   // ── Cuenta bancaria propia (para cobrar por transferencia), por titular activo ──
   const [cuentasBancarias, setCuentasBancarias] = useState<CuentaBancaria[]>([]);
@@ -77,7 +71,6 @@ export function ArrendatariosPage() {
     setForm(BLANK);
     setErrors({});
     setTab('general');
-    setCuentaClienteId(null); setCuentasPlan([]);
     setCuentaBancariaId(null); setCuentasBancarias([]);
     setDialogOpen(true);
   }
@@ -85,26 +78,12 @@ export function ArrendatariosPage() {
   async function openEdit(a: Arrendatario) {
     setEditing(a);
     setTab('general');
-    if (activoId && activo?.contabilidad_activa) {
-      setCuentaCargando(true);
-      try {
-        const [cuentas, actual] = await Promise.all([
-          apiContabilidad.listarPlanCuentas(activoId),
-          apiCuentaCliente.obtenerCuenta(a.id, activoId),
-        ]);
-        setCuentasPlan(cuentas);
-        setCuentaClienteId(actual?.cuenta_contable_id ?? null);
-      } catch (e) { console.error(e); }
-      finally { setCuentaCargando(false); }
-    } else {
-      setCuentasPlan([]); setCuentaClienteId(null);
-    }
     if (activoId) {
       setCuentaBancariaCargando(true);
       try {
         const [bancarias, actual] = await Promise.all([
           apiCuentasBancarias.listar(activoId),
-          apiCuentaCliente.obtenerCuentaBancaria(a.id, activoId),
+          api.obtenerCuentaBancaria(a.id, activoId),
         ]);
         setCuentasBancarias(bancarias);
         setCuentaBancariaId(actual?.cuenta_bancaria_id ?? null);
@@ -199,19 +178,11 @@ export function ArrendatariosPage() {
     finally { setSaving(false); }
   }
 
-  async function handleCuentaClienteChange(valor: string) {
-    if (!editing || !activoId) return;
-    const cuentaId = valor ? Number(valor) : null;
-    setCuentaClienteId(cuentaId);
-    try { await apiCuentaCliente.guardarCuenta(editing.id, activoId, cuentaId); }
-    catch (e: any) { await message(e?.mensaje ?? String(e), { title: 'No se pudo guardar', kind: 'error' }); }
-  }
-
   async function handleCuentaBancariaChange(valor: string) {
     if (!editing || !activoId) return;
     const cuentaId = valor ? Number(valor) : null;
     setCuentaBancariaId(cuentaId);
-    try { await apiCuentaCliente.guardarCuentaBancaria(editing.id, activoId, cuentaId); }
+    try { await api.guardarCuentaBancaria(editing.id, activoId, cuentaId); }
     catch (e: any) { await message(e?.mensaje ?? String(e), { title: 'No se pudo guardar', kind: 'error' }); }
   }
 
@@ -341,7 +312,7 @@ export function ArrendatariosPage() {
           className="max-w-xl"
         >
           <div className="flex gap-6 border-b border-[#30363d] mb-4">
-            {([['general', 'General'], ['contabilidad', 'Contabilidad']] as const).map(([id, label]) => (
+            {([['general', 'General'], ['facturacion', 'Facturación']] as const).map(([id, label]) => (
               <button
                 key={id}
                 type="button"
@@ -403,8 +374,8 @@ export function ArrendatariosPage() {
 
             <div
               className="flex flex-col gap-4"
-              style={{ gridArea: '1 / 1', visibility: tab === 'contabilidad' ? 'visible' : 'hidden', pointerEvents: tab === 'contabilidad' ? 'auto' : 'none' }}
-              aria-hidden={tab !== 'contabilidad'}
+              style={{ gridArea: '1 / 1', visibility: tab === 'facturacion' ? 'visible' : 'hidden', pointerEvents: tab === 'facturacion' ? 'auto' : 'none' }}
+              aria-hidden={tab !== 'facturacion'}
             >
               <Select label="Forma de pago" value={form.forma_pago ?? 'transferencia'} onChange={e => setForm(f => ({ ...f, forma_pago: e.target.value }))}>
                 <SelectOption value="recibo">Recibo</SelectOption>
@@ -459,25 +430,6 @@ export function ArrendatariosPage() {
                 )
               )}
 
-              {!editing ? (
-                <p className="text-[14px] text-[#484f58]">Guarda el arrendatario primero para poder indicar su cuenta de cliente.</p>
-              ) : !activoId ? (
-                <p className="text-[14px] text-[#484f58]">Selecciona un titular para configurar su cuenta de cliente con este arrendatario.</p>
-              ) : !activo?.contabilidad_activa ? (
-                <p className="text-[14px] text-[#484f58]">La contabilidad no está activada para "{activo?.nombre}" — no hace falta indicar cuenta de cliente.</p>
-              ) : (
-                <Select
-                  label={`Cuenta de cliente por defecto (para ${activo.nombre})`}
-                  value={cuentaClienteId !== null ? String(cuentaClienteId) : ''}
-                  onChange={e => handleCuentaClienteChange(e.target.value)}
-                  disabled={cuentaCargando}
-                >
-                  <SelectOption value="">Sin indicar — se usará la cuenta 430 genérica</SelectOption>
-                  {cuentasPlan.filter(c => c.codigo.startsWith('43')).map(c => (
-                    <SelectOption key={c.id} value={String(c.id)}>{c.codigo} — {c.nombre}</SelectOption>
-                  ))}
-                </Select>
-              )}
             </div>
           </div>
 

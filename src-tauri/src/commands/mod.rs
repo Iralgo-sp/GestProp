@@ -16,4 +16,3 @@ pub mod series;
 pub mod cuentas;
 pub mod informes;
 pub mod revisiones;
-pub mod contabilidad;
