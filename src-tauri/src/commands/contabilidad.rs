@@ -328,10 +328,15 @@ pub fn obtener_o_crear_cuenta(
         |r| r.get(0),
     )?;
     if !existe {
+        // `grupo` es NOT NULL (primer dígito del código PGC, ver
+        // cuenta_contable_plantilla) — sin él el INSERT fallaba en
+        // silencio y el resto de la función caía al código de grupo
+        // (p. ej. "410" sin dígitos), que no es una cuenta posteable.
+        let grupo: i64 = codigo.chars().next().and_then(|c| c.to_digit(10)).map(|d| d as i64).unwrap_or(4);
         conn.execute(
-            "INSERT INTO cuenta_contable (titular_id, codigo, nombre, naturaleza, rol_fiscal, activa) \
-             VALUES (?1,?2,?3,?4,?5,1)",
-            params![titular_id, codigo, nombre, naturaleza, rol_fiscal],
+            "INSERT INTO cuenta_contable (titular_id, codigo, nombre, naturaleza, grupo, rol_fiscal, activa) \
+             VALUES (?1,?2,?3,?4,?5,?6,1)",
+            params![titular_id, codigo, nombre, naturaleza, grupo, rol_fiscal],
         )?;
     }
     Ok(codigo.to_string())
