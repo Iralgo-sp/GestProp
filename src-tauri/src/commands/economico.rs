@@ -802,26 +802,31 @@ pub fn agregar_linea_factura(data: FacturaLineaInput, state: State<DbState>) -> 
 #[derive(Debug, Deserialize)]
 pub struct FacturaLineaUpdate {
     pub descripcion:     Option<String>,
-    pub precio_unitario: i64, // céntimos; la base se recalcula con la cantidad ya guardada en la línea
+    pub precio_unitario: i64,           // céntimos; la base se recalcula con la cantidad ya guardada
+    pub tipo_iva:        Option<i64>,   // centésimas de %; None = mantener el valor actual
+    pub tipo_retencion:  Option<i64>,   // centésimas de %; None = mantener el valor actual
 }
 
 #[tauri::command]
 pub fn actualizar_linea_factura(id: i64, data: FacturaLineaUpdate, state: State<DbState>) -> Result<(), AppError> {
     let conn = state.0.lock().unwrap();
-    let (factura_id, cantidad, tipo_iva, tipo_retencion): (i64, i64, i64, i64) = conn.query_row(
+    let (factura_id, cantidad, tipo_iva_actual, tipo_ret_actual): (i64, i64, i64, i64) = conn.query_row(
         "SELECT factura_id, cantidad, tipo_iva, tipo_retencion FROM factura_linea WHERE id = ?1",
         params![id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
     )?;
     solo_borrador(&conn, factura_id)?;
 
-    let base      = (data.precio_unitario * cantidad + 50) / 100; // cantidad en centésimas
-    let cuota_iva = (base * tipo_iva + 5000) / 10_000; // redondeo al céntimo más cercano
-    let cuota_ret = (base * tipo_retencion + 5000) / 10_000;
+    let tipo_iva = data.tipo_iva.unwrap_or(tipo_iva_actual);
+    let tipo_ret = data.tipo_retencion.unwrap_or(tipo_ret_actual);
+    let base      = (data.precio_unitario * cantidad + 50) / 100;
+    let cuota_iva = (base * tipo_iva + 5000) / 10_000;
+    let cuota_ret = (base * tipo_ret + 5000) / 10_000;
 
     conn.execute(
-        "UPDATE factura_linea SET descripcion = ?2, precio_unitario = ?3, base = ?4, cuota_iva = ?5, cuota_retencion = ?6
+        "UPDATE factura_linea SET descripcion = ?2, precio_unitario = ?3, base = ?4,
+             tipo_iva = ?5, cuota_iva = ?6, tipo_retencion = ?7, cuota_retencion = ?8
          WHERE id = ?1",
-        params![id, data.descripcion, data.precio_unitario, base, cuota_iva, cuota_ret],
+        params![id, data.descripcion, data.precio_unitario, base, tipo_iva, cuota_iva, tipo_ret, cuota_ret],
     )?;
     recalcular_totales_factura(&conn, factura_id)?;
     Ok(())

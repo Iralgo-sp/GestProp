@@ -265,7 +265,9 @@ function FacturaDetailDialog({ facturaId, onClose, onNavigate, onChanged }: {
     concepto: 'gasto_repercutido', descripcion: '', importe_euros: '', iva_pct: '21', retencion_pct: '0',
   });
   const [editandoLineaId, setEditandoLineaId] = useState<number | null>(null);
-  const [editLineaForm, setEditLineaForm] = useState({ descripcion: '', importe_euros: '' });
+  const [editLineaForm, setEditLineaForm] = useState({
+    descripcion: '', importe_euros: '', iva_pct: '21', retencion_pct: '0', calificacion_iva: 'gravada',
+  });
   const [emitirOpen, setEmitirOpen] = useState(false);
   const [fechaEmision, setFechaEmision] = useState(() => new Date().toISOString().slice(0, 10));
   const [emitiendo, setEmitiendo] = useState(false);
@@ -334,8 +336,11 @@ function FacturaDetailDialog({ facturaId, onClose, onNavigate, onChanged }: {
   function abrirEditarLinea(l: FacturaLineaItem) {
     setEditandoLineaId(l.id);
     setEditLineaForm({
-      descripcion: l.descripcion ?? '',
-      importe_euros: (l.precio_unitario / 100).toFixed(2),
+      descripcion:      l.descripcion ?? '',
+      importe_euros:    (l.precio_unitario / 100).toFixed(2),
+      iva_pct:          (l.tipo_iva / 100).toString(),
+      retencion_pct:    (l.tipo_retencion / 100).toString(),
+      calificacion_iva: l.calificacion_iva,
     });
   }
 
@@ -344,8 +349,10 @@ function FacturaDetailDialog({ facturaId, onClose, onNavigate, onChanged }: {
     setSavingLinea(true);
     try {
       await api.actualizar_linea(id, {
-        descripcion: editLineaForm.descripcion || null,
+        descripcion:     editLineaForm.descripcion || null,
         precio_unitario: Math.round(parseFloat(editLineaForm.importe_euros) * 100),
+        tipo_iva:        editLineaForm.calificacion_iva === 'no_sujeta' ? 0 : Math.round(parseFloat(editLineaForm.iva_pct || '0') * 100),
+        tipo_retencion:  Math.round(parseFloat(editLineaForm.retencion_pct || '0') * 100),
       });
       setEditandoLineaId(null);
       await load();
@@ -457,8 +464,18 @@ function FacturaDetailDialog({ facturaId, onClose, onNavigate, onChanged }: {
                     <Input label="Descripción" value={editLineaForm.descripcion}
                       onChange={e => setEditLineaForm(f => ({ ...f, descripcion: e.target.value }))}
                       placeholder="Alquiler correspondiente al inmueble ubicado en…" />
-                    <MoneyInput label="Importe (€)" value={editLineaForm.importe_euros}
-                      onChange={v => setEditLineaForm(f => ({ ...f, importe_euros: v }))} />
+                    <div className="grid grid-cols-3 gap-2">
+                      <MoneyInput label="Importe (€)" value={editLineaForm.importe_euros}
+                        onChange={v => setEditLineaForm(f => ({ ...f, importe_euros: v }))} />
+                      {editLineaForm.calificacion_iva !== 'no_sujeta' && (
+                        <>
+                          <Input label="IVA (%)" type="number" min="0" max="21" value={editLineaForm.iva_pct}
+                            onChange={e => setEditLineaForm(f => ({ ...f, iva_pct: e.target.value }))} />
+                          <Input label="Retención (%)" type="number" min="0" value={editLineaForm.retencion_pct}
+                            onChange={e => setEditLineaForm(f => ({ ...f, retencion_pct: e.target.value }))} />
+                        </>
+                      )}
+                    </div>
                     <div className="flex items-center justify-end gap-2">
                       <Button size="sm" variant="secondary" onClick={() => setEditandoLineaId(null)}>Cancelar</Button>
                       <Button size="sm" variant="primary" onClick={() => handleGuardarLinea(l.id)} disabled={savingLinea}>

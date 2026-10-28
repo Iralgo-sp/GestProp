@@ -1,5 +1,5 @@
-﻿/// GeneraciÃ³n del PDF de una factura emitida. Se guarda en una carpeta por
-/// titular junto a la base de datos (EspecificaciÃ³n funcional Â§8.1/Â§20:
+﻿/// Generación del PDF de una factura emitida. Se guarda en una carpeta por
+/// titular junto a la base de datos (Especificación funcional §8.1/§20:
 /// "la app genera el PDF al emitir y lo guarda en la carpeta del titular").
 use printpdf::*;
 use rusqlite::{params, Connection};
@@ -13,8 +13,8 @@ fn mapear_error<E: std::fmt::Display>(e: E) -> AppError {
     AppError { codigo: "PDF_ERROR".into(), mensaje: e.to_string() }
 }
 
-/// Formato espaÃ±ol: punto como separador de miles, coma como decimal
-/// (p. ej. 1234567 cÃ©ntimos â†’ "12.345,67 â‚¬").
+/// Formato español: punto como separador de miles, coma como decimal
+/// (p. ej. 1234567 céntimos → "12.345,67 €").
 fn eur(centimos: i64) -> String {
     let negativo = centimos < 0;
     let abs = centimos.unsigned_abs();
@@ -31,14 +31,14 @@ fn eur(centimos: i64) -> String {
     }
     let euros_fmt: String = agrupado.chars().rev().collect();
 
-    format!("{}{},{:02} â‚¬", if negativo { "-" } else { "" }, euros_fmt, cents)
+    format!("{}{},{:02} €", if negativo { "-" } else { "" }, euros_fmt, cents)
 }
 
 fn sanear(s: &str) -> String {
     s.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect()
 }
 
-/// "2026-12-05" â†’ "05-12-2026". Si el formato no es el esperado, se devuelve tal cual.
+/// "2026-12-05" → "05-12-2026". Si el formato no es el esperado, se devuelve tal cual.
 fn formatear_fecha(iso: &str) -> String {
     let partes: Vec<&str> = iso.split('-').collect();
     match partes.as_slice() {
@@ -47,12 +47,12 @@ fn formatear_fecha(iso: &str) -> String {
     }
 }
 
-// Anchura de cada carÃ¡cter ASCII imprimible (32..=126) en Helvetica normal y
-// negrita, en milÃ©simas de em â€” las mÃ©tricas AFM estÃ¡ndar de estas fuentes
-// "Core 14", iguales en cualquier lector de PDF. Un factor medio por carÃ¡cter
-// (lo que habÃ­a antes) se desvÃ­a bastante segÃºn la fuente/tamaÃ±o â€” lo
+// Anchura de cada carácter ASCII imprimible (32..=126) en Helvetica normal y
+// negrita, en milésimas de em — las métricas AFM estándar de estas fuentes
+// "Core 14", iguales en cualquier lector de PDF. Un factor medio por carácter
+// (lo que había antes) se desvía bastante según la fuente/tamaño — lo
 // bastante para que un TOTAL en negrita 13pt o una cabecera larga como
-// "Total lÃ­nea" queden descuadrados o se solapen con la columna vecina.
+// "Total línea" queden descuadrados o se solapen con la columna vecina.
 const ANCHO_HELVETICA: [u32; 95] = [
     278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278,
     556, 556, 556, 556, 556, 556, 556, 556, 556, 556,
@@ -72,11 +72,11 @@ const ANCHO_HELVETICA_BOLD: [u32; 95] = [
     389, 280, 389, 584,
 ];
 
-/// Anchura en mm de un texto en Helvetica (normal o negrita) al tamaÃ±o dado,
+/// Anchura en mm de un texto en Helvetica (normal o negrita) al tamaño dado,
 /// usando las tablas AFM anteriores. Los caracteres fuera de ASCII imprimible
-/// (acentos, â‚¬, â€”â€¦) no estÃ¡n tabulados â€” se usa 556/1000 (el ancho de un
-/// dÃ­gito) como estimaciÃ³n razonable, ya que solo aparecen en texto envuelto
-/// donde no hace falta precisiÃ³n de pÃ­xel.
+/// (acentos, €, —…) no están tabulados — se usa 556/1000 (el ancho de un
+/// dígito) como estimación razonable, ya que solo aparecen en texto envuelto
+/// donde no hace falta precisión de píxel.
 fn ancho_aproximado_mm(texto: &str, tamano_pt: f32, negrita: bool) -> f32 {
     let tabla = if negrita { &ANCHO_HELVETICA_BOLD } else { &ANCHO_HELVETICA };
     let em_total: f32 = texto.chars().map(|c| {
@@ -121,7 +121,7 @@ fn envolver_texto(texto: &str, ancho_max_mm: f32, tamano_pt: f32) -> Vec<String>
     lineas
 }
 
-/// Quita espacios, puntos y guiones del NIF/CIF y lo pasa a mayÃºsculas.
+/// Quita espacios, puntos y guiones del NIF/CIF y lo pasa a mayúsculas.
 fn clean_nif(s: &str) -> String {
     s.chars()
         .filter(|c| !matches!(c, ' ' | '.' | '-'))
@@ -129,7 +129,7 @@ fn clean_nif(s: &str) -> String {
         .collect()
 }
 
-/// DNI (8 dÃ­gitos + letra) â†’ NN.NNN.NNN-L; el resto, sin cambios salvo limpiar.
+/// DNI (8 dígitos + letra) → NN.NNN.NNN-L; el resto, sin cambios salvo limpiar.
 fn formatear_nif(s: &str) -> String {
     let c = clean_nif(s);
     if c.len() == 9 {
@@ -141,7 +141,7 @@ fn formatear_nif(s: &str) -> String {
     c
 }
 
-/// "ES7620770024003102575766" â†’ "ES76 2077 0024 0031 0257 5766" â€” en grupos
+/// "ES7620770024003102575766" → "ES76 2077 0024 0031 0257 5766" — en grupos
 /// de 4 para que se pueda leer y copiar sin errores.
 fn formatear_iban(iban: &str) -> String {
     let limpio: String = iban.chars().filter(|c| !c.is_whitespace()).collect();
@@ -155,7 +155,7 @@ fn formatear_iban(iban: &str) -> String {
 }
 
 /// Escribe "etiqueta" a la izquierda y "valor" alineado a la derecha del
-/// margen de 195mm â€” asÃ­ Base/IVA/RetenciÃ³n/Total quedan en una misma
+/// margen de 195mm — así Base/IVA/Retención/Total quedan en una misma
 /// columna aunque las etiquetas tengan longitudes distintas.
 fn fila_resumen(layer: &PdfLayerReference, etiqueta: &str, valor: &str, tamano_pt: f32, x_etiqueta: f32, y: f32, font: &IndirectFontRef, negrita: bool) {
     layer.use_text(etiqueta, tamano_pt, Mm(x_etiqueta), Mm(y), font);
@@ -192,8 +192,8 @@ struct Entidad {
     nif:       Option<String>,
 }
 
-/// Escribe el bloque "Nombre // DirecciÃ³n // CP Municipio (Provincia) // NIF: â€¦",
-/// una lÃ­nea por dato presente, devolviendo la nueva posiciÃ³n Y.
+/// Escribe el bloque "Nombre // Dirección // CP Municipio (Provincia) // NIF: …",
+/// una línea por dato presente, devolviendo la nueva posición Y.
 fn escribir_bloque(layer: &PdfLayerReference, left: f32, mut y: f32, entidad: &Entidad, font: &IndirectFontRef) -> f32 {
     layer.use_text(&entidad.nombre, 10.0, Mm(left), Mm(y), font);
     y -= 5.0;
@@ -241,7 +241,7 @@ pub fn generar_pdf_factura(conn: &Connection, factura_id: i64, carpeta_base: &Pa
     )?;
 
     // IBAN de cobro: el del contrato si lo tiene fijado, si no la cuenta
-    // predeterminada del titular (asÃ­ distintos inquilinos pueden pagar en
+    // predeterminada del titular (así distintos inquilinos pueden pagar en
     // cuentas distintas del mismo propietario).
     let iban: Option<String> = conn.query_row(
         "SELECT COALESCE(
@@ -270,12 +270,12 @@ pub fn generar_pdf_factura(conn: &Connection, factura_id: i64, carpeta_base: &Pa
 
     let es_vivienda = inmueble.as_ref().map(|i| i.4 == "vivienda").unwrap_or(true);
 
-    // Destinatario: en vivienda, la direcciÃ³n es la del inmueble (sin NIF propio de domicilio,
-    // pero sÃ­ el NIF fiscal del arrendatario). En locales, la direcciÃ³n fiscal es la del
+    // Destinatario: en vivienda, la dirección es la del inmueble (sin NIF propio de domicilio,
+    // pero sí el NIF fiscal del arrendatario). En locales, la dirección fiscal es la del
     // arrendatario. El inmueble arrendado, cuando difiere, ya queda identificado en el
-    // concepto de la lÃ­nea (ver `descripcion_alquiler`), asÃ­ que no se repite aquÃ­.
+    // concepto de la línea (ver `descripcion_alquiler`), así que no se repite aquí.
     let destinatario: Entidad = {
-        let nombre = arrendatario.as_ref().map(|a| a.0.clone()).unwrap_or_else(|| "â€”".into());
+        let nombre = arrendatario.as_ref().map(|a| a.0.clone()).unwrap_or_else(|| "—".into());
         let nif = arrendatario.as_ref().and_then(|a| a.5.clone());
         let (direccion, cp, municipio, provincia) = if es_vivienda {
             inmueble.as_ref()
@@ -296,9 +296,9 @@ pub fn generar_pdf_factura(conn: &Connection, factura_id: i64, carpeta_base: &Pa
     let lineas: Vec<(String, Option<String>, i64, i64, i64, i64)> = stmt
         .query_map(params![factura_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    // Porcentaje de retenciÃ³n a mostrar junto a la etiqueta â€” se asume el
-    // mismo para todas las lÃ­neas (una factura corresponde a un contrato, y
-    // el contrato fija una Ãºnica retenciÃ³n), asÃ­ que basta con el de la primera.
+    // Porcentaje de retención a mostrar junto a la etiqueta — se asume el
+    // mismo para todas las líneas (una factura corresponde a un contrato, y
+    // el contrato fija una única retención), así que basta con el de la primera.
     let tipo_retencion_pct = lineas.first().map(|l| l.5 as f64 / 100.0).unwrap_or(0.0);
 
     let (doc, page1, layer1) = PdfDocument::new("Factura", Mm(210.0), Mm(297.0), "Capa 1");
@@ -316,11 +316,11 @@ pub fn generar_pdf_factura(conn: &Connection, factura_id: i64, carpeta_base: &Pa
     layer.use_text(texto_num, 14.0, Mm(x_num), Mm(y + 2.0), &font_bold);
     y -= 12.0;
     if let Some(fe) = &fecha_emision {
-        layer.use_text(format!("Fecha de emisiÃ³n: {}", formatear_fecha(fe)), 10.0, Mm(left), Mm(y), &font);
+        layer.use_text(format!("Fecha de emisión: {}", formatear_fecha(fe)), 10.0, Mm(left), Mm(y), &font);
         y -= 6.0;
     }
     if let (Some(pd), Some(ph)) = (&periodo_desde, &periodo_hasta) {
-        layer.use_text(format!("PerÃ­odo: {} â€“ {}", formatear_fecha(pd), formatear_fecha(ph)), 10.0, Mm(left), Mm(y), &font);
+        layer.use_text(format!("Período: {} – {}", formatear_fecha(pd), formatear_fecha(ph)), 10.0, Mm(left), Mm(y), &font);
         y -= 6.0;
     }
 
@@ -335,9 +335,9 @@ pub fn generar_pdf_factura(conn: &Connection, factura_id: i64, carpeta_base: &Pa
     y = escribir_bloque(&layer, left, y, &destinatario, &font);
     y -= 6.0;
 
-    // Borde derecho de cada columna de importes â€” el de "Total lÃ­nea" coincide
-    // con el margen de 195mm que usa tambiÃ©n el resumen, para que el total de
-    // cada lÃ­nea y el TOTAL final queden en la misma columna visual.
+    // Borde derecho de cada columna de importes — el de "Total línea" coincide
+    // con el margen de 195mm que usa también el resumen, para que el total de
+    // cada línea y el TOTAL final queden en la misma columna visual.
     let x_base_right = left + 137.0;
     let x_iva_right = left + 157.0;
     let x_totallinea_right = 195.0;
@@ -345,7 +345,7 @@ pub fn generar_pdf_factura(conn: &Connection, factura_id: i64, carpeta_base: &Pa
     layer.use_text("Concepto", 10.0, Mm(left), Mm(y), &font_bold);
     layer.use_text("Base", 10.0, Mm(x_base_right - ancho_aproximado_mm("Base", 10.0, true)), Mm(y), &font_bold);
     layer.use_text("IVA", 10.0, Mm(x_iva_right - ancho_aproximado_mm("IVA", 10.0, true)), Mm(y), &font_bold);
-    layer.use_text("Total lÃ­nea", 10.0, Mm(x_totallinea_right - ancho_aproximado_mm("Total lÃ­nea", 10.0, true)), Mm(y), &font_bold);
+    layer.use_text("Total línea", 10.0, Mm(x_totallinea_right - ancho_aproximado_mm("Total línea", 10.0, true)), Mm(y), &font_bold);
     y -= 2.0;
     layer.add_line(Line {
         points: vec![
@@ -381,16 +381,16 @@ pub fn generar_pdf_factura(conn: &Connection, factura_id: i64, carpeta_base: &Pa
     fila_resumen(&layer, "Cuota IVA:", &eur(cuota_iva_total), 10.0, left + 110.0, y, &font, false);
     y -= 5.0;
     if retencion_total != 0 {
-        let etiqueta_retencion = format!("RetenciÃ³n ({:.0}%):", tipo_retencion_pct);
+        let etiqueta_retencion = format!("Retención ({:.0}%):", tipo_retencion_pct);
         fila_resumen(&layer, &etiqueta_retencion, &format!("-{}", eur(retencion_total)), 10.0, left + 110.0, y, &font, false);
         y -= 5.0;
     }
     y -= 2.0;
     fila_resumen(&layer, "TOTAL:", &eur(total), 13.0, left + 110.0, y, &font_bold, true);
 
-    // IBAN y huella, fijos cerca del pie de pÃ¡gina (el IBAN justo encima del hash).
+    // IBAN y huella, fijos cerca del pie de página (el IBAN justo encima del hash).
     if let Some(iban) = &iban {
-        layer.use_text(format!("Forma de pago â€” IBAN: {}", formatear_iban(iban)), 9.0, Mm(left), Mm(16.0), &font);
+        layer.use_text(format!("Forma de pago — IBAN: {}", formatear_iban(iban)), 9.0, Mm(left), Mm(16.0), &font);
     }
     if let Some(hash) = &hash_registro {
         layer.use_text(format!("Huella SHA-256: {}", hash), 7.0, Mm(left), Mm(9.0), &font);
@@ -405,8 +405,8 @@ pub fn generar_pdf_factura(conn: &Connection, factura_id: i64, carpeta_base: &Pa
     Ok(ruta)
 }
 
-/// Ayuda para construir PDFs de varias pÃ¡ginas con `printpdf`: si queda menos
-/// de `min_y` de espacio antes del pie, aÃ±ade una pÃ¡gina nueva y resetea `y`.
+/// Ayuda para construir PDFs de varias páginas con `printpdf`: si queda menos
+/// de `min_y` de espacio antes del pie, añade una página nueva y resetea `y`.
 struct PaginadorPdf {
     doc:   PdfDocumentReference,
     layer: PdfLayerReference,
@@ -427,9 +427,9 @@ impl PaginadorPdf {
     }
 }
 
-/// PDF del informe de facturaciÃ³n: resumen global + desglose por inmueble y
-/// por arrendatario. Pensado para listas que no caben en una sola pÃ¡gina
-/// (a diferencia de `generar_pdf_factura`, que asume una pÃ¡gina).
+/// PDF del informe de facturación: resumen global + desglose por inmueble y
+/// por arrendatario. Pensado para listas que no caben en una sola página
+/// (a diferencia de `generar_pdf_factura`, que asume una página).
 pub fn generar_pdf_informe_facturacion(
     informe: &crate::commands::informes::InformeFacturacion,
     titular_nombre: Option<&str>,
@@ -437,7 +437,7 @@ pub fn generar_pdf_informe_facturacion(
     hasta: Option<&str>,
     carpeta_base: &Path,
 ) -> Result<PathBuf, AppError> {
-    let (doc, page1, layer1) = PdfDocument::new("Informe de facturaciÃ³n", Mm(210.0), Mm(297.0), "Capa 1");
+    let (doc, page1, layer1) = PdfDocument::new("Informe de facturación", Mm(210.0), Mm(297.0), "Capa 1");
     let layer1 = doc.get_page(page1).get_layer(layer1);
     let font = doc.add_builtin_font(BuiltinFont::Helvetica).map_err(mapear_error)?;
     let font_bold = doc.add_builtin_font(BuiltinFont::HelveticaBold).map_err(mapear_error)?;
@@ -447,7 +447,7 @@ pub fn generar_pdf_informe_facturacion(
     let mut y: f32 = top;
     let mut pag = PaginadorPdf { doc, layer: layer1, top };
 
-    pag.layer.use_text("Informe de facturaciÃ³n", 18.0, Mm(left), Mm(y), &font_bold);
+    pag.layer.use_text("Informe de facturación", 18.0, Mm(left), Mm(y), &font_bold);
     y -= 9.0;
     if let Some(nombre) = titular_nombre {
         pag.layer.use_text(format!("Titular: {}", nombre), 11.0, Mm(left), Mm(y), &font);
@@ -457,10 +457,10 @@ pub fn generar_pdf_informe_facturacion(
         y -= 6.0;
     }
     let periodo = match (desde, hasta) {
-        (Some(d), Some(h)) => format!("PerÃ­odo: {} â€“ {}", formatear_fecha(d), formatear_fecha(h)),
-        (Some(d), None)    => format!("PerÃ­odo: desde {}", formatear_fecha(d)),
-        (None, Some(h))    => format!("PerÃ­odo: hasta {}", formatear_fecha(h)),
-        (None, None)       => "PerÃ­odo: todo el histÃ³rico".to_string(),
+        (Some(d), Some(h)) => format!("Período: {} – {}", formatear_fecha(d), formatear_fecha(h)),
+        (Some(d), None)    => format!("Período: desde {}", formatear_fecha(d)),
+        (None, Some(h))    => format!("Período: hasta {}", formatear_fecha(h)),
+        (None, None)       => "Período: todo el histórico".to_string(),
     };
     pag.layer.use_text(periodo, 11.0, Mm(left), Mm(y), &font);
     y -= 10.0;
@@ -479,7 +479,7 @@ pub fn generar_pdf_informe_facturacion(
     pag.layer.use_text("Desglose por inmueble", 13.0, Mm(left), Mm(y), &font_bold);
     y -= 8.0;
     pag.layer.use_text("Inmueble", 9.0, Mm(left), Mm(y), &font_bold);
-    pag.layer.use_text("NÂº", 9.0, Mm(left + 95.0), Mm(y), &font_bold);
+    pag.layer.use_text("Nº", 9.0, Mm(left + 95.0), Mm(y), &font_bold);
     pag.layer.use_text("Facturado", 9.0, Mm(left + 115.0), Mm(y), &font_bold);
     pag.layer.use_text("Cobrado", 9.0, Mm(left + 145.0), Mm(y), &font_bold);
     pag.layer.use_text("Pendiente", 9.0, Mm(left + 170.0), Mm(y), &font_bold);
@@ -487,7 +487,7 @@ pub fn generar_pdf_informe_facturacion(
     for fila in &informe.por_inmueble {
         pag.asegurar_espacio(&mut y, 25.0);
         let etiqueta = fila.direccion.clone().unwrap_or_else(|| fila.codigo.clone());
-        let etiqueta = if etiqueta.chars().count() > 42 { format!("{}â€¦", etiqueta.chars().take(41).collect::<String>()) } else { etiqueta };
+        let etiqueta = if etiqueta.chars().count() > 42 { format!("{}…", etiqueta.chars().take(41).collect::<String>()) } else { etiqueta };
         pag.layer.use_text(format!("{} ({})", etiqueta, fila.codigo), 9.0, Mm(left), Mm(y), &font);
         pag.layer.use_text(fila.num_facturas.to_string(), 9.0, Mm(left + 95.0), Mm(y), &font);
         pag.layer.use_text(eur(fila.facturado), 9.0, Mm(left + 115.0), Mm(y), &font);
@@ -501,14 +501,14 @@ pub fn generar_pdf_informe_facturacion(
     pag.layer.use_text("Desglose por arrendatario", 13.0, Mm(left), Mm(y), &font_bold);
     y -= 8.0;
     pag.layer.use_text("Arrendatario", 9.0, Mm(left), Mm(y), &font_bold);
-    pag.layer.use_text("NÂº", 9.0, Mm(left + 95.0), Mm(y), &font_bold);
+    pag.layer.use_text("Nº", 9.0, Mm(left + 95.0), Mm(y), &font_bold);
     pag.layer.use_text("Facturado", 9.0, Mm(left + 115.0), Mm(y), &font_bold);
     pag.layer.use_text("Cobrado", 9.0, Mm(left + 145.0), Mm(y), &font_bold);
     pag.layer.use_text("Pendiente", 9.0, Mm(left + 170.0), Mm(y), &font_bold);
     y -= 5.0;
     for fila in &informe.por_arrendatario {
         pag.asegurar_espacio(&mut y, 25.0);
-        let nombre = if fila.nombre.chars().count() > 50 { format!("{}â€¦", fila.nombre.chars().take(49).collect::<String>()) } else { fila.nombre.clone() };
+        let nombre = if fila.nombre.chars().count() > 50 { format!("{}…", fila.nombre.chars().take(49).collect::<String>()) } else { fila.nombre.clone() };
         pag.layer.use_text(nombre, 9.0, Mm(left), Mm(y), &font);
         pag.layer.use_text(fila.num_facturas.to_string(), 9.0, Mm(left + 95.0), Mm(y), &font);
         pag.layer.use_text(eur(fila.facturado), 9.0, Mm(left + 115.0), Mm(y), &font);
@@ -526,8 +526,8 @@ pub fn generar_pdf_informe_facturacion(
     Ok(ruta)
 }
 
-/// PDF del informe de gastos por categorÃ­a: resumen global + desglose por
-/// categorÃ­a (puede tener muchas filas si hay muchas categorÃ­as activas).
+/// PDF del informe de gastos por categoría: resumen global + desglose por
+/// categoría (puede tener muchas filas si hay muchas categorías activas).
 pub fn generar_pdf_informe_gastos(
     informe: &crate::commands::informes::InformeGastos,
     titular_nombre: Option<&str>,
@@ -535,7 +535,7 @@ pub fn generar_pdf_informe_gastos(
     hasta: Option<&str>,
     carpeta_base: &Path,
 ) -> Result<PathBuf, AppError> {
-    let (doc, page1, layer1) = PdfDocument::new("Gastos por categorÃ­a", Mm(210.0), Mm(297.0), "Capa 1");
+    let (doc, page1, layer1) = PdfDocument::new("Gastos por categoría", Mm(210.0), Mm(297.0), "Capa 1");
     let layer1 = doc.get_page(page1).get_layer(layer1);
     let font = doc.add_builtin_font(BuiltinFont::Helvetica).map_err(mapear_error)?;
     let font_bold = doc.add_builtin_font(BuiltinFont::HelveticaBold).map_err(mapear_error)?;
@@ -545,15 +545,15 @@ pub fn generar_pdf_informe_gastos(
     let mut y: f32 = top;
     let mut pag = PaginadorPdf { doc, layer: layer1, top };
 
-    pag.layer.use_text("Gastos por categorÃ­a", 18.0, Mm(left), Mm(y), &font_bold);
+    pag.layer.use_text("Gastos por categoría", 18.0, Mm(left), Mm(y), &font_bold);
     y -= 9.0;
     pag.layer.use_text(titular_nombre.unwrap_or("Todos los titulares"), 11.0, Mm(left), Mm(y), &font);
     y -= 6.0;
     let periodo = match (desde, hasta) {
-        (Some(d), Some(h)) => format!("PerÃ­odo: {} â€“ {}", formatear_fecha(d), formatear_fecha(h)),
-        (Some(d), None)    => format!("PerÃ­odo: desde {}", formatear_fecha(d)),
-        (None, Some(h))    => format!("PerÃ­odo: hasta {}", formatear_fecha(h)),
-        (None, None)       => "PerÃ­odo: todo el histÃ³rico".to_string(),
+        (Some(d), Some(h)) => format!("Período: {} – {}", formatear_fecha(d), formatear_fecha(h)),
+        (Some(d), None)    => format!("Período: desde {}", formatear_fecha(d)),
+        (None, Some(h))    => format!("Período: hasta {}", formatear_fecha(h)),
+        (None, None)       => "Período: todo el histórico".to_string(),
     };
     pag.layer.use_text(periodo, 11.0, Mm(left), Mm(y), &font);
     y -= 10.0;
@@ -569,17 +569,17 @@ pub fn generar_pdf_informe_gastos(
     pag.layer.use_text(format!("Total pendiente: {}", eur(informe.resumen.total_pendiente)), 10.0, Mm(left), Mm(y), &font);
     y -= 12.0;
 
-    pag.layer.use_text("Desglose por categorÃ­a", 13.0, Mm(left), Mm(y), &font_bold);
+    pag.layer.use_text("Desglose por categoría", 13.0, Mm(left), Mm(y), &font_bold);
     y -= 8.0;
-    pag.layer.use_text("CategorÃ­a", 9.0, Mm(left), Mm(y), &font_bold);
-    pag.layer.use_text("NÂº", 9.0, Mm(left + 95.0), Mm(y), &font_bold);
+    pag.layer.use_text("Categoría", 9.0, Mm(left), Mm(y), &font_bold);
+    pag.layer.use_text("Nº", 9.0, Mm(left + 95.0), Mm(y), &font_bold);
     pag.layer.use_text("Total", 9.0, Mm(left + 115.0), Mm(y), &font_bold);
     pag.layer.use_text("Pagado", 9.0, Mm(left + 145.0), Mm(y), &font_bold);
     pag.layer.use_text("Pendiente", 9.0, Mm(left + 170.0), Mm(y), &font_bold);
     y -= 5.0;
     for fila in &informe.por_categoria {
         pag.asegurar_espacio(&mut y, 20.0);
-        let nombre = if fila.nombre.chars().count() > 42 { format!("{}â€¦", fila.nombre.chars().take(41).collect::<String>()) } else { fila.nombre.clone() };
+        let nombre = if fila.nombre.chars().count() > 42 { format!("{}…", fila.nombre.chars().take(41).collect::<String>()) } else { fila.nombre.clone() };
         pag.layer.use_text(nombre, 9.0, Mm(left), Mm(y), &font);
         pag.layer.use_text(fila.num_gastos.to_string(), 9.0, Mm(left + 95.0), Mm(y), &font);
         pag.layer.use_text(eur(fila.total), 9.0, Mm(left + 115.0), Mm(y), &font);
@@ -597,9 +597,9 @@ pub fn generar_pdf_informe_gastos(
     Ok(ruta)
 }
 
-/// PDF del informe de rendimientos (IRPF): ingresos Ã­ntegros y gastos
+/// PDF del informe de rendimientos (IRPF): ingresos íntegros y gastos
 /// deducibles por inmueble, con el aviso de que es solo una base orientativa
-/// (no aplica reducciones legales ni amortizaciÃ³n) bien visible.
+/// (no aplica reducciones legales ni amortización) bien visible.
 pub fn generar_pdf_informe_irpf(
     informe: &crate::commands::informes::InformeIrpf,
     titular_nombre: Option<&str>,
@@ -623,12 +623,12 @@ pub fn generar_pdf_informe_irpf(
     pag.layer.use_text(titular_nombre.unwrap_or("Todos los titulares"), 11.0, Mm(left), Mm(y), &font);
     y -= 9.0;
 
-    // Aviso legal â€” intencionadamente antes que ninguna cifra.
+    // Aviso legal — intencionadamente antes que ninguna cifra.
     for linea in [
-        "Esta es una BASE ORIENTATIVA, no una declaraciÃ³n lista para presentar.",
+        "Esta es una BASE ORIENTATIVA, no una declaración lista para presentar.",
         "No incluye reducciones legales (p. ej. vivienda habitual, art. 23 LIRPF),",
-        "amortizaciÃ³n del inmueble ni el lÃ­mite de gastos de financiaciÃ³n.",
-        "RevÃ­salo con tu asesor fiscal antes de usarlo en la declaraciÃ³n.",
+        "amortización del inmueble ni el límite de gastos de financiación.",
+        "Revísalo con tu asesor fiscal antes de usarlo en la declaración.",
     ] {
         pag.layer.use_text(linea, 9.0, Mm(left), Mm(y), &font_oblique);
         y -= 4.5;
@@ -637,7 +637,7 @@ pub fn generar_pdf_informe_irpf(
 
     pag.layer.use_text("Resumen", 13.0, Mm(left), Mm(y), &font_bold);
     y -= 7.0;
-    pag.layer.use_text(format!("Ingresos Ã­ntegros: {}", eur(informe.resumen.total_ingresos)), 10.0, Mm(left), Mm(y), &font);
+    pag.layer.use_text(format!("Ingresos íntegros: {}", eur(informe.resumen.total_ingresos)), 10.0, Mm(left), Mm(y), &font);
     y -= 6.0;
     pag.layer.use_text(format!("Gastos deducibles (imputados a inmueble): {}", eur(informe.resumen.total_gastos)), 10.0, Mm(left), Mm(y), &font);
     y -= 6.0;
@@ -661,7 +661,7 @@ pub fn generar_pdf_informe_irpf(
     for fila in &informe.por_inmueble {
         pag.asegurar_espacio(&mut y, 25.0);
         let etiqueta = fila.direccion.clone().unwrap_or_else(|| fila.codigo.clone());
-        let etiqueta = if etiqueta.chars().count() > 46 { format!("{}â€¦", etiqueta.chars().take(45).collect::<String>()) } else { etiqueta };
+        let etiqueta = if etiqueta.chars().count() > 46 { format!("{}…", etiqueta.chars().take(45).collect::<String>()) } else { etiqueta };
         pag.layer.use_text(format!("{} ({})", etiqueta, fila.codigo), 9.0, Mm(left), Mm(y), &font);
         pag.layer.use_text(eur(fila.ingresos_integros), 9.0, Mm(left + 100.0), Mm(y), &font);
         pag.layer.use_text(eur(fila.gastos_deducibles), 9.0, Mm(left + 135.0), Mm(y), &font);
@@ -678,15 +678,15 @@ pub fn generar_pdf_informe_irpf(
     Ok(ruta)
 }
 
-/// PDF del informe de ocupaciÃ³n y disponibilidad: tasa de ocupaciÃ³n, dÃ­as
-/// vacÃ­os y rentabilidad neta anualizada sobre el precio de adquisiciÃ³n,
+/// PDF del informe de ocupación y disponibilidad: tasa de ocupación, días
+/// vacíos y rentabilidad neta anualizada sobre el precio de adquisición,
 /// por inmueble.
 pub fn generar_pdf_informe_ocupacion(
     informe: &crate::commands::informes::InformeOcupacion,
     titular_nombre: Option<&str>,
     carpeta_base: &Path,
 ) -> Result<PathBuf, AppError> {
-    let (doc, page1, layer1) = PdfDocument::new("OcupaciÃ³n y disponibilidad", Mm(210.0), Mm(297.0), "Capa 1");
+    let (doc, page1, layer1) = PdfDocument::new("Ocupación y disponibilidad", Mm(210.0), Mm(297.0), "Capa 1");
     let layer1 = doc.get_page(page1).get_layer(layer1);
     let font = doc.add_builtin_font(BuiltinFont::Helvetica).map_err(mapear_error)?;
     let font_bold = doc.add_builtin_font(BuiltinFont::HelveticaBold).map_err(mapear_error)?;
@@ -696,21 +696,21 @@ pub fn generar_pdf_informe_ocupacion(
     let mut y: f32 = top;
     let mut pag = PaginadorPdf { doc, layer: layer1, top };
 
-    pag.layer.use_text("OcupaciÃ³n y disponibilidad", 18.0, Mm(left), Mm(y), &font_bold);
+    pag.layer.use_text("Ocupación y disponibilidad", 18.0, Mm(left), Mm(y), &font_bold);
     y -= 9.0;
     pag.layer.use_text(titular_nombre.unwrap_or("Todos los titulares"), 11.0, Mm(left), Mm(y), &font);
     y -= 6.0;
     pag.layer.use_text(
-        format!("PerÃ­odo: {} â€“ {}", formatear_fecha(&informe.desde), formatear_fecha(&informe.hasta)),
+        format!("Período: {} – {}", formatear_fecha(&informe.desde), formatear_fecha(&informe.hasta)),
         11.0, Mm(left), Mm(y), &font,
     );
     y -= 10.0;
 
     pag.layer.use_text("Resumen", 13.0, Mm(left), Mm(y), &font_bold);
     y -= 7.0;
-    pag.layer.use_text(format!("DÃ­as del perÃ­odo: {}", informe.resumen.dias_periodo), 10.0, Mm(left), Mm(y), &font);
+    pag.layer.use_text(format!("Días del período: {}", informe.resumen.dias_periodo), 10.0, Mm(left), Mm(y), &font);
     y -= 6.0;
-    pag.layer.use_text(format!("Tasa de ocupaciÃ³n media: {:.1}%", informe.resumen.tasa_ocupacion_media), 10.0, Mm(left), Mm(y), &font);
+    pag.layer.use_text(format!("Tasa de ocupación media: {:.1}%", informe.resumen.tasa_ocupacion_media), 10.0, Mm(left), Mm(y), &font);
     y -= 6.0;
     pag.layer.use_text(format!("Ingresos: {}", eur(informe.resumen.total_ingresos)), 10.0, Mm(left), Mm(y), &font);
     y -= 6.0;
@@ -720,22 +720,22 @@ pub fn generar_pdf_informe_ocupacion(
     pag.layer.use_text("Desglose por inmueble", 13.0, Mm(left), Mm(y), &font_bold);
     y -= 8.0;
     pag.layer.use_text("Inmueble", 8.5, Mm(left), Mm(y), &font_bold);
-    pag.layer.use_text("OcupaciÃ³n", 8.5, Mm(left + 78.0), Mm(y), &font_bold);
-    pag.layer.use_text("DÃ­as vacÃ­os", 8.5, Mm(left + 102.0), Mm(y), &font_bold);
+    pag.layer.use_text("Ocupación", 8.5, Mm(left + 78.0), Mm(y), &font_bold);
+    pag.layer.use_text("Días vacíos", 8.5, Mm(left + 102.0), Mm(y), &font_bold);
     pag.layer.use_text("Ingresos", 8.5, Mm(left + 128.0), Mm(y), &font_bold);
     pag.layer.use_text("Gastos", 8.5, Mm(left + 153.0), Mm(y), &font_bold);
-    pag.layer.use_text("Rent. neta/aÃ±o", 8.5, Mm(left + 175.0), Mm(y), &font_bold);
+    pag.layer.use_text("Rent. neta/año", 8.5, Mm(left + 175.0), Mm(y), &font_bold);
     y -= 5.0;
     for fila in &informe.por_inmueble {
         pag.asegurar_espacio(&mut y, 20.0);
         let etiqueta = fila.direccion.clone().unwrap_or_else(|| fila.codigo.clone());
-        let etiqueta = if etiqueta.chars().count() > 30 { format!("{}â€¦", etiqueta.chars().take(29).collect::<String>()) } else { etiqueta };
+        let etiqueta = if etiqueta.chars().count() > 30 { format!("{}…", etiqueta.chars().take(29).collect::<String>()) } else { etiqueta };
         pag.layer.use_text(format!("{} ({})", etiqueta, fila.codigo), 8.5, Mm(left), Mm(y), &font);
         pag.layer.use_text(format!("{:.0}%", fila.tasa_ocupacion), 8.5, Mm(left + 78.0), Mm(y), &font);
         pag.layer.use_text(fila.dias_vacios.to_string(), 8.5, Mm(left + 102.0), Mm(y), &font);
         pag.layer.use_text(eur(fila.ingresos), 8.5, Mm(left + 128.0), Mm(y), &font);
         pag.layer.use_text(eur(fila.gastos), 8.5, Mm(left + 153.0), Mm(y), &font);
-        let rent = fila.rentabilidad_neta_anual.map(|r| format!("{:.1}%", r)).unwrap_or_else(|| "â€”".to_string());
+        let rent = fila.rentabilidad_neta_anual.map(|r| format!("{:.1}%", r)).unwrap_or_else(|| "—".to_string());
         pag.layer.use_text(rent, 8.5, Mm(left + 175.0), Mm(y), &font);
         y -= 5.5;
     }
@@ -750,7 +750,7 @@ pub fn generar_pdf_informe_ocupacion(
 }
 
 /// PDF del historial de revisiones de renta confirmadas, con el importe
-/// anterior y la variaciÃ³n en % frente a cada nueva renta.
+/// anterior y la variación en % frente a cada nueva renta.
 pub fn generar_pdf_informe_revisiones(
     informe: &crate::commands::informes::InformeRevisiones,
     titular_nombre: Option<&str>,
@@ -773,10 +773,10 @@ pub fn generar_pdf_informe_revisiones(
     pag.layer.use_text(titular_nombre.unwrap_or("Todos los titulares"), 11.0, Mm(left), Mm(y), &font);
     y -= 6.0;
     let periodo = match (desde, hasta) {
-        (Some(d), Some(h)) => format!("PerÃ­odo: {} â€“ {}", formatear_fecha(d), formatear_fecha(h)),
-        (Some(d), None)    => format!("PerÃ­odo: desde {}", formatear_fecha(d)),
-        (None, Some(h))    => format!("PerÃ­odo: hasta {}", formatear_fecha(h)),
-        (None, None)       => "PerÃ­odo: todo el histÃ³rico".to_string(),
+        (Some(d), Some(h)) => format!("Período: {} – {}", formatear_fecha(d), formatear_fecha(h)),
+        (Some(d), None)    => format!("Período: desde {}", formatear_fecha(d)),
+        (None, Some(h))    => format!("Período: hasta {}", formatear_fecha(h)),
+        (None, None)       => "Período: todo el histórico".to_string(),
     };
     pag.layer.use_text(periodo, 11.0, Mm(left), Mm(y), &font);
     y -= 10.0;
@@ -786,7 +786,7 @@ pub fn generar_pdf_informe_revisiones(
     pag.layer.use_text(format!("Revisiones confirmadas: {}", informe.resumen.num_revisiones), 10.0, Mm(left), Mm(y), &font);
     y -= 6.0;
     if let Some(pct) = informe.resumen.variacion_media_pct {
-        pag.layer.use_text(format!("VariaciÃ³n media: {:.1}%", pct), 10.0, Mm(left), Mm(y), &font);
+        pag.layer.use_text(format!("Variación media: {:.1}%", pct), 10.0, Mm(left), Mm(y), &font);
         y -= 6.0;
     }
     y -= 6.0;
@@ -804,12 +804,12 @@ pub fn generar_pdf_informe_revisiones(
         pag.asegurar_espacio(&mut y, 20.0);
         pag.layer.use_text(formatear_fecha(&fila.fecha_efecto), 8.5, Mm(left), Mm(y), &font);
         let etiqueta = fila.inmueble_direccion.clone().unwrap_or_else(|| fila.contrato_codigo.clone());
-        let etiqueta = if etiqueta.chars().count() > 26 { format!("{}â€¦", etiqueta.chars().take(25).collect::<String>()) } else { etiqueta };
+        let etiqueta = if etiqueta.chars().count() > 26 { format!("{}…", etiqueta.chars().take(25).collect::<String>()) } else { etiqueta };
         pag.layer.use_text(format!("{} ({})", etiqueta, fila.contrato_codigo), 8.5, Mm(left + 22.0), Mm(y), &font);
-        pag.layer.use_text(fila.indice_referencia.clone().unwrap_or_else(|| "â€”".to_string()), 8.5, Mm(left + 90.0), Mm(y), &font);
-        pag.layer.use_text(fila.importe_anterior.map(eur).unwrap_or_else(|| "â€”".to_string()), 8.5, Mm(left + 120.0), Mm(y), &font);
+        pag.layer.use_text(fila.indice_referencia.clone().unwrap_or_else(|| "—".to_string()), 8.5, Mm(left + 90.0), Mm(y), &font);
+        pag.layer.use_text(fila.importe_anterior.map(eur).unwrap_or_else(|| "—".to_string()), 8.5, Mm(left + 120.0), Mm(y), &font);
         pag.layer.use_text(eur(fila.importe_nuevo), 8.5, Mm(left + 148.0), Mm(y), &font);
-        let var = fila.variacion_pct.map(|v| format!("{:+.1}%", v)).unwrap_or_else(|| "â€”".to_string());
+        let var = fila.variacion_pct.map(|v| format!("{:+.1}%", v)).unwrap_or_else(|| "—".to_string());
         pag.layer.use_text(var, 8.5, Mm(left + 172.0), Mm(y), &font);
         y -= 5.5;
     }
@@ -829,7 +829,7 @@ const NOMBRES_MES: [&str; 12] = [
 ];
 
 /// PDF del informe de flujo de caja mensual: cobros vs. pagos mes a mes con
-/// saldo neto acumulado del ejercicio. Cabe siempre en una pÃ¡gina (12 filas).
+/// saldo neto acumulado del ejercicio. Cabe siempre en una página (12 filas).
 pub fn generar_pdf_flujo_caja(
     informe: &crate::commands::informes::FlujoCajaMensual,
     titular_nombre: Option<&str>,

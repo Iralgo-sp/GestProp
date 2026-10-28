@@ -155,7 +155,7 @@ export const revisiones = {
   listar:    (contratoId: number) => invoke<RevisionRentaItem[]>('listar_revisiones_contrato', { contratoId }),
   crear:     (data: RevisionRentaInput) => invoke<void>('crear_revision', { data }),
   confirmar: (id: number, importeConfirmado: number, fechaEfecto: string) =>
-    invoke<void>('confirmar_revision', { data: { id, importeConfirmado, fechaEfecto } }),
+    invoke<void>('confirmar_revision', { data: { id, importe_confirmado: importeConfirmado, fecha_efecto: fechaEfecto } }),
   descartar: (id: number, motivo?: string | null) => invoke<void>('descartar_revision', { id, motivo: motivo ?? null }),
   obtener_ipc:  () => invoke<IndiceIneValor>('obtener_ipc_ine'),
   obtener_irav: () => invoke<IndiceIneValor>('obtener_irav_ine'),
@@ -251,6 +251,8 @@ export interface FacturaCabeceraUpdate {
 export interface FacturaLineaUpdate {
   descripcion?:     string | null;
   precio_unitario:  number; // céntimos
+  tipo_iva?:        number; // centésimas de % (ej. 2100 = 21%)
+  tipo_retencion?:  number; // centésimas de %
 }
 
 export const facturas = {

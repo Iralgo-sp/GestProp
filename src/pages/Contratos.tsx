@@ -595,7 +595,7 @@ function ContratoRow({
           <DocumentosBtn entidadTipo="contrato" entidadId={c.id} />
           <EditarContratoBtn item={c} onDone={onLoad} />
           <FianzaBtn contratoId={c.id} />
-          <RevisionRentaBtn contratoId={c.id} rentaActual={c.renta_importe} fechaReferencia={c.fecha_firma ?? c.fecha_inicio} />
+          <RevisionRentaBtn contratoId={c.id} rentaActual={c.renta_importe} fechaReferencia={c.fecha_firma ?? c.fecha_inicio} onDone={onLoad} />
           {c.estado === 'pendiente_inicio' && (
             <button onClick={() => onActivar(c.id)} title="Activar" className="flex h-8 w-8 items-center justify-center rounded text-[#3fb950] hover:bg-[#3fb950]/10">
               <PlayCircle size={16} />
@@ -1601,7 +1601,7 @@ function MetodoRevisionCard({
   );
 }
 
-function RevisionRentaBtn({ contratoId, rentaActual, fechaReferencia }: { contratoId: number; rentaActual: number | null; fechaReferencia: string | null }) {
+function RevisionRentaBtn({ contratoId, rentaActual, fechaReferencia, onDone }: { contratoId: number; rentaActual: number | null; fechaReferencia: string | null; onDone?: () => void }) {
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [lista, setLista] = useState<RevisionRentaItem[]>([]);
@@ -1692,6 +1692,7 @@ function RevisionRentaBtn({ contratoId, rentaActual, fechaReferencia }: { contra
       await apiRevisiones.confirmar(id, Math.round(parseFloat(confirmarForm.importe_euros) * 1000), confirmarForm.fecha_efecto);
       setConfirmandoId(null);
       await load();
+      onDone?.();
     } catch (e: any) {
       await message(e?.mensaje ?? String(e), { title: 'No se pudo confirmar la revisión', kind: 'error' });
     } finally { setSaving(false); }
@@ -1700,7 +1701,7 @@ function RevisionRentaBtn({ contratoId, rentaActual, fechaReferencia }: { contra
   async function handleDescartar(r: RevisionRentaItem) {
     const ok = await confirm(`¿Descartar la revisión prevista para ${r.fecha_prevista}?`, { title: 'Descartar revisión', kind: 'warning' });
     if (!ok) return;
-    try { await apiRevisiones.descartar(r.id); await load(); }
+    try { await apiRevisiones.descartar(r.id); await load(); onDone?.(); }
     catch (e: any) { await message(e?.mensaje ?? String(e), { title: 'No se pudo descartar', kind: 'error' }); }
   }
 

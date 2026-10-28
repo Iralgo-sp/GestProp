@@ -33,12 +33,15 @@ pub fn abrir(ruta: &Path) -> Result<Connection> {
 }
 
 pub fn siguiente_codigo(conn: &Connection, prefijo: &str, tabla: &str) -> Result<String> {
-    let n: i64 = conn.query_row(
-        &format!("SELECT COUNT(*) FROM {}", tabla),
-        [],
-        |row| row.get::<_, i64>(0),
-    )? + 1;
-    Ok(format!("{}-{:04}", prefijo, n))
+    // MAX sobre el número extraído del código evita colisiones cuando se borra
+    // una fila del medio (COUNT daría un código ya existente).
+    let sql = format!(
+        "SELECT COALESCE(MAX(CAST(SUBSTR(codigo, {}) AS INTEGER)), 0) FROM {}",
+        prefijo.len() + 2,  // skip "PREFIX-"
+        tabla
+    );
+    let max: i64 = conn.query_row(&sql, [], |row| row.get(0))?;
+    Ok(format!("{}-{:04}", prefijo, max + 1))
 }
 
 /// True si el error de rusqlite corresponde a una violación de clave foránea
