@@ -450,7 +450,10 @@ function SeriesSection() {
         titular_id: activoId, documento: item.documento, tipo: item.tipo,
         prefijo: item.prefijo, numero_inicial: item.numero_inicial,
       });
-    } catch (e) { console.error(e); }
+    } catch (e: any) {
+      await message(e?.mensaje ?? String(e), { title: 'No se pudo guardar', kind: 'error' });
+      load(); // revertir a los valores guardados realmente
+    }
   }
 
   const anioActual = new Date().getFullYear();
@@ -498,8 +501,9 @@ function SeriesSection() {
             })}
           </div>
           <p className="mt-3 text-[14px] text-[#484f58] max-w-2xl">
-            La numeración de inicio solo se aplica al primer número del año; si ya se ha emitido alguna factura
-            de ese tipo este ejercicio, el cambio se aplicará a partir del año siguiente.
+            El prefijo y la numeración de inicio solo se pueden cambiar mientras no se haya emitido ninguna
+            factura de ese tipo este ejercicio; en cuanto se emite la primera, quedan bloqueados hasta el año
+            siguiente para no romper la numeración ya emitida.
           </p>
         </>
       )}
