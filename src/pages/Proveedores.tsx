@@ -23,7 +23,6 @@ const BLANK: Partial<ProveedorInput> = {
   pais_residencia: 'ES',
   plazo_pago_dias: 30,
   forma_pago: 'transferencia',
-  tipo_contable: 'acreedor',
 };
 
 export function ProveedoresPage() {
@@ -99,7 +98,6 @@ export function ProveedoresPage() {
       iban: p.iban ?? undefined,
       iva_defecto: p.iva_defecto ?? undefined,
       notas: p.notas ?? undefined,
-      tipo_contable: p.tipo_contable ?? 'acreedor',
     });
     setErrors({}); setDialogOpen(true);
   }
@@ -143,7 +141,6 @@ export function ProveedoresPage() {
         estado:           'activo',
         notas:            form.notas?.trim() || null,
         archivado_en:     null,
-        tipo_contable:    form.tipo_contable ?? 'acreedor',
       };
       if (editing) await api.actualizar(editing.id, input);
       else         await api.crear(input);
@@ -311,15 +308,6 @@ export function ProveedoresPage() {
               style={{ gridArea: '1 / 1', visibility: tab === 'facturacion' ? 'visible' : 'hidden', pointerEvents: tab === 'facturacion' ? 'auto' : 'none' }}
               aria-hidden={tab !== 'facturacion'}
             >
-              <Select
-                label="Tipo contable"
-                value={form.tipo_contable ?? 'acreedor'}
-                onChange={e => setForm(f => ({ ...f, tipo_contable: e.target.value }))}
-              >
-                <SelectOption value="acreedor">Acreedor (410)</SelectOption>
-                <SelectOption value="proveedor">Proveedor (400)</SelectOption>
-              </Select>
-
               <div className="grid gap-4" style={{ gridTemplateColumns: '1fr 180px' }}>
                 <Select label="Forma de pago" value={form.forma_pago ?? 'transferencia'} onChange={e => setForm(f => ({ ...f, forma_pago: e.target.value }))}>
                   <SelectOption value="recibo">Recibo</SelectOption>
