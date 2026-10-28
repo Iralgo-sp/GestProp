@@ -1645,6 +1645,75 @@ pub fn actualizar_gasto(id: i64, data: GastoInput, state: State<DbState>) -> Res
     })
 }
 
+/// Anula un gasto (nunca se borra directamente — regla transversal del
+/// documento de especificación: nada con efecto económico se borra
+/// físicamente, se anula). Solo se permite si no tiene pagos activos ni una
+/// repercusión ya facturada a un inquilino.
+#[tauri::command]
+pub fn anular_gasto(id: i64, motivo: Option<String>, state: State<DbState>) -> Result<(), AppError> {
+    let conn = state.0.lock().unwrap();
+    let activos: bool = conn.query_row(
+        "SELECT COUNT(*) > 0 FROM pago_asignacion WHERE gasto_id = ?1 AND anulada = 0",
+        params![id], |row| row.get(0),
+    )?;
+    if activos {
+        return Err(AppError {
+            codigo:  "EN_USO".into(),
+            mensaje: "Este gasto tiene pagos asignados. Anúlalos primero.".into(),
+        });
+    }
+    let repercutido_facturado: bool = conn.query_row(
+        "SELECT COUNT(*) > 0 FROM gasto_repercusion WHERE gasto_id = ?1 AND estado = 'facturado'",
+        params![id], |row| row.get(0),
+    )?;
+    if repercutido_facturado {
+        return Err(AppError {
+            codigo:  "REPERCUTIDO".into(),
+            mensaje: "Este gasto está repercutido en una factura ya emitida. Elimina esa factura (o descarta la repercusión) antes de anular el gasto.".into(),
+        });
+    }
+    conn.execute(
+        "UPDATE gasto SET estado = 'anulado', motivo_anulacion = ?2,
+             modificado_en = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id = ?1",
+        params![id, motivo],
+    )?;
+    Ok(())
+}
+
+/// Borrado definitivo de un gasto ya anulado — rompe su rastro de
+/// auditoría, por eso solo se permite si está en estado 'anulado'.
+#[tauri::command]
+pub fn eliminar_gasto(id: i64, state: State<DbState>) -> Result<(), AppError> {
+    let mut conn = state.0.lock().unwrap();
+    let estado: String = conn.query_row(
+        "SELECT estado FROM gasto WHERE id = ?1", params![id], |row| row.get(0),
+    )?;
+    if estado != "anulado" {
+        return Err(AppError {
+            codigo:  "GASTO_NO_ANULADO".into(),
+            mensaje: "Solo se pueden eliminar definitivamente gastos anulados. Anúlalo primero.".into(),
+        });
+    }
+    let pago_ids: Vec<i64> = {
+        let mut stmt = conn.prepare("SELECT DISTINCT pago_id FROM pago_asignacion WHERE gasto_id = ?1")?;
+        let rows = stmt.query_map(params![id], |r| r.get(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        rows
+    };
+    let tx = conn.transaction()?;
+    tx.execute("DELETE FROM pago_asignacion WHERE gasto_id = ?1", params![id])?;
+    tx.execute("DELETE FROM gasto_imputacion WHERE gasto_id = ?1", params![id])?;
+    tx.execute("DELETE FROM gasto_repercusion WHERE gasto_id = ?1", params![id])?;
+    tx.execute("DELETE FROM documento_vinculo WHERE entidad_tipo = 'gasto' AND entidad_id = ?1", params![id])?;
+    tx.execute("DELETE FROM gasto_linea WHERE gasto_id = ?1", params![id])?;
+    tx.execute("DELETE FROM gasto WHERE id = ?1", params![id])?;
+    for pago_id in pago_ids {
+        recalcular_estado_pago(&tx, pago_id)?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
 // ── Pagos a proveedores ────────────────────────────────────────
 
 #[derive(Debug, Serialize)]
@@ -1774,6 +1843,29 @@ pub fn anular_pago(id: i64, motivo: Option<String>, state: State<DbState>) -> Re
          WHERE id = ?1",
         params![id, motivo],
     )?;
+    Ok(())
+}
+
+/// Borrado definitivo de un pago ya anulado — rompe su rastro de
+/// auditoría, por eso solo se permite si está en estado 'anulado' (nunca
+/// sobre uno vigente). Simétrico a `eliminar_cobro`.
+#[tauri::command]
+pub fn eliminar_pago(id: i64, state: State<DbState>) -> Result<(), AppError> {
+    let mut conn = state.0.lock().unwrap();
+    let estado: String = conn.query_row(
+        "SELECT estado FROM pago WHERE id = ?1", params![id], |row| row.get(0),
+    )?;
+    if estado != "anulado" {
+        return Err(AppError {
+            codigo:  "PAGO_NO_ANULADO".into(),
+            mensaje: "Solo se pueden eliminar definitivamente pagos anulados. Anúlalo primero.".into(),
+        });
+    }
+    let tx = conn.transaction()?;
+    tx.execute("DELETE FROM pago_asignacion WHERE pago_id = ?1", params![id])?;
+    tx.execute("DELETE FROM documento_vinculo WHERE entidad_tipo = 'pago' AND entidad_id = ?1", params![id])?;
+    tx.execute("DELETE FROM pago WHERE id = ?1", params![id])?;
+    tx.commit()?;
     Ok(())
 }
 

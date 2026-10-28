@@ -1,7 +1,7 @@
 ﻿import { useEffect, useState, useCallback } from 'react';
 import {
   Plus, ArrowUpCircle, Search, CalendarClock, CheckCircle2, Clock, XCircle, Pause, Play, Flag, Trash2,
-  Paperclip, FileText, ExternalLink, Pencil,
+  Paperclip, FileText, ExternalLink, Pencil, Ban,
 } from 'lucide-react';
 import { PageHeader }  from '@/components/layout/PageHeader';
 import { Button }      from '@/components/ui/button';
@@ -154,6 +154,23 @@ export function GastosPage() {
       await message(err?.mensaje ?? String(err), { title: 'No se pudo cargar el gasto', kind: 'error' });
       setDialogOpen(false);
     }
+  }
+
+  async function handleAnular(g: GastoListItem) {
+    const ok = await confirm(`¿Anular el gasto "${g.codigo}"? Esta acción no se puede deshacer.`, { title: 'Anular gasto', kind: 'warning' });
+    if (!ok) return;
+    try { await api.anular(g.id); await load(); }
+    catch (e: any) { await message(e?.mensaje ?? String(e), { title: 'No se puede anular', kind: 'error' }); }
+  }
+
+  async function handleEliminar(g: GastoListItem) {
+    const ok = await confirm(
+      `¿Eliminar definitivamente el gasto anulado "${g.codigo}"? Se perderá su rastro de auditoría. Esta acción no se puede deshacer.`,
+      { title: 'Eliminar gasto', kind: 'warning' },
+    );
+    if (!ok) return;
+    try { await api.eliminar(g.id); await load(); }
+    catch (e: any) { await message(e?.mensaje ?? String(e), { title: 'No se pudo eliminar', kind: 'error' }); }
   }
 
   async function handleSave() {
@@ -337,16 +354,33 @@ export function GastosPage() {
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-1">
-                          <button onClick={e => { e.stopPropagation(); openEdit(g); }}
-                            title="Editar gasto"
-                            className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#58a6ff]/10 hover:text-[#58a6ff]">
-                            <Pencil size={14} />
-                          </button>
-                          <button onClick={e => { e.stopPropagation(); openDocsDialog(g); }}
-                            title="Documentos adjuntos"
-                            className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#58a6ff]/10 hover:text-[#58a6ff]">
-                            <Paperclip size={15} />
-                          </button>
+                          {g.estado !== 'anulado' ? (
+                            <>
+                              <button onClick={e => { e.stopPropagation(); openEdit(g); }}
+                                title="Editar gasto"
+                                className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#58a6ff]/10 hover:text-[#58a6ff]">
+                                <Pencil size={14} />
+                              </button>
+                              <button onClick={e => { e.stopPropagation(); openDocsDialog(g); }}
+                                title="Documentos adjuntos"
+                                className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#58a6ff]/10 hover:text-[#58a6ff]">
+                                <Paperclip size={15} />
+                              </button>
+                              {g.pagado === 0 && (
+                                <button onClick={e => { e.stopPropagation(); handleAnular(g); }}
+                                  title="Anular"
+                                  className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
+                                  <Ban size={15} />
+                                </button>
+                              )}
+                            </>
+                          ) : (
+                            <button onClick={e => { e.stopPropagation(); handleEliminar(g); }}
+                              title="Eliminar definitivamente"
+                              className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
+                              <Trash2 size={15} />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

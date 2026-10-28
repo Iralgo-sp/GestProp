@@ -6,6 +6,7 @@ pub struct DbState(pub Mutex<Connection>);
 
 const MIGRATIONS: &[(&str, &str)] = &[
     ("V01__schema", include_str!("../../migrations/V01__schema.sql")),
+    ("V02__gasto_anulacion", include_str!("../../migrations/V02__gasto_anulacion.sql")),
 ];
 
 pub fn abrir(ruta: &Path) -> Result<Connection> {

@@ -435,6 +435,8 @@ export const gastos = {
   registrar: (data: GastoRegistrarInput)  => invoke<GastoListItem>('registrar_gasto', { data }),
   obtener:   (id: number)                 => invoke<GastoDetalle>('obtener_gasto', { id }),
   actualizar:(id: number, data: GastoRegistrarInput) => invoke<GastoListItem>('actualizar_gasto', { id, data }),
+  anular:    (id: number, motivo?: string) => invoke<void>('anular_gasto', { id, motivo: motivo ?? null }),
+  eliminar:  (id: number)                  => invoke<void>('eliminar_gasto', { id }),
 };
 
 // ── Pagos ─────────────────────────────────────────────────────
@@ -497,6 +499,7 @@ export const pagos = {
   registrar: (data: PagoRegistrarInput)  => invoke<PagoListItem>('registrar_pago', { data }),
   obtener:   (id: number)                     => invoke<PagoListItem>('obtener_pago', { id }),
   anular:    (id: number, motivo?: string)    => invoke<void>('anular_pago', { id, motivo: motivo ?? null }),
+  eliminar:  (id: number)                     => invoke<void>('eliminar_pago', { id }),
   asignaciones: (pagoId: number)              => invoke<PagoAsignacionItem[]>('listar_asignaciones_pago', { pagoId }),
   asignar:   (data: AsignarPagoInput)         => invoke<void>('asignar_pago', { data }),
   anular_asignacion: (id: number, motivo?: string) => invoke<void>('anular_asignacion_pago', { id, motivo: motivo ?? null }),

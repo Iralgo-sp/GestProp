@@ -130,6 +130,16 @@ export function PagosPage() {
     catch (e: any) { await message(e?.mensaje ?? String(e), { title: 'No se puede anular', kind: 'error' }); }
   }
 
+  async function handleEliminar(p: PagoListItem) {
+    const ok = await confirm(
+      `¿Eliminar definitivamente el pago anulado "${p.codigo}"? Se perderá su rastro de auditoría. Esta acción no se puede deshacer.`,
+      { title: 'Eliminar pago', kind: 'warning' },
+    );
+    if (!ok) return;
+    try { await api.eliminar(p.id); await load(); }
+    catch (e: any) { await message(e?.mensaje ?? String(e), { title: 'No se pudo eliminar', kind: 'error' }); }
+  }
+
   const filtered = items.filter(i => {
     const q = search.toLowerCase();
     return !q || i.codigo.toLowerCase().includes(q) || (i.referencia ?? '').toLowerCase().includes(q);
@@ -267,7 +277,7 @@ export function PagosPage() {
                         </td>
                         <td className="px-8 py-3">
                           <div className="flex items-center gap-1.5">
-                            {p.estado !== 'anulado' && (
+                            {p.estado !== 'anulado' ? (
                               <>
                                 <AsignarPagoBtn pago={p} onDone={load} />
                                 {p.estado === 'sin_asignar' && (
@@ -276,6 +286,10 @@ export function PagosPage() {
                                   </button>
                                 )}
                               </>
+                            ) : (
+                              <button onClick={() => handleEliminar(p)} title="Eliminar definitivamente" className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
+                                <Trash2 size={15} />
+                              </button>
                             )}
                           </div>
                         </td>
