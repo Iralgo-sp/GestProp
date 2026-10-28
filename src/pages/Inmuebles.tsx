@@ -293,7 +293,8 @@ export function InmueblesPage() {
         </div>
 
         {/* Filtro estado */}
-        <div className="flex items-center gap-1.5 text-[15px]">
+        <div className="h-5 w-px bg-[#30363d] mx-2 shrink-0" />
+        <div className="flex items-center gap-3 text-[15px]">
           <Filter size={14} className="text-[#484f58]" />
           {([
             ['todos', 'Todos'],
@@ -304,7 +305,7 @@ export function InmueblesPage() {
             <button
               key={key}
               onClick={() => setFiltroEstado(key)}
-              className={`px-2 py-1 rounded text-[15px] transition-colors ${
+              className={`px-2.5 py-1 rounded text-[15px] transition-colors ${
                 filtroEstado === key
                   ? 'bg-[#1f6feb]/20 text-[#58a6ff]'
                   : 'text-[#8b949e] hover:text-[#e6edf3]'
@@ -313,9 +314,10 @@ export function InmueblesPage() {
               {label} <span className="text-[13px] opacity-70">({counts[key as keyof typeof counts] ?? 0})</span>
             </button>
           ))}
+          <div className="h-5 w-px bg-[#30363d] mx-2 shrink-0" />
           <button
             onClick={() => setFiltroEstado('archivado')}
-            className={`px-2 py-1 rounded text-[15px] transition-colors ${
+            className={`px-2.5 py-1 rounded text-[15px] transition-colors ${
               filtroEstado === 'archivado'
                 ? 'bg-[#1f6feb]/20 text-[#58a6ff]'
                 : 'text-[#8b949e] hover:text-[#e6edf3]'

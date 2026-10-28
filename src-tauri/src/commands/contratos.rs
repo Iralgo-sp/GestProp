@@ -66,9 +66,6 @@ pub struct ContratoDetalle {
     /// usa la predeterminada del titular (permite que distintos inquilinos
     /// paguen en cuentas distintas del mismo propietario).
     pub cuenta_bancaria_id:        Option<i64>,
-    /// Cuenta de ingresos por defecto para las facturas de este contrato (grupo 7).
-    /// Si es None, se usa la cuenta 752 genérica del plan de cuentas.
-    pub cuenta_ingresos_id:        Option<i64>,
     /// false si el contrato ya tiene facturas emitidas (no borrador): en ese caso
     /// tipo/inmueble/arrendatario/fecha_inicio/renta/iva quedan bloqueados para no
     /// afectar retroactivamente a documentos ya creados.
@@ -106,6 +103,7 @@ pub struct ContratoBasicoInput {
     pub tipo_documento_fiscal: String, // 'recibo' | 'factura'
     pub iva_defecto:        Option<i64>,    // centésimas
     pub retencion_defecto:  Option<i64>,    // centésimas
+    pub cuenta_bancaria_id: Option<i64>,
     pub notas:              Option<String>,
 }
 
@@ -237,7 +235,6 @@ pub fn obtener_contrato(id: i64, state: State<DbState>) -> Result<ContratoDetall
                 (SELECT cc.importe FROM contrato_condicion cc
                  WHERE cc.contrato_id = c.id AND cc.concepto = 'renta' ORDER BY cc.fecha_efecto DESC LIMIT 1),
                 c.cuenta_bancaria_id,
-                c.cuenta_ingresos_id,
                 NOT EXISTS (SELECT 1 FROM factura f WHERE f.contrato_id = c.id AND f.estado != 'borrador')
          FROM contrato c WHERE c.id = ?1",
         params![id],
@@ -269,8 +266,7 @@ pub fn obtener_contrato(id: i64, state: State<DbState>) -> Result<ContratoDetall
             arrendatario_id:       row.get(22)?,
             renta_importe:         row.get(23)?,
             cuenta_bancaria_id:    row.get(24)?,
-            cuenta_ingresos_id:    row.get(25)?,
-            editable_completo:     row.get(26)?,
+            editable_completo:     row.get(25)?,
         }),
     ).map_err(AppError::from)?;
 
@@ -300,8 +296,9 @@ pub fn crear_contrato_basico(data: ContratoBasicoInput, state: State<DbState>) -
     conn.execute(
         "INSERT INTO contrato (codigo, tipo, fecha_inicio, fecha_fin_prevista,
              estado, modalidad_factura, dia_vencimiento, plazo_pago_dias,
-             forma_pago, prorratear_primer_mes, tipo_documento_fiscal, iva_defecto, retencion_defecto, notas)
-         VALUES (?1,?2,?3,?4,'pendiente_inicio','conjunta',?5,?6,?7,0,?8,?9,?10,?11)",
+             forma_pago, prorratear_primer_mes, tipo_documento_fiscal, iva_defecto, retencion_defecto,
+             cuenta_bancaria_id, notas)
+         VALUES (?1,?2,?3,?4,'pendiente_inicio','conjunta',?5,?6,?7,0,?8,?9,?10,?11,?12)",
         params![
             codigo, data.tipo, data.fecha_inicio, data.fecha_fin_prevista,
             data.dia_vencimiento.unwrap_or(5),
@@ -309,6 +306,7 @@ pub fn crear_contrato_basico(data: ContratoBasicoInput, state: State<DbState>) -
             data.forma_pago.unwrap_or_else(|| "transferencia".into()),
             data.tipo_documento_fiscal,
             iva_defecto, retencion_defecto,
+            data.cuenta_bancaria_id,
             data.notas,
         ],
     )?;
@@ -385,7 +383,6 @@ pub fn crear_contrato_basico(data: ContratoBasicoInput, state: State<DbState>) -
             arrendatario_id:       Some(data.arrendatario_id),
             renta_importe:         Some(data.renta_importe),
             cuenta_bancaria_id:    None,
-            cuenta_ingresos_id:    None,
             editable_completo:     true,
         }),
     ).map_err(AppError::from)
@@ -416,7 +413,6 @@ pub struct ContratoBasicoUpdate {
     pub iva_defecto:        i64,   // centésimas
     pub retencion_defecto:  i64,   // centésimas
     pub cuenta_bancaria_id:  Option<i64>,
-    pub cuenta_ingresos_id:  Option<i64>,
     pub notas:               Option<String>,
 }
 
@@ -447,11 +443,10 @@ pub fn actualizar_contrato_basico(id: i64, data: ContratoBasicoUpdate, state: St
                  plazo_pago_dias    = ?4,
                  forma_pago         = ?5,
                  cuenta_bancaria_id = ?6,
-                 cuenta_ingresos_id = ?7,
-                 notas              = ?8,
+                 notas              = ?7,
                  modificado_en      = strftime('%Y-%m-%dT%H:%M:%fZ','now')
              WHERE id = ?1",
-            params![id, data.fecha_fin_prevista, data.dia_vencimiento, data.plazo_pago_dias, data.forma_pago, data.cuenta_bancaria_id, data.cuenta_ingresos_id, data.notas],
+            params![id, data.fecha_fin_prevista, data.dia_vencimiento, data.plazo_pago_dias, data.forma_pago, data.cuenta_bancaria_id, data.notas],
         )?;
         // Los inmuebles accesorios no afectan a lo ya facturado (la factura solo
         // referencia al principal), así que sí se pueden añadir/quitar siempre,
@@ -481,14 +476,13 @@ pub fn actualizar_contrato_basico(id: i64, data: ContratoBasicoUpdate, state: St
              iva_defecto           = ?9,
              retencion_defecto     = ?10,
              cuenta_bancaria_id    = ?11,
-             cuenta_ingresos_id    = ?12,
-             notas                 = ?13,
+             notas                 = ?12,
              modificado_en         = strftime('%Y-%m-%dT%H:%M:%fZ','now')
          WHERE id = ?1",
         params![
             id, data.tipo, data.fecha_inicio, data.fecha_fin_prevista,
             data.dia_vencimiento, data.plazo_pago_dias, data.forma_pago,
-            data.tipo_documento_fiscal, iva_defecto, retencion_defecto, data.cuenta_bancaria_id, data.cuenta_ingresos_id, data.notas,
+            data.tipo_documento_fiscal, iva_defecto, retencion_defecto, data.cuenta_bancaria_id, data.notas,
         ],
     )?;
 

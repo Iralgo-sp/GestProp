@@ -88,6 +88,7 @@ export interface ContratoBasicoInput {
   tipo_documento_fiscal: string; // 'recibo' | 'factura'
   iva_defecto?:       number; // centésimas
   retencion_defecto?: number; // centésimas
+  cuenta_bancaria_id?: number | null;
   notas?:             string | null;
 }
 

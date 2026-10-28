@@ -36,7 +36,6 @@ pub struct Titular {
     pub idioma:            String,
     pub plazo_pago_dias:   i64,
     pub carpeta_documentos: Option<String>,
-    pub contabilidad_activa: bool,
     pub estado:            String,
     pub notas:             Option<String>,
     pub creado_en:         String,
@@ -90,12 +89,11 @@ fn map_titular(row: &rusqlite::Row) -> rusqlite::Result<Titular> {
         idioma:            row.get(18)?,
         plazo_pago_dias:   row.get(19)?,
         carpeta_documentos: row.get(20)?,
-        contabilidad_activa: row.get(21)?,
-        estado:            row.get(22)?,
-        notas:             row.get(23)?,
-        creado_en:         row.get(24)?,
-        modificado_en:     row.get(25)?,
-        archivado_en:      row.get(26)?,
+        estado:            row.get(21)?,
+        notas:             row.get(22)?,
+        creado_en:         row.get(23)?,
+        modificado_en:     row.get(24)?,
+        archivado_en:      row.get(25)?,
     })
 }
 
@@ -103,7 +101,7 @@ const SELECT_COLS: &str =
     "id, codigo, tipo_persona, nombre, nif, nombre_comercial, telefono, email,
      direccion, cp, municipio, provincia, domicilio_fiscal, pais_residencia,
      regimen_iva, deducibilidad_iva, email_facturacion, logotipo_ruta, idioma,
-     plazo_pago_dias, carpeta_documentos, contabilidad_activa, estado, notas,
+     plazo_pago_dias, carpeta_documentos, estado, notas,
      creado_en, modificado_en, archivado_en";
 
 #[tauri::command]

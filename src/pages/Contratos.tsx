@@ -20,7 +20,7 @@ import type { Inmueble, Arrendatario } from '@/types';
 import { useTitular } from '@/context/TitularContext';
 import { useSort } from '@/hooks/useSort';
 import { SortTh } from '@/components/ui/SortTh';
-import { eur, eurMc, finDeMes, fDate } from '@/lib/utils';
+import { eur, eurMc, finDeMes, fDate, formatIban } from '@/lib/utils';
 import { DocumentosBtn } from '@/components/ui/documentos-panel';
 
 // ── Tipos locales (del backend económico simplificado) ────────
@@ -211,6 +211,7 @@ export function ContratosPage() {
   const [saving, setSaving]         = useState(false);
   const [inmueblesList, setInmueblesList] = useState<Inmueble[]>([]);
   const [arrList, setArrList]            = useState<Arrendatario[]>([]);
+  const [cuentasList, setCuentasList]    = useState<CuentaBancaria[]>([]);
 
   const [form, setForm] = useState({
     tipo:               'vivienda_habitual',
@@ -227,6 +228,7 @@ export function ContratosPage() {
     tipo_documento_fiscal: 'recibo',
     iva_pct:            '0',
     retencion_pct:      '0',
+    cuenta_bancaria_id: '',
     notas:              '',
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -242,15 +244,20 @@ export function ContratosPage() {
   useEffect(() => { load(); }, [load]);
 
   function openNew() {
-    Promise.all([apiInm.listar(activoId), apiArr.listar()]).then(([inm, arr]) => {
-      setInmueblesList(inm.filter(i => i.estado_ocupacion === 'disponible' || i.estado_ocupacion === 'reservado'));
-      setArrList(arr.filter(a => a.estado === 'activo'));
+    Promise.all([
+      apiInm.listar(activoId),
+      apiArr.listar(),
+      activoId ? apiCuentas.listar(activoId) : Promise.resolve([]),
+    ]).then(([inm, arr, cuentas]) => {
+      setInmueblesList((inm as Inmueble[]).filter(i => i.estado_ocupacion === 'disponible' || i.estado_ocupacion === 'reservado'));
+      setArrList((arr as typeof arrList).filter(a => a.estado === 'activo'));
+      setCuentasList(cuentas as CuentaBancaria[]);
     });
     setForm({
       tipo: 'vivienda_habitual', fecha_inicio: '', fecha_fin_prevista: '',
       inmueble_id: '', inmuebles_adicionales: [], reparto: {}, arrendatario_id: '', renta_euros: '',
       dia_vencimiento: '5', plazo_pago_dias: '7', forma_pago: 'transferencia',
-      tipo_documento_fiscal: 'recibo', iva_pct: '0', retencion_pct: '0', notas: '',
+      tipo_documento_fiscal: 'recibo', iva_pct: '0', retencion_pct: '0', cuenta_bancaria_id: '', notas: '',
     });
     setErrors({});
     setSaveError(null);
@@ -287,6 +294,7 @@ export function ContratosPage() {
         tipo_documento_fiscal: form.tipo_documento_fiscal,
         iva_defecto:        Math.round(parseFloat(form.iva_pct) * 100),
         retencion_defecto:  Math.round(parseFloat(form.retencion_pct || '0') * 100),
+        cuenta_bancaria_id: form.cuenta_bancaria_id ? Number(form.cuenta_bancaria_id) : null,
         notas:              form.notas || null,
       };
       await api.crear_basico(input);
@@ -507,6 +515,16 @@ export function ContratosPage() {
                 <Input label="Día de vencimiento" type="number" min="1" max="28"
                   value={form.dia_vencimiento}
                   onChange={e => setForm(f => ({ ...f, dia_vencimiento: e.target.value }))} />
+
+                {cuentasList.length > 0 && (
+                  <Select label="Cuenta de cobro" value={form.cuenta_bancaria_id}
+                    onChange={e => setForm(f => ({ ...f, cuenta_bancaria_id: e.target.value }))}>
+                    <option value="">— Cuenta predeterminada del titular —</option>
+                    {cuentasList.map(c => (
+                      <SelectOption key={c.id} value={String(c.id)}>{c.alias} — {formatIban(c.iban)}</SelectOption>
+                    ))}
+                  </Select>
+                )}
               </div>
             </div>
           </div>
@@ -981,7 +999,7 @@ function EditarContratoBtn({ item, onDone }: { item: ContratoItem; onDone: () =>
                       onChange={e => setForm(f => ({ ...f, cuenta_bancaria_id: e.target.value }))}>
                       <option value="">— Cuenta predeterminada del titular —</option>
                       {cuentasList.map(c => (
-                        <SelectOption key={c.id} value={String(c.id)}>{c.alias} — {c.iban}</SelectOption>
+                        <SelectOption key={c.id} value={String(c.id)}>{c.alias} — {formatIban(c.iban)}</SelectOption>
                       ))}
                     </Select>
                   </div>

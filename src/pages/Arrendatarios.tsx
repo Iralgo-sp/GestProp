@@ -8,14 +8,10 @@ import { Input, Textarea } from '@/components/ui/input';
 import { Select, SelectOption } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/ui/dialog';
 import { confirm, message } from '@/components/ui/confirm-dialog';
-import {
-  arrendatarios as api, cuentas as apiCuentasBancarias,
-  type CuentaBancaria,
-} from '@/api';
-import { cleanNif, formatNif, cleanIban, formatIban } from '@/lib/utils';
-import { tipoDocumento, validarNif, validarCif, validarIban } from '@/lib/validaciones';
+import { arrendatarios as api } from '@/api';
+import { cleanNif, formatNif } from '@/lib/utils';
+import { tipoDocumento, validarNif, validarCif } from '@/lib/validaciones';
 import { DocumentosBtn } from '@/components/ui/documentos-panel';
-import { useTitular } from '@/context/TitularContext';
 import { useSort } from '@/hooks/useSort';
 import { SortTh } from '@/components/ui/SortTh';
 import { abrirEnVentana } from '@/lib/popout';
@@ -31,7 +27,6 @@ const BLANK: Partial<Omit<Arrendatario,'id'|'codigo'|'creado_en'|'modificado_en'
 };
 
 export function ArrendatariosPage() {
-  const { activoId, activo } = useTitular();
   const [items, setItems]       = useState<Arrendatario[]>([]);
   const [loading, setLoading]   = useState(true);
   const [search, setSearch]     = useState('');
@@ -41,11 +36,6 @@ export function ArrendatariosPage() {
   const [saving, setSaving]         = useState(false);
   const [form, setForm]             = useState<typeof BLANK>(BLANK);
   const [errors, setErrors]         = useState<Record<string,string>>({});
-
-  // ── Cuenta bancaria propia (para cobrar por transferencia), por titular activo ──
-  const [cuentasBancarias, setCuentasBancarias] = useState<CuentaBancaria[]>([]);
-  const [cuentaBancariaId, setCuentaBancariaId] = useState<number | null>(null);
-  const [cuentaBancariaCargando, setCuentaBancariaCargando] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -71,27 +61,12 @@ export function ArrendatariosPage() {
     setForm(BLANK);
     setErrors({});
     setTab('general');
-    setCuentaBancariaId(null); setCuentasBancarias([]);
     setDialogOpen(true);
   }
 
   async function openEdit(a: Arrendatario) {
     setEditing(a);
     setTab('general');
-    if (activoId) {
-      setCuentaBancariaCargando(true);
-      try {
-        const [bancarias, actual] = await Promise.all([
-          apiCuentasBancarias.listar(activoId),
-          api.obtenerCuentaBancaria(a.id, activoId),
-        ]);
-        setCuentasBancarias(bancarias);
-        setCuentaBancariaId(actual?.cuenta_bancaria_id ?? null);
-      } catch (e) { console.error(e); }
-      finally { setCuentaBancariaCargando(false); }
-    } else {
-      setCuentasBancarias([]); setCuentaBancariaId(null);
-    }
     setForm({
       tipo_persona: a.tipo_persona as 'fisica'|'juridica',
       nombre: a.nombre,
@@ -108,7 +83,6 @@ export function ArrendatariosPage() {
       idioma: a.idioma,
       email_facturacion: a.email_facturacion ?? undefined,
       forma_pago: a.forma_pago,
-      iban: a.iban ?? undefined,
       iva_defecto: a.iva_defecto ?? undefined,
       retencion_defecto: a.retencion_defecto ?? undefined,
       notas: a.notas ?? undefined,
@@ -135,9 +109,6 @@ export function ArrendatariosPage() {
         e.nif = 'CIF inválido: el carácter de control no coincide';
       }
     }
-    if (form.forma_pago === 'recibo' && form.iban?.trim() && !validarIban(form.iban)) {
-      e.iban = 'Este IBAN no es válido — revisa que esté bien escrito.';
-    }
     return e;
   }
 
@@ -163,7 +134,7 @@ export function ArrendatariosPage() {
         idioma: form.idioma ?? 'es',
         email_facturacion: form.email_facturacion?.trim() || null,
         forma_pago: form.forma_pago ?? 'transferencia',
-        iban: form.iban ? cleanIban(form.iban) || null : null,
+        iban: null,
         iva_defecto: form.iva_defecto ?? null,
         retencion_defecto: form.retencion_defecto ?? null,
         estado: 'activo' as const,
@@ -176,14 +147,6 @@ export function ArrendatariosPage() {
       await load();
     } catch (err) { console.error(err); }
     finally { setSaving(false); }
-  }
-
-  async function handleCuentaBancariaChange(valor: string) {
-    if (!editing || !activoId) return;
-    const cuentaId = valor ? Number(valor) : null;
-    setCuentaBancariaId(cuentaId);
-    try { await api.guardarCuentaBancaria(editing.id, activoId, cuentaId); }
-    catch (e: any) { await message(e?.mensaje ?? String(e), { title: 'No se pudo guardar', kind: 'error' }); }
   }
 
   async function handleArchivar(a: Arrendatario) {
@@ -406,29 +369,6 @@ export function ArrendatariosPage() {
                 }}
                 placeholder="19"
               />
-
-              {form.forma_pago === 'recibo' && (
-                <Input label="IBAN del arrendatario" value={formatIban(form.iban)} onChange={e => setForm(f => ({ ...f, iban: cleanIban(e.target.value) }))} placeholder="ES00 0000 0000 0000 0000 0000" className="font-mono" error={errors.iban} />
-              )}
-              {form.forma_pago === 'transferencia' && (
-                !editing ? (
-                  <p className="text-[14px] text-[#484f58]">Guarda el arrendatario primero para indicar a cuál de tus cuentas te ingresa.</p>
-                ) : !activoId ? (
-                  <p className="text-[14px] text-[#484f58]">Selecciona un titular para indicar a cuál de tus cuentas te ingresa este arrendatario.</p>
-                ) : (
-                  <Select
-                    label={`A cuál de tus cuentas te ingresa (${activo?.nombre})`}
-                    value={cuentaBancariaId !== null ? String(cuentaBancariaId) : ''}
-                    onChange={e => handleCuentaBancariaChange(e.target.value)}
-                    disabled={cuentaBancariaCargando}
-                  >
-                    <SelectOption value="">— Selecciona —</SelectOption>
-                    {cuentasBancarias.map(cb => (
-                      <SelectOption key={cb.id} value={String(cb.id)}>{cb.alias} — {formatIban(cb.iban)}</SelectOption>
-                    ))}
-                  </Select>
-                )
-              )}
 
             </div>
           </div>

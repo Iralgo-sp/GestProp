@@ -74,6 +74,11 @@ export function DocumentosBtn({ entidadTipo, entidadId }: Props) {
 
   useEffect(() => { cargar(); }, [cargar]);
 
+  // Carga silenciosa al montar para mostrar el conteo en el botón sin abrir el panel
+  useEffect(() => {
+    documentos.listar_entidad(entidadTipo, entidadId).then(setDocs).catch(() => {});
+  }, [entidadTipo, entidadId]);
+
   function abrirPanel() { setOpen(true); setVista('lista'); setError(null); }
 
   function cerrar() {

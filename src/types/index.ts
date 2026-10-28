@@ -30,7 +30,6 @@ export interface Titular {
   idioma:            string;
   plazo_pago_dias:   number;
   carpeta_documentos: string | null;
-  contabilidad_activa: boolean;
   estado:            EstadoArchivo;
   notas:             string | null;
   creado_en:         string;
@@ -38,7 +37,7 @@ export interface Titular {
   archivado_en:      string | null;
 }
 
-export type TitularInput = Omit<Titular, 'id' | 'codigo' | 'creado_en' | 'modificado_en' | 'contabilidad_activa'>;
+export type TitularInput = Omit<Titular, 'id' | 'codigo' | 'creado_en' | 'modificado_en'>;
 
 // ── Inmueble ─────────────────────────────────────────────────
 
