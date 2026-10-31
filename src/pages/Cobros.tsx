@@ -122,7 +122,7 @@ export function CobrosPage() {
                 <table className="w-full text-[16px]">
                   <thead>
                     <tr className="border-b border-[#30363d] text-left">
-                      {(['Número','Vencimiento','Inmueble / Arrendatario','Importe','Pendiente',''] as const).map((h, i) => {
+                      {(['Número','Vencimiento','Arrendatario','Importe','Pendiente',''] as const).map((h, i) => {
                         const keys = ['numero_completo','fecha_vencimiento','arrendatario_nombre','total','pendiente',null];
                         return <SortTh key={h||'actions'} label={h} sortKey={keys[i]} current={sfFact} dir={sdFact} onSort={osFact}
                           className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]"
@@ -139,7 +139,6 @@ export function CobrosPage() {
                           <td className="px-8 py-3" style={{ paddingLeft: '32px' }}><span className="font-mono text-[15px] text-[#e6edf3] font-medium">{f.numero_completo ?? f.codigo}</span></td>
                           <td className={`px-8 py-3 ${vencida ? 'text-[#f85149]' : 'text-[#8b949e]'}`}>{fDate(f.fecha_vencimiento)}</td>
                           <td className="px-8 py-3">
-                            {f.inmueble_direccion && <p className="text-[14px] text-[#484f58]">{f.inmueble_direccion}</p>}
                             <p className="text-[#e6edf3]">{f.arrendatario_nombre ?? '—'}</p>
                           </td>
                           <td className="px-8 py-3 tabular-nums text-[#8b949e]">{eur(f.total)}</td>

@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   Building2, Receipt, ArrowDownToLine, ArrowUpFromLine,
   RotateCcw, CalendarClock, Clock, ClipboardList,
-  Plus, TrendingDown, TrendingUp,
+  Plus, TrendingDown, TrendingUp, ChevronLeft, ChevronRight,
 } from 'lucide-react';
 
 import { PageHeader }  from '@/components/layout/PageHeader';
@@ -14,7 +14,7 @@ import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/u
 import {
   dashboard, type ResumenDashboard, type ResumenPeriodo,
   inmuebles as apiInm, facturas as apiFac, gastos as apiGas,
-  type FacturaListItem, type GastoListItem,
+  informes, type FacturaListItem, type GastoListItem, type InformeIrpfInmueble,
 } from '@/api';
 import type { Inmueble } from '@/types';
 import { eur }         from '@/lib/utils';
@@ -56,6 +56,7 @@ export function DashboardPage() {
   const [data, setData]       = useState<ResumenDashboard>(EMPTY);
   const [periodo, setPeriodo] = useState<ResumenPeriodo>(EMPTY_PERIODO);
   const [loading, setLoading] = useState(true);
+  const [anioGrafico, setAnioGrafico] = useState(() => new Date().getFullYear());
   const navigate = useNavigate();
   const { activoId } = useTitular();
 
@@ -227,6 +228,15 @@ export function DashboardPage() {
               gastos={periodo.gastos_anno}
             />
           </div>
+        </section>
+
+        {/* ── Gráfico por inmueble ──────────────────────────── */}
+        <section style={{ marginTop: 24 }}>
+          <GraficoRentabilidad
+            titularId={activoId ?? null}
+            anio={anioGrafico}
+            onAnio={setAnioGrafico}
+          />
         </section>
 
         {/* ── Alertas ───────────────────────────────────────── */}
@@ -410,6 +420,173 @@ function PanelGrafico({ anno, ingresos, gastos }: { anno: string; ingresos: numb
           </text>
         )}
       </svg>
+    </div>
+  );
+}
+
+function GraficoRentabilidad({
+  titularId, anio, onAnio,
+}: {
+  titularId: number | null;
+  anio: number;
+  onAnio: (a: number) => void;
+}) {
+  const [datos, setDatos] = useState<InformeIrpfInmueble[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [tooltip, setTooltip] = useState<{ txt: string; x: number; y: number } | null>(null);
+  const ANNO_HOY = new Date().getFullYear();
+
+  useEffect(() => {
+    setLoading(true);
+    setDatos([]);
+    informes.irpf(titularId, anio)
+      .then(r => setDatos(r.por_inmueble.filter(i => i.inmueble_id !== null)))
+      .catch(() => setDatos([]))
+      .finally(() => setLoading(false));
+  }, [titularId, anio]);
+
+  const N = datos.length;
+  const GROUP_W = 76;
+  const BAR_W = 20;
+  const BAR_GAP = 4;
+  const CHART_H = 130;
+  const PAD_T = 10;
+  const PAD_B = 36;
+  const PAD_X = 16;
+  const svgW = Math.max(N * GROUP_W + PAD_X * 2, 260);
+  const svgH = CHART_H + PAD_T + PAD_B;
+  const maxVal = datos.length
+    ? Math.max(...datos.flatMap(d => [d.ingresos_integros, d.gastos_deducibles]), 1)
+    : 1;
+  const baseline = PAD_T + CHART_H;
+
+  function bh(val: number) {
+    return val > 0 ? Math.max((val / maxVal) * CHART_H, 2) : 0;
+  }
+
+  return (
+    <div className="rounded-lg border border-[#30363d]" style={{ background: 'var(--color-surface)' }}>
+      <div className="flex items-center justify-between px-4 pt-3 pb-2">
+        <span className="text-[13px] font-semibold uppercase tracking-widest text-[#484f58]">
+          Ingresos y gastos por inmueble
+        </span>
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1.5 text-[12px] text-[#8b949e]">
+            <span className="inline-block w-2.5 h-2.5 rounded-sm" style={{ background: '#3fb950' }} />
+            Ingresos
+            <span className="inline-block w-2.5 h-2.5 rounded-sm ml-2" style={{ background: '#f85149' }} />
+            Gastos
+          </div>
+          <div className="flex items-center gap-0.5">
+            <button
+              onClick={() => onAnio(anio - 1)}
+              className="flex w-6 h-6 items-center justify-center rounded text-[#8b949e] hover:bg-[#30363d] hover:text-[#e6edf3]"
+            >
+              <ChevronLeft size={14} />
+            </button>
+            <span className="text-[13px] font-semibold text-[#e6edf3] w-10 text-center tabular-nums">
+              {anio}
+            </span>
+            <button
+              onClick={() => onAnio(anio + 1)}
+              disabled={anio >= ANNO_HOY}
+              className="flex w-6 h-6 items-center justify-center rounded text-[#8b949e] hover:bg-[#30363d] hover:text-[#e6edf3] disabled:opacity-30 disabled:cursor-default"
+            >
+              <ChevronRight size={14} />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {loading ? (
+        <div className="flex items-center justify-center py-8 text-[14px] text-[#484f58]">Cargando…</div>
+      ) : N === 0 ? (
+        <div className="flex items-center justify-center py-8 text-[14px] text-[#484f58]">
+          Sin datos para {anio}
+        </div>
+      ) : (
+        <div className="overflow-x-auto pb-2" onMouseLeave={() => setTooltip(null)}>
+          <svg
+            width={svgW}
+            height={svgH}
+            style={{ display: 'block', minWidth: '100%' }}
+          >
+            {/* Grid lines */}
+            {[0.25, 0.5, 0.75, 1].map(pct => (
+              <line
+                key={pct}
+                x1={PAD_X} x2={svgW - PAD_X}
+                y1={baseline - pct * CHART_H} y2={baseline - pct * CHART_H}
+                stroke="#21262d" strokeWidth={1}
+              />
+            ))}
+            {/* Baseline */}
+            <line x1={PAD_X} x2={svgW - PAD_X} y1={baseline} y2={baseline} stroke="#30363d" strokeWidth={1} />
+
+            {datos.map((d, i) => {
+              const cx = PAD_X + i * GROUP_W + GROUP_W / 2;
+              const ingX = cx - BAR_W - BAR_GAP / 2;
+              const gasX = cx + BAR_GAP / 2;
+              const ingH = bh(d.ingresos_integros);
+              const gasH = bh(d.gastos_deducibles);
+              const lbl = (d.codigo || '').slice(0, 8);
+              return (
+                <g key={String(d.inmueble_id)}>
+                  <rect
+                    x={ingX} y={baseline - ingH} width={BAR_W} height={ingH}
+                    rx={2} fill="#3fb950" style={{ cursor: 'default' }}
+                    onMouseEnter={() => setTooltip({
+                      txt: `Ingresos: ${eur(d.ingresos_integros)}`,
+                      x: ingX + BAR_W / 2,
+                      y: baseline - ingH,
+                    })}
+                    onMouseLeave={() => setTooltip(null)}
+                  />
+                  <rect
+                    x={gasX} y={baseline - gasH} width={BAR_W} height={gasH}
+                    rx={2} fill="#f85149" style={{ cursor: 'default' }}
+                    onMouseEnter={() => setTooltip({
+                      txt: `Gastos: ${eur(d.gastos_deducibles)}`,
+                      x: gasX + BAR_W / 2,
+                      y: baseline - gasH,
+                    })}
+                    onMouseLeave={() => setTooltip(null)}
+                  />
+                  <text
+                    x={cx} y={baseline + 15}
+                    textAnchor="middle" fontSize="10" fill="#8b949e" fontFamily="inherit"
+                  >
+                    {lbl}
+                  </text>
+                  {d.direccion && (
+                    <text
+                      x={cx} y={baseline + 26}
+                      textAnchor="middle" fontSize="9" fill="#484f58" fontFamily="inherit"
+                    >
+                      {d.direccion.slice(0, 12)}{d.direccion.length > 12 ? '…' : ''}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
+
+            {/* Tooltip */}
+            {tooltip && (() => {
+              const TW = 130, TH = 20;
+              const tx = Math.max(PAD_X, Math.min(tooltip.x - TW / 2, svgW - PAD_X - TW));
+              const ty = Math.max(4, tooltip.y - TH - 4);
+              return (
+                <g style={{ pointerEvents: 'none' }}>
+                  <rect x={tx} y={ty} width={TW} height={TH} rx={3} fill="#0d1117" stroke="#30363d" strokeWidth={1} />
+                  <text x={tx + TW / 2} y={ty + 13} textAnchor="middle" fontSize="11" fill="#e6edf3" fontFamily="inherit">
+                    {tooltip.txt}
+                  </text>
+                </g>
+              );
+            })()}
+          </svg>
+        </div>
+      )}
     </div>
   );
 }
