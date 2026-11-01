@@ -23,6 +23,7 @@ printpdf      = "0.7"
 sha2          = "0.10"
 zip           = { version = "2", default-features = false, features = ["deflate"] }
 ureq          = { version = "2", features = ["json"] }
+lettre        = { version = "0.11", default-features = false, features = ["smtp-transport", "native-tls", "builder"] }
 
 [profile.release]
 opt-level   = "s"

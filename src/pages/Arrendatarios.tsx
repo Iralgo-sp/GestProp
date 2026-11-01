@@ -54,7 +54,7 @@ export function ArrendatariosPage() {
       (i.nif ?? '').toLowerCase().includes(q) ||
       (i.email ?? '').toLowerCase().includes(q);
   });
-  const { sorted, sortField, sortDir, onSort } = useSort(filtered);
+  const { sorted, sortField, sortDir, onSort } = useSort(filtered, 'sort:arrendatarios');
 
   function openNew() {
     setEditing(null);
@@ -208,7 +208,7 @@ export function ArrendatariosPage() {
           <EmptyState hasItems={items.length > 0} onNew={openNew} />
         ) : (
           <table className="w-full text-[16px]">
-            <thead>
+            <thead className="sticky top-0 z-10 bg-[#0d1117]">
               <tr className="border-b border-[#30363d] text-left">
                 <SortTh label="Código"   sortKey="codigo"       current={sortField} dir={sortDir} onSort={onSort} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" style={{ paddingLeft: '32px' }} />
                 <SortTh label="Nombre"   sortKey="nombre"       current={sortField} dir={sortDir} onSort={onSort} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" />

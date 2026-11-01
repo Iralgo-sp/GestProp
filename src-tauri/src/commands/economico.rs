@@ -158,6 +158,7 @@ pub struct FacturaListItem {
     pub arrendatario_id:     Option<i64>,
     pub arrendatario_nombre: Option<String>,
     pub inmueble_direccion:  Option<String>,
+    pub fecha_envio_email:   Option<String>,
 }
 
 #[tauri::command]
@@ -179,7 +180,8 @@ pub fn listar_facturas(titular_id: Option<i64>, state: State<DbState>) -> Result
                ), 0) AS pendiente,
                a.id,
                a.nombre,
-               i.direccion
+               i.direccion,
+               f.fecha_envio_email
         FROM factura f
         LEFT JOIN factura_destinatario fd ON fd.factura_id = f.id
         LEFT JOIN arrendatario a ON a.id = fd.arrendatario_id
@@ -203,6 +205,7 @@ pub fn listar_facturas(titular_id: Option<i64>, state: State<DbState>) -> Result
         arrendatario_id:     row.get(10)?,
         arrendatario_nombre: row.get(11)?,
         inmueble_direccion:  row.get(12)?,
+        fecha_envio_email:   row.get(13)?,
     }))?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }

@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from 'react';
+﻿import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Building2, Receipt, ArrowDownToLine, ArrowUpFromLine,
@@ -222,21 +222,29 @@ export function DashboardPage() {
                 )}
               />
             </div>
-            <PanelGrafico
-              anno={periodo.anno}
-              ingresos={periodo.ingresos_anno}
-              gastos={periodo.gastos_anno}
-            />
+            <div className="flex flex-col gap-4">
+              <PanelGrafico
+                anno={periodo.anno}
+                ingresos={periodo.ingresos_anno}
+                gastos={periodo.gastos_anno}
+              />
+              <div className="flex items-center justify-center gap-4 text-[11px] text-[#8b949e]">
+                <span className="flex items-center gap-1.5">
+                  <span className="inline-block w-2.5 h-2.5 rounded-sm" style={{ background: '#3fb950' }} />
+                  Ingresos
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="inline-block w-2.5 h-2.5 rounded-sm" style={{ background: '#f85149' }} />
+                  Gastos
+                </span>
+              </div>
+              <GraficoRentabilidad
+                titularId={activoId ?? null}
+                anio={anioGrafico}
+                onAnio={setAnioGrafico}
+              />
+            </div>
           </div>
-        </section>
-
-        {/* ── Gráfico por inmueble ──────────────────────────── */}
-        <section style={{ marginTop: 24 }}>
-          <GraficoRentabilidad
-            titularId={activoId ?? null}
-            anio={anioGrafico}
-            onAnio={setAnioGrafico}
-          />
         </section>
 
         {/* ── Alertas ───────────────────────────────────────── */}
@@ -436,7 +444,7 @@ function GraficoRentabilidad({
   const [tooltip, setTooltip] = useState<{ txt: string; x: number; y: number } | null>(null);
   const ANNO_HOY = new Date().getFullYear();
 
-  useEffect(() => {
+  const cargar = useCallback(() => {
     setLoading(true);
     setDatos([]);
     informes.irpf(titularId, anio)
@@ -444,6 +452,8 @@ function GraficoRentabilidad({
       .catch(() => setDatos([]))
       .finally(() => setLoading(false));
   }, [titularId, anio]);
+
+  useEffect(() => { cargar(); }, [cargar]);
 
   const N = datos.length;
   const GROUP_W = 76;
@@ -466,17 +476,19 @@ function GraficoRentabilidad({
 
   return (
     <div className="rounded-lg border border-[#30363d]" style={{ background: 'var(--color-surface)' }}>
-      <div className="flex items-center justify-between px-4 pt-3 pb-2">
-        <span className="text-[13px] font-semibold uppercase tracking-widest text-[#484f58]">
+      <div className="flex items-center justify-between px-4 pt-4 pb-2">
+        <span className="text-[11px] font-semibold uppercase tracking-widest text-[#484f58]">
           Ingresos y gastos por inmueble
         </span>
         <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1.5 text-[12px] text-[#8b949e]">
-            <span className="inline-block w-2.5 h-2.5 rounded-sm" style={{ background: '#3fb950' }} />
-            Ingresos
-            <span className="inline-block w-2.5 h-2.5 rounded-sm ml-2" style={{ background: '#f85149' }} />
-            Gastos
-          </div>
+          <button
+            onClick={cargar}
+            disabled={loading}
+            title="Actualizar"
+            className="flex w-6 h-6 items-center justify-center rounded text-[#8b949e] hover:bg-[#30363d] hover:text-[#e6edf3] disabled:opacity-30"
+          >
+            <RotateCcw size={12} className={loading ? 'animate-spin' : ''} />
+          </button>
           <div className="flex items-center gap-0.5">
             <button
               onClick={() => onAnio(anio - 1)}

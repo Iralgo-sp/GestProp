@@ -157,6 +157,9 @@ export const revisiones = {
   confirmar: (id: number, importeConfirmado: number, fechaEfecto: string) =>
     invoke<void>('confirmar_revision', { data: { id, importe_confirmado: importeConfirmado, fecha_efecto: fechaEfecto } }),
   descartar: (id: number, motivo?: string | null) => invoke<void>('descartar_revision', { id, motivo: motivo ?? null }),
+  eliminar:  (id: number) => invoke<void>('eliminar_revision', { id }),
+  actualizar: (id: number, data: { fecha_prevista: string; indice_referencia?: string | null; importe_propuesto?: number | null; motivo?: string | null }) =>
+    invoke<void>('actualizar_revision', { id, data }),
   obtener_ipc:  () => invoke<IndiceIneValor>('obtener_ipc_ine'),
   obtener_irav: () => invoke<IndiceIneValor>('obtener_irav_ine'),
 };
@@ -185,6 +188,7 @@ export interface FacturaListItem {
   arrendatario_id:     number | null;
   arrendatario_nombre: string | null;
   inmueble_direccion:  string | null;
+  fecha_envio_email:   string | null;
 }
 
 /** Forma real devuelta por obtener_factura. */
@@ -1101,6 +1105,25 @@ export const archivos = {
   listar:  ()                  => invoke<ArchivoReciente[]>('listar_archivos_recientes'),
   abrir:   (ruta: string)      => invoke<ArchivoReciente>('abrir_archivo', { ruta }),
   quitar:  (ruta: string)      => invoke<void>('quitar_archivo_reciente', { ruta }),
+};
+
+// ── Email ─────────────────────────────────────────────────────
+
+export interface ConfigEmail {
+  smtp_host:        string;
+  smtp_port:        string;
+  smtp_usuario:     string;
+  smtp_password:    string;
+  smtp_seguridad:   string; // "tls" | "starttls" | "ninguna"
+  nombre_remitente: string;
+  email_remitente:  string;
+}
+
+export const email = {
+  obtenerConfig: ()                    => invoke<ConfigEmail>('obtener_config_email'),
+  guardarConfig: (config: ConfigEmail) => invoke<void>('guardar_config_email', { config }),
+  enviarFactura: (facturaId: number)   => invoke<string>('enviar_factura_email', { facturaId }),
+  probarConfig:  ()                    => invoke<string>('probar_config_email'),
 };
 
 

@@ -3,17 +3,32 @@ import { useState, useMemo } from 'react';
 export type SortDir = 'asc' | 'desc';
 export interface SortState { field: string | null; dir: SortDir; }
 
-export function useSort<T>(data: T[]) {
-  const [field, setField] = useState<string | null>(null);
-  const [dir, setDir] = useState<SortDir>('asc');
+function readStorage(key: string): SortState {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) return JSON.parse(raw) as SortState;
+  } catch {}
+  return { field: null, dir: 'asc' };
+}
+
+function writeStorage(key: string, state: SortState) {
+  try { localStorage.setItem(key, JSON.stringify(state)); } catch {}
+}
+
+export function useSort<T>(data: T[], storageKey?: string) {
+  const initial = storageKey ? readStorage(storageKey) : { field: null, dir: 'asc' as SortDir };
+  const [field, setField] = useState<string | null>(initial.field);
+  const [dir, setDir] = useState<SortDir>(initial.dir);
 
   function onSort(f: string) {
+    let newField = f;
+    let newDir: SortDir = 'asc';
     if (field === f) {
-      setDir(d => (d === 'asc' ? 'desc' : 'asc'));
-    } else {
-      setField(f);
-      setDir('asc');
+      newDir = dir === 'asc' ? 'desc' : 'asc';
     }
+    setField(newField);
+    setDir(newDir);
+    if (storageKey) writeStorage(storageKey, { field: newField, dir: newDir });
   }
 
   const sorted = useMemo(() => {

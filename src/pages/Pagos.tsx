@@ -153,8 +153,8 @@ export function PagosPage() {
       || (g.numero_documento ?? '').toLowerCase().includes(q);
   });
 
-  const { sorted: sortedPendientes, sortField: sfPend, sortDir: sdPend, onSort: osPend } = useSort(gastosFiltrados);
-  const { sorted: sortedHistorial,  sortField: sfHist, sortDir: sdHist, onSort: osHist } = useSort(filtered);
+  const { sorted: sortedPendientes, sortField: sfPend, sortDir: sdPend, onSort: osPend } = useSort(gastosFiltrados, 'sort:pagos:pendientes');
+  const { sorted: sortedHistorial,  sortField: sfHist, sortDir: sdHist, onSort: osHist } = useSort(filtered, 'sort:pagos:historial');
 
   const totalPendienteGastos = gastosPendientes.reduce((s, g) => s + g.pendiente, 0);
 
@@ -195,7 +195,7 @@ export function PagosPage() {
                 </div>
               ) : (
                 <table className="w-full text-[16px]">
-                  <thead>
+                  <thead className="sticky top-0 z-10 bg-[#0d1117]">
                     <tr className="border-b border-[#30363d] text-left">
                       {(['Proveedor', 'Descripción / N.º doc.', 'Fecha doc.', 'Vencimiento', 'Total', 'Pendiente', ''] as const).map((h, i) => {
                         const keys = ['proveedor_nombre','descripcion','fecha_documento','fecha_vencimiento','total','pendiente',null];
@@ -245,7 +245,7 @@ export function PagosPage() {
                 <EmptyState hasItems={items.length > 0} onNew={openNew} />
               ) : (
                 <table className="w-full text-[16px]">
-                  <thead>
+                  <thead className="sticky top-0 z-10 bg-[#0d1117]">
                     <tr className="border-b border-[#30363d] text-left">
                       {(['Código', 'Fecha', 'Importe', 'Medio', 'Proveedor', 'Pendiente', 'Estado', ''] as const).map((h, i) => {
                         const keys = ['codigo','fecha','importe','medio','proveedor_nombre','pendiente','estado',null];

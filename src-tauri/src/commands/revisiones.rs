@@ -209,3 +209,65 @@ pub fn descartar_revision(id: i64, motivo: Option<String>, state: State<DbState>
     )?;
     Ok(())
 }
+
+#[tauri::command]
+pub fn eliminar_revision(id: i64, state: State<DbState>) -> Result<(), AppError> {
+    let conn = state.0.lock().unwrap();
+
+    let (estado, condicion_id): (String, Option<i64>) = conn.query_row(
+        "SELECT estado, condicion_id FROM revision_renta WHERE id = ?1",
+        params![id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+
+    if estado == "confirmada" {
+        if let Some(cond_id) = condicion_id {
+            let usada: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM factura_linea WHERE condicion_id = ?1",
+                params![cond_id],
+                |r| r.get(0),
+            ).unwrap_or(0);
+            if usada > 0 {
+                return Err(AppError {
+                    codigo:  "REVISION_EN_USO".into(),
+                    mensaje: "No se puede eliminar esta revisión: su condición de renta ya está referenciada en una o más líneas de factura.".into(),
+                });
+            }
+            conn.execute("DELETE FROM revision_renta WHERE id = ?1", params![id])?;
+            conn.execute("DELETE FROM contrato_condicion WHERE id = ?1", params![cond_id])?;
+            return Ok(());
+        }
+    }
+
+    conn.execute("DELETE FROM revision_renta WHERE id = ?1", params![id])?;
+    Ok(())
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ActualizarRevisionInput {
+    pub fecha_prevista:    String,
+    pub indice_referencia: Option<String>,
+    pub importe_propuesto: Option<i64>,
+    pub motivo:            Option<String>,
+}
+
+#[tauri::command]
+pub fn actualizar_revision(id: i64, data: ActualizarRevisionInput, state: State<DbState>) -> Result<(), AppError> {
+    let conn = state.0.lock().unwrap();
+    let estado: String = conn.query_row(
+        "SELECT estado FROM revision_renta WHERE id = ?1", params![id], |r| r.get(0),
+    )?;
+    if estado != "pendiente" {
+        return Err(AppError {
+            codigo:  "ESTADO_INVALIDO".into(),
+            mensaje: "Solo se pueden editar revisiones en estado pendiente.".into(),
+        });
+    }
+    conn.execute(
+        "UPDATE revision_renta
+         SET fecha_prevista = ?2, indice_referencia = ?3, importe_propuesto = ?4, motivo = ?5
+         WHERE id = ?1",
+        params![id, data.fecha_prevista, data.indice_referencia, data.importe_propuesto, data.motivo],
+    )?;
+    Ok(())
+}

@@ -175,6 +175,8 @@ pub fn run() {
             commands::revisiones::crear_revision,
             commands::revisiones::confirmar_revision,
             commands::revisiones::descartar_revision,
+            commands::revisiones::eliminar_revision,
+            commands::revisiones::actualizar_revision,
             commands::revisiones::obtener_ipc_ine,
             commands::revisiones::obtener_irav_ine,
             // Incidencias
@@ -199,6 +201,11 @@ pub fn run() {
             commands::backup::exportar_backup,
             commands::backup::leer_manifest_backup,
             commands::backup::importar_backup,
+            // Email
+            commands::email::obtener_config_email,
+            commands::email::guardar_config_email,
+            commands::email::probar_config_email,
+            commands::email::enviar_factura_email,
             // Utilidades
             sair_app,
         ])

@@ -1,5 +1,5 @@
 ﻿import { useEffect, useState, useCallback } from 'react';
-import { FileText, Search, Trash2, Copy, Check, PencilLine } from 'lucide-react';
+import { FileText, Search, Trash2, Copy, Check, PencilLine, Mail } from 'lucide-react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Badge }      from '@/components/ui/badge';
 import { Button }     from '@/components/ui/button';
@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/u
 import { confirm, message } from '@/components/ui/confirm-dialog';
 import {
   facturas as api,
+  email as apiEmail,
   type FacturaDetalle, type FacturaLineaItem,
 } from '@/api';
 import { eur, fDate, fMesAnio } from '@/lib/utils';
@@ -31,15 +32,17 @@ interface FacturaItem {
   total:               number; // céntimos
   pendiente:           number; // céntimos
   // joins del backend
+  arrendatario_id?:     number | null;
   arrendatario_nombre?: string | null;
   inmueble_nombre?:     string | null;
   inmueble_codigo?:     string | null;
+  fecha_envio_email?:   string | null;
 }
 
 // ── Estado badge ─────────────────────────────────────────────
 
 const ESTADO_VARIANT: Record<string, 'ok'|'warn'|'default'|'muted'|'danger'> = {
-  borrador:      'muted',
+  borrador:      'default',
   emitida:       'warn',
   cobro_parcial: 'warn',
   cobrada:       'ok',
@@ -110,6 +113,17 @@ export function FacturacionPage() {
     catch (err: any) { await message(err?.mensaje ?? String(err), { title: 'No se pudo abrir el PDF', kind: 'error' }); }
   }
 
+  async function handleEnviarEmailRow(e: React.MouseEvent, f: FacturaItem) {
+    e.stopPropagation();
+    try {
+      const dest = await apiEmail.enviarFactura(f.id);
+      await load();
+      await message(`Factura enviada a ${dest}.`, { title: 'Email enviado', kind: 'info' });
+    } catch (err: any) {
+      await message(err?.mensaje ?? String(err), { title: 'Error al enviar el email', kind: 'error' });
+    }
+  }
+
   const filtered = items.filter(i => {
     const q = search.toLowerCase();
     const matchText = !q ||
@@ -120,7 +134,7 @@ export function FacturacionPage() {
     const matchEstado = !filtroEstado || i.estado === filtroEstado;
     return matchText && matchEstado;
   });
-  const { sorted, sortField, sortDir, onSort } = useSort(filtered);
+  const { sorted, sortField, sortDir, onSort } = useSort(filtered, 'sort:facturacion');
 
   const ESTADOS = [
     { key: '',             label: 'Todas' },
@@ -165,7 +179,7 @@ export function FacturacionPage() {
           <EmptyState />
         ) : (
           <table className="w-full text-[16px]">
-            <thead>
+            <thead className="sticky top-0 z-10 bg-[#0d1117]">
               <tr className="border-b border-[#30363d] text-left">
                 {(['Número','Fecha emisión','Período','Inmueble / Arrendatario','Importe','Pendiente','Estado',''] as const).map((h, i) => {
                   const keys = ['numero_completo','fecha_emision','periodo_desde','arrendatario_nombre','total','pendiente','estado',null];
@@ -204,7 +218,11 @@ export function FacturacionPage() {
                       {f.pendiente <= 0 ? '—' : eur(f.pendiente)}
                     </td>
                     <td className="px-8 py-3" style={{ paddingLeft: '48px' }}>
-                      <Badge variant={ESTADO_VARIANT[f.estado] ?? 'muted'}>
+                      <Badge
+                        variant={ESTADO_VARIANT[f.estado] ?? 'muted'}
+                        className={f.estado === 'borrador' ? 'border-dashed' : undefined}
+                        style={f.estado === 'borrador' ? { color: '#2563eb', backgroundColor: 'rgba(37,99,235,0.1)', borderColor: 'rgba(37,99,235,0.4)' } : undefined}
+                      >
                         {ESTADO_LABEL[f.estado] ?? f.estado}
                       </Badge>
                     </td>
@@ -218,6 +236,17 @@ export function FacturacionPage() {
                           <>
                             <button onClick={e => handleAbrirPdfRow(e, f)} title="Ver PDF" className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#58a6ff]/10 hover:text-[#58a6ff]">
                               <FileText size={15} />
+                            </button>
+                            <button
+                              onClick={e => handleEnviarEmailRow(e, f)}
+                              title={f.fecha_envio_email ? `Enviado el ${fDate(f.fecha_envio_email)} · Enviar de nuevo` : 'Enviar por email'}
+                              className={`flex h-8 w-8 items-center justify-center rounded transition-colors ${
+                                f.fecha_envio_email
+                                  ? 'text-[#3fb950] hover:bg-[#3fb950]/10'
+                                  : 'text-[#8b949e] hover:bg-[#58a6ff]/10 hover:text-[#58a6ff]'
+                              }`}
+                            >
+                              <Mail size={15} />
                             </button>
                             <button onClick={e => handleEliminarRow(e, f)} title="Eliminar factura" className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
                               <Trash2 size={15} />

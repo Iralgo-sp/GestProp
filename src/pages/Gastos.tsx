@@ -265,7 +265,7 @@ export function GastosPage() {
       (i.descripcion ?? '').toLowerCase().includes(q) ||
       (i.numero_documento ?? '').toLowerCase().includes(q);
   });
-  const { sorted, sortField, sortDir, onSort } = useSort(filtered);
+  const { sorted, sortField, sortDir, onSort } = useSort(filtered, 'sort:gastos');
 
   const totalRegistrado = filtered
     .filter(i => i.estado === 'registrado')
@@ -318,7 +318,7 @@ export function GastosPage() {
               <EmptyState hasItems={items.length > 0} onNew={openNew} />
             ) : (
               <table className="w-full text-[16px]">
-                <thead>
+                <thead className="sticky top-0 z-10 bg-[#0d1117]">
                   <tr className="border-b border-[#30363d] text-left">
                     {(['Código','Tipo','Fecha','Descripción','Base','IVA','Total','Pendiente','Estado',''] as const).map((h, i) => {
                       const keys = ['codigo','tipo_documento','fecha_documento','descripcion','base','cuota_iva','total','pendiente','estado',null];
@@ -570,18 +570,20 @@ export function GastosPage() {
 function PrevisionesPanel() {
   const { activoId } = useTitular();
   const [previsionesRaw, setPrevisiones] = useState<PrevisionListItem[]>([]);
-  const { sorted: previsiones, sortField: sfPrev, sortDir: sdPrev, onSort: osPrev } = useSort(previsionesRaw);
+  const { sorted: previsiones, sortField: sfPrev, sortDir: sdPrev, onSort: osPrev } = useSort(previsionesRaw, 'sort:gastos:previsiones');
   const [ocurrencias, setOcurrencias] = useState<OcurrenciaPendiente[]>([]);
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [provList, setProvList] = useState<Proveedor[]>([]);
+  const [inmList, setInmList] = useState<Inmueble[]>([]);
   const [categoriasGasto, setCategoriasGasto] = useState<Categoria[]>([]);
 
   const FORM_BLANK = {
     descripcion:      '',
     proveedor_id:     '',
+    inmueble_id:      '',
     categoria_id:     '',
     importe_euros:    '',
     fijo_o_variable:  'fijo',
@@ -605,7 +607,7 @@ function PrevisionesPanel() {
   useEffect(() => { load(); }, [load]);
 
   function openNew() {
-    apiProv.listar().then(setProvList);
+    Promise.all([apiProv.listar(), apiInmuebles.listar(null)]).then(([p, i]) => { setProvList(p); setInmList(i); });
     apiConfig.categorias().then(cs => setCategoriasGasto(cs.filter(c => c.tipo === 'gasto'))).catch(() => {});
     setEditingId(null);
     setForm({ ...FORM_BLANK, fecha_inicio: new Date().toISOString().slice(0, 10) });
@@ -613,12 +615,13 @@ function PrevisionesPanel() {
   }
 
   function openEdit(p: PrevisionListItem) {
-    apiProv.listar().then(setProvList);
+    Promise.all([apiProv.listar(), apiInmuebles.listar(null)]).then(([pr, i]) => { setProvList(pr); setInmList(i); });
     apiConfig.categorias().then(cs => setCategoriasGasto(cs.filter(c => c.tipo === 'gasto'))).catch(() => {});
     setEditingId(p.id);
     setForm({
       descripcion:     p.descripcion,
       proveedor_id:    p.proveedor_id != null ? String(p.proveedor_id) : '',
+      inmueble_id:     p.inmueble_id != null ? String(p.inmueble_id) : '',
       categoria_id:    p.categoria_id != null ? String(p.categoria_id) : '',
       importe_euros:   (p.importe_estimado / 100).toFixed(2),
       fijo_o_variable: p.fijo_o_variable,
@@ -637,6 +640,7 @@ function PrevisionesPanel() {
       const base = {
         descripcion:      form.descripcion.trim(),
         proveedor_id:     form.proveedor_id ? Number(form.proveedor_id) : null,
+        inmueble_id:      form.inmueble_id ? Number(form.inmueble_id) : null,
         categoria_id:     form.categoria_id ? Number(form.categoria_id) : null,
         importe_estimado: Math.round(parseFloat(form.importe_euros) * 100),
         fijo_o_variable:  form.fijo_o_variable,
@@ -743,7 +747,7 @@ function PrevisionesPanel() {
           </div>
         ) : (
           <table className="w-full text-[16px]">
-            <thead>
+            <thead className="sticky top-0 z-10 bg-[#0d1117]">
               <tr className="text-left">
                 {(['Código','Descripción','Importe estimado','Periodicidad','Próximo aviso','Estado',''] as const).map((h, i) => {
                   const keys = ['codigo','descripcion','importe_centimos','periodicidad','proximo_aviso','estado',null];
@@ -802,6 +806,13 @@ function PrevisionesPanel() {
             <Input label="Descripción" required value={form.descripcion}
               onChange={e => setForm(f => ({ ...f, descripcion: e.target.value }))}
               placeholder="Seguro de hogar, IBI, comunidad…" />
+            <Select label="Inmueble (opcional)" value={form.inmueble_id}
+              onChange={e => setForm(f => ({ ...f, inmueble_id: e.target.value }))}>
+              <option value="">— Sin inmueble —</option>
+              {inmList.map(i => (
+                <SelectOption key={i.id} value={String(i.id)}>{i.codigo}{i.nombre ? ` · ${i.nombre}` : ''}{i.direccion ? ` · ${i.direccion}` : ''}</SelectOption>
+              ))}
+            </Select>
             <div className="grid grid-cols-2 gap-4">
               <Select label="Proveedor (opcional)" value={form.proveedor_id}
                 onChange={e => setForm(f => ({ ...f, proveedor_id: e.target.value }))}>

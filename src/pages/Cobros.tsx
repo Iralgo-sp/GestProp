@@ -87,8 +87,8 @@ export function CobrosPage() {
     c.codigo.toLowerCase().includes(q) ||
     (c.referencia ?? '').toLowerCase().includes(q));
 
-  const { sorted: sortedFacturas,  sortField: sfFact, sortDir: sdFact, onSort: osFact } = useSort(facturasFiltradas);
-  const { sorted: sortedCobros, sortField: sfCobros, sortDir: sdCobros, onSort: osCobros } = useSort(cobrosFiltrados);
+  const { sorted: sortedFacturas,  sortField: sfFact, sortDir: sdFact, onSort: osFact } = useSort(facturasFiltradas, 'sort:cobros:pendientes');
+  const { sorted: sortedCobros, sortField: sfCobros, sortDir: sdCobros, onSort: osCobros } = useSort(cobrosFiltrados, 'sort:cobros:historial');
 
   const totalPendiente = facturasFiltradas.reduce((s, f) => s + f.pendiente, 0);
 
@@ -120,7 +120,7 @@ export function CobrosPage() {
                 <EmptyState />
               ) : (
                 <table className="w-full text-[16px]">
-                  <thead>
+                  <thead className="sticky top-0 z-10 bg-[#0d1117]">
                     <tr className="border-b border-[#30363d] text-left">
                       {(['Número','Vencimiento','Arrendatario','Importe','Pendiente',''] as const).map((h, i) => {
                         const keys = ['numero_completo','fecha_vencimiento','arrendatario_nombre','total','pendiente',null];
@@ -164,7 +164,7 @@ export function CobrosPage() {
                 <p className="py-6 text-[15px] text-[#484f58]" style={{ paddingLeft: '32px' }}>Todavía no se ha registrado ningún cobro</p>
               ) : (
                 <table className="w-full text-[16px]">
-                  <thead>
+                  <thead className="sticky top-0 z-10 bg-[#0d1117]">
                     <tr className="border-b border-[#30363d] text-left">
                       {(['Código','Fecha','Importe','Medio','Referencia','Factura','Pendiente','Estado',''] as const).map((h, i) => {
                         const keys = ['codigo','fecha','importe','medio','referencia','factura_numero','pendiente','estado',null];

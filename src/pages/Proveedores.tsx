@@ -56,7 +56,7 @@ export function ProveedoresPage() {
     return !q || i.nombre.toLowerCase().includes(q) || i.codigo.toLowerCase().includes(q) ||
       (i.nif ?? '').toLowerCase().includes(q) || (i.nombre_comercial ?? '').toLowerCase().includes(q);
   });
-  const { sorted, sortField, sortDir, onSort } = useSort(filtered);
+  const { sorted, sortField, sortDir, onSort } = useSort(filtered, 'sort:proveedores');
 
   function openNew() {
     setEditing(null); setForm(BLANK); setErrors({}); setTab('general');
@@ -206,7 +206,7 @@ export function ProveedoresPage() {
           <EmptyState hasItems={items.length > 0} onNew={openNew} />
         ) : (
           <table className="w-full text-[16px]">
-            <thead>
+            <thead className="sticky top-0 z-10 bg-[#0d1117]">
               <tr className="border-b border-[#30363d] text-left">
                 {(['Código','Nombre','NIF','Contacto','IBAN','Plazo',''] as const).map((h, i) => {
                   const keys = ['codigo','nombre','nif',null,'iban','plazo_pago_dias',null];

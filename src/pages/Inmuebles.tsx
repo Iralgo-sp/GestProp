@@ -109,7 +109,7 @@ export function InmueblesPage() {
       (i.estado_ocupacion ?? 'disponible') === filtroEstado;
     return matchText && matchEstado;
   });
-  const { sorted, sortField, sortDir, onSort } = useSort(filtered);
+  const { sorted, sortField, sortDir, onSort } = useSort(filtered, 'sort:inmuebles');
 
   // ── Abrir diálogo ──────────────────────────────────────────
   function openNew() {
@@ -341,7 +341,7 @@ export function InmueblesPage() {
           <EmptyState hasItems={items.length > 0} onNew={openNew} soloArchivados={soloArchivados} />
         ) : (
           <table className="w-full text-[16px]">
-            <thead>
+            <thead className="sticky top-0 z-10 bg-[#0d1117]">
               <tr className="border-b border-[#30363d] text-left">
                 {([
                   ['Código',    'codigo',            { paddingLeft: '32px' }],

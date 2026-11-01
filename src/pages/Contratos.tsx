@@ -627,7 +627,7 @@ function ContratoTable({
   grouped?:   boolean;
 }) {
   if (items.length === 0) return null;
-  const { sorted, sortField, sortDir, onSort } = useSort(items);
+  const { sorted, sortField, sortDir, onSort } = useSort(items, 'sort:contratos');
 
   // Agrupar por arrendatario cuando se pide
   const groups: { key: string; nombre: string; contratos: ContratoItem[] }[] = [];
@@ -656,7 +656,7 @@ function ContratoTable({
           <col style={{ width: '8%' }} />
           <col style={{ width: '18%' }} />
         </colgroup>
-        <thead>
+        <thead className="sticky top-0 z-10 bg-[#0d1117]">
           <tr className="text-left">
             {([
               ['Código',       'codigo',             { paddingLeft: '32px', paddingRight: '32px' }],
@@ -1110,6 +1110,17 @@ function FacturarEnBloqueBtn({ contratosActivos, onDone }: { contratosActivos: C
                   </label>
                 ))}
               </div>
+              {seleccion.size > 0 && (() => {
+                const total = contratosActivos
+                  .filter(c => seleccion.has(c.id) && c.renta_importe != null)
+                  .reduce((s, c) => s + c.renta_importe!, 0);
+                return (
+                  <div className="flex items-center justify-between rounded-md bg-[#161b22] border border-[#30363d] px-4 py-2.5 text-[15px]">
+                    <span className="text-[#8b949e]">Total seleccionado ({seleccion.size} contrato{seleccion.size !== 1 ? 's' : ''})</span>
+                    <span className="font-medium tabular-nums text-[#e6edf3]">{eurMc(total)}/mes</span>
+                  </div>
+                );
+              })()}
             </div>
           ) : (
             <div className="flex flex-col gap-2">
@@ -1614,6 +1625,8 @@ function RevisionRentaBtn({ contratoId, rentaActual, fechaReferencia, onDone }: 
   });
   const [confirmandoId, setConfirmandoId] = useState<number | null>(null);
   const [confirmarForm, setConfirmarForm] = useState({ fecha_efecto: '', importe_euros: '' });
+  const [editandoId, setEditandoId] = useState<number | null>(null);
+  const [editForm, setEditForm] = useState({ fecha_prevista: '', indice_referencia: '', importe_propuesto_euros: '', motivo: '' });
   const [saving, setSaving] = useState(false);
 
   const metodoAplicable: MetodoRev = fechaReferencia && fechaReferencia >= UMBRAL_IRAV ? 'irav' : 'ipc';
@@ -1705,6 +1718,43 @@ function RevisionRentaBtn({ contratoId, rentaActual, fechaReferencia, onDone }: 
     catch (e: any) { await message(e?.mensaje ?? String(e), { title: 'No se pudo descartar', kind: 'error' }); }
   }
 
+  async function handleEliminar(r: RevisionRentaItem) {
+    const aviso = r.estado === 'confirmada'
+      ? `¿Eliminar esta revisión confirmada? Se eliminará también la condición de renta creada (${eurMc(r.importe_confirmado!)}/mes). Esta acción no se puede deshacer.`
+      : `¿Eliminar esta revisión? Esta acción no se puede deshacer.`;
+    const ok = await confirm(aviso, { title: 'Eliminar revisión', kind: 'warning' });
+    if (!ok) return;
+    try { await apiRevisiones.eliminar(r.id); await load(); onDone?.(); }
+    catch (e: any) { await message(e?.mensaje ?? String(e), { title: 'No se pudo eliminar', kind: 'error' }); }
+  }
+
+  function abrirEditar(r: RevisionRentaItem) {
+    setEditandoId(r.id);
+    setConfirmandoId(null);
+    setEditForm({
+      fecha_prevista: r.fecha_prevista,
+      indice_referencia: r.indice_referencia ?? '',
+      importe_propuesto_euros: r.importe_propuesto != null ? String(r.importe_propuesto / 1000) : '',
+      motivo: r.motivo ?? '',
+    });
+  }
+
+  async function handleGuardarEdicion(id: number) {
+    setSaving(true);
+    try {
+      await apiRevisiones.actualizar(id, {
+        fecha_prevista: editForm.fecha_prevista,
+        indice_referencia: editForm.indice_referencia || null,
+        importe_propuesto: editForm.importe_propuesto_euros ? Math.round(parseFloat(editForm.importe_propuesto_euros) * 1000) : null,
+        motivo: editForm.motivo || null,
+      });
+      setEditandoId(null);
+      await load();
+    } catch (e: any) {
+      await message(e?.mensaje ?? String(e), { title: 'No se pudo guardar', kind: 'error' });
+    } finally { setSaving(false); }
+  }
+
   return (
     <>
       <button onClick={openDialog} title="Revisiones de renta" className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]">
@@ -1721,51 +1771,84 @@ function RevisionRentaBtn({ contratoId, rentaActual, fechaReferencia, onDone }: 
               )}
               {lista.map(r => (
                 <div key={r.id} className="rounded-xl border-2 border-[#484f58] bg-[#161b22] shadow-md flex flex-col gap-3" style={{ padding: '16px' }}>
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-[15px] font-medium text-[#e6edf3]">
-                        {fDate(r.fecha_efecto ?? r.fecha_prevista)}
-                        {r.indice_referencia && <span className="text-[#8b949e] font-normal"> · {r.indice_referencia}</span>}
-                      </p>
-                      <p className="text-[14px] text-[#8b949e]">
-                        {r.importe_anterior != null ? eurMc(r.importe_anterior) : '—'}
-                        {' → '}
-                        {r.estado === 'confirmada' && r.importe_confirmado != null
-                          ? eurMc(r.importe_confirmado)
-                          : r.importe_propuesto != null ? `${eurMc(r.importe_propuesto)} (propuesto)` : '—'}
-                      </p>
-                    </div>
-                    <Badge variant={ESTADO_REV_VARIANT[r.estado] ?? 'muted'}>{ESTADO_REV_LABEL[r.estado] ?? r.estado}</Badge>
-                  </div>
-
-                  {r.estado === 'pendiente' && confirmandoId !== r.id && (
-                    <div className="flex items-center gap-2">
-                      <Button size="sm" variant="primary" onClick={() => abrirConfirmar(r)}>
-                        <Check size={13} /> Confirmar
-                      </Button>
-                      <Button size="sm" variant="secondary" onClick={() => handleDescartar(r)}>
-                        <X size={13} /> Descartar
-                      </Button>
-                    </div>
-                  )}
-
-                  {confirmandoId === r.id && (
-                    <div className="flex flex-col gap-2 border-t border-[#21262d] pt-2">
+                  {editandoId === r.id ? (
+                    <div className="flex flex-col gap-2">
                       <div className="grid grid-cols-2 gap-2">
-                        <MoneyInput label="Importe confirmado (€)"
-                          value={confirmarForm.importe_euros}
-                          onChange={v => setConfirmarForm(f => ({ ...f, importe_euros: v }))} />
-                        <Input label="Fecha de efecto" type="date"
-                          value={confirmarForm.fecha_efecto}
-                          onChange={e => setConfirmarForm(f => ({ ...f, fecha_efecto: e.target.value }))} />
+                        <Input label="Fecha prevista" type="date" value={editForm.fecha_prevista}
+                          onChange={e => setEditForm(f => ({ ...f, fecha_prevista: e.target.value }))} />
+                        <Input label="Índice de referencia" value={editForm.indice_referencia}
+                          onChange={e => setEditForm(f => ({ ...f, indice_referencia: e.target.value }))} placeholder="IPC agosto 2026" />
                       </div>
+                      <MoneyInput label="Importe propuesto (€, opcional)" value={editForm.importe_propuesto_euros}
+                        onChange={v => setEditForm(f => ({ ...f, importe_propuesto_euros: v }))} />
+                      <Input label="Motivo (opcional)" value={editForm.motivo}
+                        onChange={e => setEditForm(f => ({ ...f, motivo: e.target.value }))} />
                       <div className="flex items-center justify-end gap-2">
-                        <Button size="sm" variant="secondary" onClick={() => setConfirmandoId(null)}>Cancelar</Button>
-                        <Button size="sm" variant="primary" onClick={() => handleConfirmar(r.id)} disabled={saving}>
-                          {saving ? 'Guardando…' : 'Confirmar revisión'}
+                        <Button size="sm" variant="secondary" onClick={() => setEditandoId(null)}>Cancelar</Button>
+                        <Button size="sm" variant="primary" onClick={() => handleGuardarEdicion(r.id)} disabled={saving}>
+                          {saving ? 'Guardando…' : 'Guardar cambios'}
                         </Button>
                       </div>
                     </div>
+                  ) : (
+                    <>
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <p className="text-[15px] font-medium text-[#e6edf3]">
+                            {fDate(r.fecha_efecto ?? r.fecha_prevista)}
+                            {r.indice_referencia && <span className="text-[#8b949e] font-normal"> · {r.indice_referencia}</span>}
+                          </p>
+                          <p className="text-[14px] text-[#8b949e]">
+                            {r.importe_anterior != null ? eurMc(r.importe_anterior) : '—'}
+                            {' → '}
+                            {r.estado === 'confirmada' && r.importe_confirmado != null
+                              ? eurMc(r.importe_confirmado)
+                              : r.importe_propuesto != null ? `${eurMc(r.importe_propuesto)} (propuesto)` : '—'}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <Badge variant={ESTADO_REV_VARIANT[r.estado] ?? 'muted'}>{ESTADO_REV_LABEL[r.estado] ?? r.estado}</Badge>
+                          {r.estado === 'pendiente' && (
+                            <button onClick={() => abrirEditar(r)} title="Editar revisión" className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]">
+                              <PencilLine size={14} />
+                            </button>
+                          )}
+                          <button onClick={() => handleEliminar(r)} title="Eliminar revisión" className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </div>
+
+                      {r.estado === 'pendiente' && confirmandoId !== r.id && (
+                        <div className="flex items-center gap-2">
+                          <Button size="sm" variant="primary" onClick={() => abrirConfirmar(r)}>
+                            <Check size={13} /> Confirmar
+                          </Button>
+                          <Button size="sm" variant="secondary" onClick={() => handleDescartar(r)}>
+                            <X size={13} /> Descartar
+                          </Button>
+                        </div>
+                      )}
+
+                      {confirmandoId === r.id && (
+                        <div className="flex flex-col gap-2 border-t border-[#21262d] pt-2">
+                          <div className="grid grid-cols-2 gap-2">
+                            <MoneyInput label="Importe confirmado (€)"
+                              value={confirmarForm.importe_euros}
+                              onChange={v => setConfirmarForm(f => ({ ...f, importe_euros: v }))} />
+                            <Input label="Fecha de efecto" type="date"
+                              value={confirmarForm.fecha_efecto}
+                              onChange={e => setConfirmarForm(f => ({ ...f, fecha_efecto: e.target.value }))} />
+                          </div>
+                          <div className="flex items-center justify-end gap-2">
+                            <Button size="sm" variant="secondary" onClick={() => setConfirmandoId(null)}>Cancelar</Button>
+                            <Button size="sm" variant="primary" onClick={() => handleConfirmar(r.id)} disabled={saving}>
+                              {saving ? 'Guardando…' : 'Confirmar revisión'}
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               ))}

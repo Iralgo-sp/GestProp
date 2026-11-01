@@ -231,7 +231,7 @@ function InformeFacturacionView() {
             ) : (
               <div className="rounded-lg border border-[#30363d]" style={{ padding: '10px 12px' }}>
                 <table className="w-full text-[14px]">
-                  <thead>
+                  <thead className="sticky top-0 z-10 bg-[#0d1117]">
                     <tr className="border-b border-[#30363d] text-left bg-[#161b22]">
                       <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Inmueble</th>
                       <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Nº</th>
@@ -265,7 +265,7 @@ function InformeFacturacionView() {
             ) : (
               <div className="rounded-lg border border-[#30363d]" style={{ padding: '10px 12px' }}>
                 <table className="w-full text-[14px]">
-                  <thead>
+                  <thead className="sticky top-0 z-10 bg-[#0d1117]">
                     <tr className="border-b border-[#30363d] text-left bg-[#161b22]">
                       <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Arrendatario</th>
                       <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Nº</th>
@@ -578,7 +578,7 @@ function InformeIrpfView() {
             ) : (
               <div className="rounded-lg border border-[#30363d]" style={{ padding: '10px 12px' }}>
                 <table className="w-full text-[14px]">
-                  <thead>
+                  <thead className="sticky top-0 z-10 bg-[#0d1117]">
                     <tr className="border-b border-[#30363d] text-left bg-[#161b22]">
                       <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Inmueble</th>
                       <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Ingresos</th>
@@ -672,7 +672,7 @@ function InformeOcupacionView() {
             ) : (
               <div className="rounded-lg border border-[#30363d]" style={{ padding: '10px 12px' }}>
                 <table className="w-full text-[13px]">
-                  <thead>
+                  <thead className="sticky top-0 z-10 bg-[#0d1117]">
                     <tr className="border-b border-[#30363d] text-left bg-[#161b22]">
                       <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-wide text-[#484f58] whitespace-nowrap">Inmueble</th>
                       <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-wide text-[#484f58] whitespace-nowrap">Ocupación</th>
@@ -787,7 +787,7 @@ function InformeRevisionesView() {
             ) : (
               <div className="rounded-lg border border-[#30363d]" style={{ padding: '10px 12px' }}>
                 <table className="w-full text-[14px]">
-                  <thead>
+                  <thead className="sticky top-0 z-10 bg-[#0d1117]">
                     <tr className="border-b border-[#30363d] text-left bg-[#161b22]">
                       <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Fecha</th>
                       <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Contrato</th>
@@ -900,7 +900,7 @@ function InformeModelo303View() {
                 ) : (
                   <div className="rounded-lg border border-[#30363d]" style={{ padding: '10px 12px' }}>
                     <table className="w-full text-[14px]">
-                      <thead>
+                      <thead className="sticky top-0 z-10 bg-[#0d1117]">
                         <tr className="border-b border-[#30363d] text-left bg-[#161b22]">
                           <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Tipo</th>
                           <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Base imponible</th>
@@ -943,7 +943,7 @@ function InformeModelo303View() {
                 ) : (
                   <div className="rounded-lg border border-[#30363d]" style={{ padding: '10px 12px' }}>
                     <table className="w-full text-[14px]">
-                      <thead>
+                      <thead className="sticky top-0 z-10 bg-[#0d1117]">
                         <tr className="border-b border-[#30363d] text-left bg-[#161b22]">
                           <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Tipo</th>
                           <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Base imponible</th>
