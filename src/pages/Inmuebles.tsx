@@ -344,12 +344,12 @@ export function InmueblesPage() {
             <thead className="sticky top-0 z-10 bg-[#0d1117]">
               <tr className="border-b border-[#30363d] text-left">
                 {([
-                  ['Código',    'codigo',            { paddingLeft: '32px' }],
-                  ['Dirección', 'direccion',          undefined],
-                  ['Tipo',      'tipo',               undefined],
-                  ['Municipio', 'municipio',          undefined],
-                  ['Sup.',      'superficie_util_m2', undefined],
-                  ['Estado',    'estado_ocupacion',   undefined],
+                  ['Código',       'codigo',            { paddingLeft: '32px' }],
+                  ['Nombre / ref.', 'nombre',            undefined],
+                  ['Tipo',         'tipo',               undefined],
+                  ['Municipio',    'municipio',          undefined],
+                  ['Sup.',         'superficie_util_m2', undefined],
+                  ['Estado',       'estado_ocupacion',   undefined],
                 ] as [string, string, React.CSSProperties | undefined][]).map(([label, key, style]) => (
                   <SortTh key={label} label={label} sortKey={key} current={sortField} dir={sortDir} onSort={onSort}
                     className="px-4 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]"
@@ -474,14 +474,10 @@ function InmuebleRow({
         <span className="font-mono text-[15px] text-[#8b949e]">{item.codigo}</span>
       </td>
 
-      {/* Nombre / dirección */}
+      {/* Nombre / ref. interna */}
       <td className="px-4 py-3 max-w-xs">
-        {item.nombre && (
-          <p className="font-medium text-[#e6edf3] leading-tight truncate">{item.nombre}</p>
-        )}
-        <p className={`truncate leading-tight ${item.nombre ? 'text-[14px] text-[#8b949e] mt-0.5' : 'text-[#e6edf3]'}`}>
-          <MapPin size={12} className="inline mr-0.5 opacity-50" />
-          {item.direccion}
+        <p className="font-medium text-[#e6edf3] leading-tight truncate">
+          {item.nombre ?? item.codigo}
         </p>
       </td>
 

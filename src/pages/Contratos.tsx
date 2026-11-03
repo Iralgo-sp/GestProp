@@ -564,9 +564,8 @@ function ContratoRow({
       </td>
       <td className="py-3 text-center" style={{ paddingLeft: '8px', paddingRight: '8px' }}><Badge variant="muted">{TIPO_LABEL[c.tipo] ?? c.tipo}</Badge></td>
       <td className="px-8 py-3 max-w-[160px] text-center">
-        {c.inmueble_codigo && <p className="text-[14px] text-[#484f58]">{c.inmueble_codigo}</p>}
         <p className="text-[#e6edf3] truncate flex items-center justify-center gap-1.5">
-          <span className="truncate">{c.inmueble_nombre ?? c.inmueble_direccion ?? '—'}</span>
+          <span className="truncate">{c.inmueble_nombre ?? '—'}</span>
           {c.inmuebles_extra && (
             <span title={c.inmuebles_extra}>
               <Badge variant="muted">+{c.inmuebles_extra.split(', ').length}</Badge>
@@ -1104,7 +1103,7 @@ function FacturarEnBloqueBtn({ contratosActivos, onDone }: { contratosActivos: C
                   <label key={c.id} className="flex items-center gap-3 px-3 py-2.5 text-[15px] cursor-pointer hover:bg-[#161b22]">
                     <input type="checkbox" checked={seleccion.has(c.id)} onChange={() => toggle(c.id)} className="accent-[#58a6ff]" />
                     <span className="font-mono text-[#8b949e]">{c.codigo}</span>
-                    <span className="text-[#e6edf3] flex-1 truncate">{c.inmueble_nombre ?? c.inmueble_direccion ?? '—'}</span>
+                    <span className="text-[#e6edf3] flex-1 truncate">{c.inmueble_nombre ?? '—'}</span>
                     <span className="text-[#8b949e] truncate w-[22.5rem] text-right">{c.arrendatario_nombre ?? '—'}</span>
                     <span className="text-[#e6edf3] font-medium tabular-nums w-24 text-right">{c.renta_importe != null ? eurMc(c.renta_importe) : '—'}</span>
                   </label>
