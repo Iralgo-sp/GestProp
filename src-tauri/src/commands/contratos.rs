@@ -22,8 +22,9 @@ pub struct ContratoListItem {
     // inmuebles accesorios (además del principal), "CÓDIGO — nombre" separados por coma
     pub inmuebles_extra:    Option<String>,
     // join: arrendatario principal
-    pub arrendatario_id:    Option<i64>,
-    pub arrendatario_nombre: Option<String>,
+    pub arrendatario_id:            Option<i64>,
+    pub arrendatario_nombre:        Option<String>,
+    pub arrendatario_recibe_factura: Option<bool>,
     // condición renta activa
     pub renta_importe:      Option<i64>,
 }
@@ -183,7 +184,7 @@ pub fn listar_contratos(titular_id: Option<i64>, state: State<DbState>) -> Resul
                (SELECT GROUP_CONCAT(i3.codigo || ' — ' || COALESCE(i3.nombre, i3.direccion), ', ')
                 FROM contrato_inmueble ci3 JOIN inmueble i3 ON i3.id = ci3.inmueble_id
                 WHERE ci3.contrato_id = c.id AND ci3.es_principal = 0) AS inmuebles_extra,
-               pa.arrendatario_id, pa.nombre,
+               pa.arrendatario_id, pa.nombre, pa.recibe_factura,
                (SELECT cc.importe FROM contrato_condicion cc
                 WHERE cc.contrato_id = c.id AND cc.concepto = 'renta'
                 ORDER BY cc.fecha_efecto DESC LIMIT 1) AS renta
@@ -191,7 +192,7 @@ pub fn listar_contratos(titular_id: Option<i64>, state: State<DbState>) -> Resul
         LEFT JOIN contrato_inmueble ci ON ci.contrato_id = c.id AND ci.es_principal = 1
         LEFT JOIN inmueble i ON i.id = ci.inmueble_id
         LEFT JOIN (
-            SELECT cp.contrato_id, cp.arrendatario_id, arr.nombre
+            SELECT cp.contrato_id, cp.arrendatario_id, arr.nombre, arr.recibe_factura
             FROM contrato_participante cp
             JOIN arrendatario arr ON arr.id = cp.arrendatario_id
             WHERE cp.fecha_hasta IS NULL
@@ -213,9 +214,10 @@ pub fn listar_contratos(titular_id: Option<i64>, state: State<DbState>) -> Resul
         inmueble_nombre:     row.get(9)?,
         inmueble_direccion:  row.get(10)?,
         inmuebles_extra:     row.get(11)?,
-        arrendatario_id:     row.get(12)?,
-        arrendatario_nombre: row.get(13)?,
-        renta_importe:       row.get(14)?,
+        arrendatario_id:              row.get(12)?,
+        arrendatario_nombre:          row.get(13)?,
+        arrendatario_recibe_factura:  row.get(14)?,
+        renta_importe:                row.get(15)?,
     }))?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }

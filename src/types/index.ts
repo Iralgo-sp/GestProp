@@ -120,6 +120,7 @@ export interface Arrendatario {
   iban:               string | null;
   iva_defecto:        number | null; // centésimas
   retencion_defecto:  number | null; // centésimas
+  recibe_factura:     boolean;
   estado:             EstadoArchivo;
   notas:              string | null;
   creado_en:          string;

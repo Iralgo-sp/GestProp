@@ -40,6 +40,7 @@ interface ContratoItem {
   inmuebles_extra: string | null;
   arrendatario_id: number | null;
   arrendatario_nombre: string | null;
+  arrendatario_recibe_factura: boolean | null;
   renta_importe: number | null;
 }
 
@@ -602,7 +603,7 @@ function ContratoRow({
           )}
           {c.estado === 'activo' && (
             <>
-              <GenerarFacturaBtn contratoId={c.id} onDone={onLoad} />
+              <GenerarFacturaBtn contratoId={c.id} recibeFactura={c.arrendatario_recibe_factura ?? true} onDone={onLoad} />
               <FinalizarBtn id={c.id} onDone={onLoad} />
             </>
           )}
@@ -1039,7 +1040,7 @@ function FacturarEnBloqueBtn({ contratosActivos, onDone }: { contratosActivos: C
   function openDialog() {
     setOpen(true);
     setMes(new Date().toISOString().slice(0, 7));
-    setSeleccion(new Set(contratosActivos.map(c => c.id)));
+    setSeleccion(new Set(contratosActivos.filter(c => c.arrendatario_recibe_factura !== false).map(c => c.id)));
     setResultados(null);
   }
 
@@ -1099,15 +1100,21 @@ function FacturarEnBloqueBtn({ contratosActivos, onDone }: { contratosActivos: C
                 </button>
               </div>
               <div className="rounded-md border border-[#30363d] divide-y divide-[#21262d] max-h-80 overflow-y-auto" style={{ padding: '8px 12px' }}>
-                {contratosActivos.map(c => (
-                  <label key={c.id} className="flex items-center gap-3 px-3 py-2.5 text-[15px] cursor-pointer hover:bg-[#161b22]">
-                    <input type="checkbox" checked={seleccion.has(c.id)} onChange={() => toggle(c.id)} className="accent-[#58a6ff]" />
-                    <span className="font-mono text-[#8b949e]">{c.codigo}</span>
-                    <span className="text-[#e6edf3] flex-1 truncate">{c.inmueble_nombre ?? '—'}</span>
-                    <span className="text-[#8b949e] truncate w-[22.5rem] text-right">{c.arrendatario_nombre ?? '—'}</span>
-                    <span className="text-[#e6edf3] font-medium tabular-nums w-24 text-right">{c.renta_importe != null ? eurMc(c.renta_importe) : '—'}</span>
-                  </label>
-                ))}
+                {contratosActivos.map(c => {
+                  const sinFactura = c.arrendatario_recibe_factura === false;
+                  return (
+                    <label key={c.id} className={`flex items-center gap-3 px-3 py-2.5 text-[15px] cursor-pointer hover:bg-[#161b22] ${sinFactura ? 'opacity-50' : ''}`}>
+                      <input type="checkbox" checked={seleccion.has(c.id)} onChange={() => toggle(c.id)} className="accent-[#58a6ff]" />
+                      <span className="font-mono text-[#8b949e]">{c.codigo}</span>
+                      <span className="text-[#e6edf3] flex-1 truncate">{c.inmueble_nombre ?? '—'}</span>
+                      <span className="text-[#8b949e] truncate w-[22.5rem] text-right">
+                        {c.arrendatario_nombre ?? '—'}
+                        {sinFactura && <span className="ml-2 text-[12px] text-[#d29922]">(sin factura)</span>}
+                      </span>
+                      <span className="text-[#e6edf3] font-medium tabular-nums w-24 text-right">{c.renta_importe != null ? eurMc(c.renta_importe) : '—'}</span>
+                    </label>
+                  );
+                })}
               </div>
               {seleccion.size > 0 && (() => {
                 const total = contratosActivos
@@ -1150,7 +1157,7 @@ function FacturarEnBloqueBtn({ contratosActivos, onDone }: { contratosActivos: C
   );
 }
 
-function GenerarFacturaBtn({ contratoId, onDone }: { contratoId: number; onDone: () => void }) {
+function GenerarFacturaBtn({ contratoId, recibeFactura, onDone }: { contratoId: number; recibeFactura: boolean; onDone: () => void }) {
   const [open, setOpen] = useState(false);
   const [mes, setMes] = useState(() => new Date().toISOString().slice(0, 7));
   const [saving, setSaving] = useState(false);
@@ -1176,6 +1183,11 @@ function GenerarFacturaBtn({ contratoId, onDone }: { contratoId: number; onDone:
       </button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent title="Generar borrador de factura" description="Se creará un borrador de la renta para el período elegido; la fecha de emisión y las líneas se ajustan al emitirlo, desde Facturación">
+          {!recibeFactura && (
+            <div className="rounded-md border border-[#9e6a03]/40 bg-[#9e6a03]/10 px-4 py-2.5 text-[14px] text-[#d29922]">
+              El arrendatario está marcado como <strong>sin facturación</strong>. Puedes crear el borrador igualmente si lo necesitas.
+            </div>
+          )}
           <Input label="Mes a facturar" type="month" value={mes} onChange={e => setMes(e.target.value)} />
           <DialogFooter>
             <DialogClose asChild><Button size="sm" variant="secondary">Cancelar</Button></DialogClose>

@@ -285,7 +285,9 @@ function CorreoSection() {
           </div>
         </section>
 
-        <div className="flex items-center gap-3 mt-8">
+        <div style={{ borderTop: '1px solid #30363d', marginTop: '32px' }} />
+
+        <div className="flex items-center gap-3" style={{ marginTop: '24px' }}>
           <Button size="sm" variant="primary" onClick={guardar} disabled={saving || testing}>
             <Save size={15} /> {saving ? 'Guardando…' : 'Guardar'}
           </Button>

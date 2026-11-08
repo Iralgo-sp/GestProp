@@ -21,6 +21,7 @@ const BLANK: Partial<Omit<Arrendatario,'id'|'codigo'|'creado_en'|'modificado_en'
   tipo_persona: 'fisica',
   nombre: '',
   es_empresario: false,
+  recibe_factura: true,
   pais_residencia: 'ES',
   idioma: 'es',
   forma_pago: 'transferencia',
@@ -85,6 +86,7 @@ export function ArrendatariosPage() {
       forma_pago: a.forma_pago,
       iva_defecto: a.iva_defecto ?? undefined,
       retencion_defecto: a.retencion_defecto ?? undefined,
+      recibe_factura: a.recibe_factura,
       notas: a.notas ?? undefined,
     });
     setErrors({});
@@ -137,6 +139,7 @@ export function ArrendatariosPage() {
         iban: null,
         iva_defecto: form.iva_defecto ?? null,
         retencion_defecto: form.retencion_defecto ?? null,
+        recibe_factura: form.recibe_factura ?? true,
         estado: 'activo' as const,
         notas: form.notas?.trim() || null,
         archivado_en: null,
@@ -274,7 +277,7 @@ export function ArrendatariosPage() {
           description={editing ? editing.nombre : 'Inquilino o empresa que figura en los contratos'}
           className="max-w-xl"
         >
-          <div className="flex gap-6 border-b border-[#30363d] mb-4">
+          <div className="flex gap-6 border-b border-[#30363d] mb-0">
             {([['general', 'General'], ['facturacion', 'Facturación']] as const).map(([id, label]) => (
               <button
                 key={id}
@@ -296,7 +299,7 @@ export function ArrendatariosPage() {
               visibility, no con display) para que el alto del diálogo lo
               fije siempre el panel más alto (General) y no salte al
               cambiar de pestaña. */}
-          <div style={{ display: 'grid' }}>
+          <div style={{ display: 'grid', paddingTop: '24px' }}>
             <div
               className="flex flex-col gap-4"
               style={{ gridArea: '1 / 1', visibility: tab === 'general' ? 'visible' : 'hidden', pointerEvents: tab === 'general' ? 'auto' : 'none' }}
@@ -340,6 +343,22 @@ export function ArrendatariosPage() {
               style={{ gridArea: '1 / 1', visibility: tab === 'facturacion' ? 'visible' : 'hidden', pointerEvents: tab === 'facturacion' ? 'auto' : 'none' }}
               aria-hidden={tab !== 'facturacion'}
             >
+              <div className="flex items-start gap-2 py-1.5">
+                <input
+                  type="checkbox"
+                  id="recibe_factura"
+                  checked={form.recibe_factura ?? true}
+                  onChange={e => setForm(f => ({ ...f, recibe_factura: e.target.checked }))}
+                  className="w-4 h-4 mt-0.5 accent-[#58a6ff]"
+                />
+                <div className="flex flex-col">
+                  <label htmlFor="recibe_factura" className="text-[16px] text-[#e6edf3] cursor-pointer select-none leading-tight">
+                    Recibe factura
+                  </label>
+                  <span className="text-[13px] text-[#8b949e]">Desmarcar para arrendatarios particulares sin facturación</span>
+                </div>
+              </div>
+
               <Select label="Forma de pago" value={form.forma_pago ?? 'transferencia'} onChange={e => setForm(f => ({ ...f, forma_pago: e.target.value }))}>
                 <SelectOption value="recibo">Recibo</SelectOption>
                 <SelectOption value="transferencia">Transferencia</SelectOption>

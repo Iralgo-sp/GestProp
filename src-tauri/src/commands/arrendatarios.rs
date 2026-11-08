@@ -28,6 +28,7 @@ pub struct Arrendatario {
     pub iban:              Option<String>,
     pub iva_defecto:       Option<i64>,
     pub retencion_defecto: Option<i64>,
+    pub recibe_factura:    bool,
     pub estado:            String,
     pub notas:             Option<String>,
     pub creado_en:         String,
@@ -56,13 +57,14 @@ pub struct ArrendatarioInput {
     pub iban:              Option<String>,
     pub iva_defecto:       Option<i64>,
     pub retencion_defecto: Option<i64>,
+    pub recibe_factura:    Option<bool>,
     pub notas:             Option<String>,
 }
 
 const SELECT_COLS: &str =
     "id, codigo, tipo_persona, nombre, nif, nombre_comercial, es_empresario,
      telefono, email, direccion, cp, municipio, provincia, domicilio_fiscal, pais_residencia, idioma,
-     email_facturacion, forma_pago, iban, iva_defecto, retencion_defecto, estado, notas,
+     email_facturacion, forma_pago, iban, iva_defecto, retencion_defecto, recibe_factura, estado, notas,
      creado_en, modificado_en, archivado_en";
 
 fn map_arrendatario(row: &rusqlite::Row) -> rusqlite::Result<Arrendatario> {
@@ -88,11 +90,12 @@ fn map_arrendatario(row: &rusqlite::Row) -> rusqlite::Result<Arrendatario> {
         iban:              row.get(18)?,
         iva_defecto:       row.get(19)?,
         retencion_defecto: row.get(20)?,
-        estado:            row.get(21)?,
-        notas:             row.get(22)?,
-        creado_en:         row.get(23)?,
-        modificado_en:     row.get(24)?,
-        archivado_en:      row.get(25)?,
+        recibe_factura:    row.get(21)?,
+        estado:            row.get(22)?,
+        notas:             row.get(23)?,
+        creado_en:         row.get(24)?,
+        modificado_en:     row.get(25)?,
+        archivado_en:      row.get(26)?,
     })
 }
 
@@ -128,8 +131,8 @@ pub fn crear_arrendatario(data: ArrendatarioInput, state: State<DbState>) -> Res
     conn.execute(
         "INSERT INTO arrendatario (codigo, tipo_persona, nombre, nif, nombre_comercial,
              es_empresario, telefono, email, direccion, cp, municipio, provincia, domicilio_fiscal,
-             pais_residencia, idioma, email_facturacion, forma_pago, iban, iva_defecto, retencion_defecto, notas)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21)",
+             pais_residencia, idioma, email_facturacion, forma_pago, iban, iva_defecto, retencion_defecto, recibe_factura, notas)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22)",
         params![
             codigo,
             data.tipo_persona.unwrap_or_else(|| "fisica".into()),
@@ -140,7 +143,9 @@ pub fn crear_arrendatario(data: ArrendatarioInput, state: State<DbState>) -> Res
             data.idioma.unwrap_or_else(|| "es".into()),
             data.email_facturacion,
             data.forma_pago.unwrap_or_else(|| "transferencia".into()),
-            data.iban, data.iva_defecto, data.retencion_defecto, data.notas,
+            data.iban, data.iva_defecto, data.retencion_defecto,
+            data.recibe_factura.unwrap_or(true),
+            data.notas,
         ],
     )?;
 
@@ -155,9 +160,9 @@ pub fn actualizar_arrendatario(id: i64, data: ArrendatarioInput, state: State<Db
         "UPDATE arrendatario SET tipo_persona=?1, nombre=?2, nif=?3, nombre_comercial=?4,
              es_empresario=?5, telefono=?6, email=?7, direccion=?8, cp=?9, municipio=?10, provincia=?11,
              domicilio_fiscal=?12, pais_residencia=?13, idioma=?14, email_facturacion=?15,
-             forma_pago=?16, iban=?17, iva_defecto=?18, retencion_defecto=?19, notas=?20,
+             forma_pago=?16, iban=?17, iva_defecto=?18, retencion_defecto=?19, recibe_factura=?20, notas=?21,
              modificado_en=strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         WHERE id=?21",
+         WHERE id=?22",
         params![
             data.tipo_persona.unwrap_or_else(|| "fisica".into()),
             data.nombre, data.nif, data.nombre_comercial,
@@ -167,7 +172,9 @@ pub fn actualizar_arrendatario(id: i64, data: ArrendatarioInput, state: State<Db
             data.idioma.unwrap_or_else(|| "es".into()),
             data.email_facturacion,
             data.forma_pago.unwrap_or_else(|| "transferencia".into()),
-            data.iban, data.iva_defecto, data.retencion_defecto, data.notas, id,
+            data.iban, data.iva_defecto, data.retencion_defecto,
+            data.recibe_factura.unwrap_or(true),
+            data.notas, id,
         ],
     )?;
     Ok(fetch_arrendatario(&conn, id)?)
