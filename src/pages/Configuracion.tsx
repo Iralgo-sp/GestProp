@@ -1,5 +1,5 @@
 ﻿import { useCallback, useEffect, useState } from 'react';
-import { Save, Check, Plus, Star, Trash2, Download, Upload, RefreshCw, PencilLine, Wifi } from 'lucide-react';
+import { Save, Check, Plus, Star, Trash2, Download, Upload, RefreshCw, PencilLine } from 'lucide-react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Button }     from '@/components/ui/button';
 import { Input }      from '@/components/ui/input';
@@ -10,7 +10,6 @@ import {
   config as api, series as apiSeries, type SerieConfigItem,
   cuentas as apiCuentas, type CuentaBancaria,
   backup as apiBackup, type TitularBackupInfo, type BackupManifest, type ExportResult,
-  email as apiEmail, type ConfigEmail,
 } from '@/api';
 import { useTitular } from '@/context/TitularContext';
 import { validarIban } from '@/lib/validaciones';
@@ -25,7 +24,7 @@ const CAMPOS = [
 ] as const;
 
 export function ConfiguracionPage() {
-  const [tab, setTab]       = useState<'general' | 'apariencia' | 'backup' | 'correo'>('general');
+  const [tab, setTab]       = useState<'general' | 'apariencia' | 'backup'>('general');
   const [vals, setVals]     = useState<Record<string, string>>({});
   const [loading, setLoading]  = useState(true);
   const [saving, setSaving]    = useState<string | null>(null);
@@ -75,7 +74,7 @@ export function ConfiguracionPage() {
       <div className="flex-1 overflow-y-auto" style={{ paddingLeft: '48px', paddingRight: '48px' }}>
         {/* ── Barra de pestañas ─────────────────────────── */}
         <div className="flex gap-8 pt-5 pb-0 mb-8 border-b border-[#30363d]">
-          {([['general', 'General'], ['correo', 'Correo'], ['apariencia', 'Apariencia'], ['backup', 'Backup']] as const).map(([id, label]) => (
+          {([['general', 'General'], ['apariencia', 'Apariencia'], ['backup', 'Backup']] as const).map(([id, label]) => (
             <button
               key={id}
               onClick={() => setTab(id)}
@@ -169,13 +168,6 @@ export function ConfiguracionPage() {
           </div>
         )}
 
-        {/* ── Pestaña Correo ───────────────────────────── */}
-        {tab === 'correo' && (
-          <div className="pb-8">
-            <CorreoSection />
-          </div>
-        )}
-
         {/* ── Pestaña Apariencia ───────────────────────── */}
         {tab === 'apariencia' && (
           <div className="pb-8">
@@ -200,114 +192,6 @@ const TODOS_TEMAS: Tema[] = [
   'oscuro', 'claro', 'azul', 'neutro', 'engie', 'bistro',
   'desert', 'forest', 'cosmos', 'cadet', 'rosa',
 ];
-
-// ── Correo ────────────────────────────────────────────────────
-
-const CFG_BLANK: ConfigEmail = {
-  smtp_host: '', smtp_port: '587', smtp_usuario: '', smtp_password: '',
-  smtp_seguridad: 'starttls', nombre_remitente: '', email_remitente: '',
-};
-
-function CorreoSection() {
-  const [cfg, setCfg]       = useState<ConfigEmail>(CFG_BLANK);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving]   = useState(false);
-  const [saved, setSaved]     = useState(false);
-  const [testing, setTesting] = useState(false);
-
-  useEffect(() => {
-    apiEmail.obtenerConfig()
-      .then(c => setCfg({ ...CFG_BLANK, ...c }))
-      .finally(() => setLoading(false));
-  }, []);
-
-  async function guardar() {
-    setSaving(true);
-    try {
-      await apiEmail.guardarConfig(cfg);
-      setSaved(true);
-      setTimeout(() => setSaved(false), 2500);
-    } catch (e: any) {
-      await message(e?.mensaje ?? String(e), { title: 'Error al guardar', kind: 'error' });
-    } finally { setSaving(false); }
-  }
-
-  async function probar() {
-    setTesting(true);
-    try {
-      const r = await apiEmail.probarConfig();
-      await message(r, { title: 'Prueba de conexión', kind: 'info' });
-    } catch (e: any) {
-      await message(e?.mensaje ?? String(e), { title: 'Error de conexión', kind: 'error' });
-    } finally { setTesting(false); }
-  }
-
-  if (loading) {
-    return <div className="flex items-center justify-center py-16 text-[#484f58] text-[16px]">Cargando…</div>;
-  }
-
-  return (
-    <div style={{ maxWidth: '600px' }}>
-      <div className="rounded-xl border border-[#30363d] bg-[#161b22]" style={{ padding: '24px' }}>
-        <section>
-          <h2 className="text-[13px] font-semibold uppercase tracking-widest text-[#484f58] mb-4">
-            Servidor SMTP
-          </h2>
-          <div className="grid grid-cols-2 gap-4">
-            <div style={{ gridColumn: '1 / span 2' }}>
-              <Input label="Servidor (host)" value={cfg.smtp_host}
-                onChange={e => setCfg(c => ({ ...c, smtp_host: e.target.value }))} />
-            </div>
-            <Input label="Puerto" type="number" value={cfg.smtp_port}
-              onChange={e => setCfg(c => ({ ...c, smtp_port: e.target.value }))} />
-            <Select label="Seguridad" value={cfg.smtp_seguridad}
-              onChange={e => setCfg(c => ({ ...c, smtp_seguridad: e.target.value }))}>
-              <SelectOption value="starttls">STARTTLS</SelectOption>
-              <SelectOption value="tls">TLS</SelectOption>
-              <SelectOption value="ninguna">Sin cifrado</SelectOption>
-            </Select>
-            <Input label="Usuario" value={cfg.smtp_usuario}
-              onChange={e => setCfg(c => ({ ...c, smtp_usuario: e.target.value }))} />
-            <Input label="Contraseña" type="password" value={cfg.smtp_password}
-              onChange={e => setCfg(c => ({ ...c, smtp_password: e.target.value }))} />
-          </div>
-        </section>
-
-        <section style={{ marginTop: '32px' }}>
-          <h2 className="text-[13px] font-semibold uppercase tracking-widest text-[#484f58] mb-4">
-            Remitente
-          </h2>
-          <div className="grid grid-cols-2 gap-4">
-            <Input label="Nombre del remitente" value={cfg.nombre_remitente}
-              onChange={e => setCfg(c => ({ ...c, nombre_remitente: e.target.value }))} />
-            <Input label="Email del remitente" type="email" value={cfg.email_remitente}
-              onChange={e => setCfg(c => ({ ...c, email_remitente: e.target.value }))} />
-          </div>
-        </section>
-
-        <div style={{ borderTop: '1px solid #30363d', marginTop: '32px' }} />
-
-        <div className="flex items-center gap-3" style={{ marginTop: '24px' }}>
-          <Button size="sm" variant="primary" onClick={guardar} disabled={saving || testing}>
-            <Save size={15} /> {saving ? 'Guardando…' : 'Guardar'}
-          </Button>
-          <Button size="sm" variant="secondary" onClick={probar} disabled={saving || testing}>
-            <Wifi size={15} /> {testing ? 'Probando…' : 'Probar conexión'}
-          </Button>
-          {saved && (
-            <span className="flex items-center gap-1.5 text-[14px] text-[#3fb950]">
-              <Check size={14} /> Guardado
-            </span>
-          )}
-        </div>
-      </div>
-
-      <p className="mt-4 text-[13px] text-[#484f58]">
-        Las facturas se envían al email de facturación del arrendatario (o al email general si no tiene uno específico).
-      </p>
-    </div>
-  );
-}
 
 // ── Apariencia ────────────────────────────────────────────────
 
@@ -534,12 +418,12 @@ function CuentasSection() {
 // ── Series de facturación ──────────────────────────────────────
 
 const DOC_LABEL: Record<string, string> = {
-  factura: 'Factura (locales/negocios, con IVA)',
-  recibo:  'Recibo (vivienda, exenta de IVA)',
+  factura: 'Factura',
+  recibo:  'Recibo',
 };
-const TIPO_LABEL: Record<string, string> = {
-  ordinaria:     'Ordinaria',
-  rectificativa: 'Rectificativa',
+const TIPO_LABEL: Record<string, Record<string, string>> = {
+  factura: { ordinaria: 'Ordinaria',  rectificativa: 'Rectificativa' },
+  recibo:  { ordinaria: 'Ordinario',  rectificativa: 'Rectificativo' },
 };
 
 function SeriesSection() {
@@ -590,21 +474,25 @@ function SeriesSection() {
           <div className="grid grid-cols-2 gap-4">
             {items.map(item => {
               const key = `${item.documento}-${item.tipo}`;
+              const esOrdinaria = item.tipo === 'ordinaria';
+              const esFactura   = item.documento === 'factura';
+              const bg     = esOrdinaria ? (esFactura ? '#2496ff' : '#38acff') : (esFactura ? '#1cbc58' : '#26d468');
+              const border = esOrdinaria ? (esFactura ? '#70ccff' : '#90dcff') : (esFactura ? '#60f0a0' : '#80ffb8');
               return (
-                <div key={key} className="rounded-xl border-2 border-[#484f58] bg-[#161b22] shadow-md flex flex-col gap-4" style={{ padding: '24px' }}>
+                <div key={key} className="rounded-xl border-2 shadow-md flex flex-col gap-4" style={{ padding: '24px', background: bg, borderColor: border }}>
                   <p className="text-[16px] font-semibold text-[#e6edf3]">
-                    {DOC_LABEL[item.documento] ?? item.documento} · {TIPO_LABEL[item.tipo] ?? item.tipo}
+                    {DOC_LABEL[item.documento] ?? item.documento} · {TIPO_LABEL[item.documento]?.[item.tipo] ?? item.tipo}
                   </p>
                   <div className="grid grid-cols-2 gap-4">
                     <Input
-                      label="Prefijo (antes del año)"
+                      label="Prefijo / año"
                       value={item.prefijo}
                       onChange={e => handleChange(item.documento, item.tipo, 'prefijo', e.target.value)}
                       onBlur={() => handleSave(item)}
                       placeholder="F"
                     />
                     <Input
-                      label="Numeración de inicio"
+                      label="Número de inicio"
                       type="number" min="1"
                       value={item.numero_inicial}
                       onChange={e => handleChange(item.documento, item.tipo, 'numero_inicial', e.target.value)}

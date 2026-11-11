@@ -1120,10 +1120,10 @@ export interface ConfigEmail {
 }
 
 export const email = {
-  obtenerConfig: ()                    => invoke<ConfigEmail>('obtener_config_email'),
-  guardarConfig: (config: ConfigEmail) => invoke<void>('guardar_config_email', { config }),
-  enviarFactura: (facturaId: number)   => invoke<string>('enviar_factura_email', { facturaId }),
-  probarConfig:  ()                    => invoke<string>('probar_config_email'),
+  obtenerConfig: (titularId: number)                    => invoke<ConfigEmail>('obtener_config_email', { titularId }),
+  guardarConfig: (titularId: number, config: ConfigEmail) => invoke<void>('guardar_config_email', { titularId, config }),
+  enviarFactura: (facturaId: number)                    => invoke<string>('enviar_factura_email', { facturaId }),
+  probarConfig:  (titularId: number)                    => invoke<string>('probar_config_email', { titularId }),
 };
 
 

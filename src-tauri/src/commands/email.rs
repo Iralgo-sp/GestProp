@@ -21,23 +21,23 @@ pub struct ConfigEmail {
     pub email_remitente:  String,
 }
 
-fn leer_config(conn: &rusqlite::Connection) -> ConfigEmail {
-    let get = |clave: &str| -> String {
+fn leer_config_titular(conn: &rusqlite::Connection, titular_id: i64) -> ConfigEmail {
+    let get = |col: &str| -> String {
         conn.query_row(
-            "SELECT valor FROM configuracion WHERE clave = ?1",
-            params![clave],
+            &format!("SELECT COALESCE({col}, '') FROM titular WHERE id = ?1"),
+            params![titular_id],
             |r| r.get::<_, String>(0),
         )
         .unwrap_or_default()
     };
     ConfigEmail {
-        smtp_host:        get("email.smtp_host"),
-        smtp_port:        get("email.smtp_port"),
-        smtp_usuario:     get("email.smtp_usuario"),
-        smtp_password:    get("email.smtp_password"),
-        smtp_seguridad:   get("email.smtp_seguridad"),
-        nombre_remitente: get("email.nombre_remitente"),
-        email_remitente:  get("email.email_remitente"),
+        smtp_host:        get("smtp_host"),
+        smtp_port:        { let p = get("smtp_port"); if p.is_empty() { "587".into() } else { p } },
+        smtp_usuario:     get("smtp_usuario"),
+        smtp_password:    get("smtp_password"),
+        smtp_seguridad:   { let s = get("smtp_seguridad"); if s.is_empty() { "starttls".into() } else { s } },
+        nombre_remitente: get("nombre_remitente"),
+        email_remitente:  get("email_remitente"),
     }
 }
 
@@ -64,38 +64,44 @@ fn construir_transport(cfg: &ConfigEmail) -> Result<SmtpTransport, AppError> {
 }
 
 #[tauri::command]
-pub fn obtener_config_email(state: State<DbState>) -> Result<ConfigEmail, AppError> {
+pub fn obtener_config_email(titular_id: i64, state: State<DbState>) -> Result<ConfigEmail, AppError> {
     let conn = state.0.lock().unwrap();
-    Ok(leer_config(&conn))
+    Ok(leer_config_titular(&conn, titular_id))
 }
 
 #[tauri::command]
-pub fn guardar_config_email(config: ConfigEmail, state: State<DbState>) -> Result<(), AppError> {
+pub fn guardar_config_email(titular_id: i64, config: ConfigEmail, state: State<DbState>) -> Result<(), AppError> {
     let conn = state.0.lock().unwrap();
-    let campos = [
-        ("email.smtp_host",        config.smtp_host.as_str()),
-        ("email.smtp_port",        config.smtp_port.as_str()),
-        ("email.smtp_usuario",     config.smtp_usuario.as_str()),
-        ("email.smtp_password",    config.smtp_password.as_str()),
-        ("email.smtp_seguridad",   config.smtp_seguridad.as_str()),
-        ("email.nombre_remitente", config.nombre_remitente.as_str()),
-        ("email.email_remitente",  config.email_remitente.as_str()),
-    ];
-    for (k, v) in campos {
-        conn.execute(
-            "INSERT INTO configuracion (clave, valor) VALUES (?1, ?2)
-             ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor",
-            params![k, v],
-        )?;
-    }
+    conn.execute(
+        "UPDATE titular SET
+             smtp_host        = ?1,
+             smtp_port        = ?2,
+             smtp_usuario     = ?3,
+             smtp_password    = ?4,
+             smtp_seguridad   = ?5,
+             nombre_remitente = ?6,
+             email_remitente  = ?7,
+             modificado_en    = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id = ?8",
+        params![
+            config.smtp_host,
+            config.smtp_port,
+            config.smtp_usuario,
+            config.smtp_password,
+            config.smtp_seguridad,
+            config.nombre_remitente,
+            config.email_remitente,
+            titular_id,
+        ],
+    )?;
     Ok(())
 }
 
 #[tauri::command]
-pub fn probar_config_email(state: State<DbState>) -> Result<String, AppError> {
+pub fn probar_config_email(titular_id: i64, state: State<DbState>) -> Result<String, AppError> {
     let cfg = {
         let conn = state.0.lock().unwrap();
-        leer_config(&conn)
+        leer_config_titular(&conn, titular_id)
     };
     if cfg.smtp_host.is_empty() {
         return Err(AppError {
@@ -119,15 +125,16 @@ pub fn enviar_factura_email(factura_id: i64, state: State<DbState>) -> Result<St
     // Fase 1: recopilar datos — se libera el lock antes del envío SMTP
     let (cfg, numero_completo, pdf_path, email_destino) = {
         let conn = state.0.lock().unwrap();
-        let cfg = leer_config(&conn);
 
-        let (numero_completo, pdf_ruta): (Option<String>, Option<String>) = conn
+        let (numero_completo, pdf_ruta, titular_id): (Option<String>, Option<String>, i64) = conn
             .query_row(
-                "SELECT numero_completo, pdf_ruta FROM factura WHERE id = ?1",
+                "SELECT numero_completo, pdf_ruta, titular_id FROM factura WHERE id = ?1",
                 params![factura_id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .map_err(|_| AppError { codigo: "NOT_FOUND".into(), mensaje: "Factura no encontrada.".into() })?;
+
+        let cfg = leer_config_titular(&conn, titular_id);
 
         let email_destino: Option<String> = conn
             .query_row(
@@ -159,7 +166,7 @@ pub fn enviar_factura_email(factura_id: i64, state: State<DbState>) -> Result<St
     if cfg.smtp_host.is_empty() || cfg.email_remitente.is_empty() {
         return Err(AppError {
             codigo: "CONFIG_EMAIL".into(),
-            mensaje: "Configura el servidor de email en Configuración → Correo.".into(),
+            mensaje: "Configura el servidor de email en la ficha del titular.".into(),
         });
     }
 

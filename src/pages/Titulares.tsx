@@ -1,5 +1,5 @@
 ﻿import { useEffect, useState, useCallback } from 'react';
-import { Plus, PencilLine, Archive, ArchiveRestore, Trash2, Mail, Phone, User, Building, FolderOpen, X } from 'lucide-react';
+import { Plus, PencilLine, Archive, ArchiveRestore, Trash2, Mail, Phone, User, Building, FolderOpen, X, Wifi, Save, Check } from 'lucide-react';
 import { open as elegirCarpeta } from '@tauri-apps/plugin-dialog';
 
 import { PageHeader }  from '@/components/layout/PageHeader';
@@ -9,7 +9,7 @@ import { Input, Textarea } from '@/components/ui/input';
 import { Select, SelectOption } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/ui/dialog';
 import { confirm, message } from '@/components/ui/confirm-dialog';
-import { titulares as api } from '@/api';
+import { titulares as api, email as apiEmail, type ConfigEmail } from '@/api';
 import type { Titular } from '@/types';
 import { useTitular } from '@/context/TitularContext';
 import { tipoDocumento, validarNif, validarCif } from '@/lib/validaciones';
@@ -27,6 +27,13 @@ const BLANK: Partial<Omit<Titular,'id'|'codigo'|'creado_en'|'modificado_en'>> = 
   idioma: 'es',
   plazo_pago_dias: 30,
   carpeta_documentos: null,
+  smtp_host: null,
+  smtp_port: null,
+  smtp_usuario: null,
+  smtp_password: null,
+  smtp_seguridad: null,
+  nombre_remitente: null,
+  email_remitente: null,
 };
 
 export function TitularesPage() {
@@ -76,6 +83,13 @@ export function TitularesPage() {
       plazo_pago_dias: t.plazo_pago_dias,
       carpeta_documentos: t.carpeta_documentos,
       notas: t.notas ?? undefined,
+      smtp_host:        t.smtp_host,
+      smtp_port:        t.smtp_port,
+      smtp_usuario:     t.smtp_usuario,
+      smtp_password:    t.smtp_password,
+      smtp_seguridad:   t.smtp_seguridad,
+      nombre_remitente: t.nombre_remitente,
+      email_remitente:  t.email_remitente,
     });
     setErrors({});
     setDialogOpen(true);
@@ -132,6 +146,13 @@ export function TitularesPage() {
         estado: 'activo' as const,
         notas: form.notas?.trim() || null,
         archivado_en: null,
+        smtp_host:        form.smtp_host?.trim() || null,
+        smtp_port:        form.smtp_port?.trim() || null,
+        smtp_usuario:     form.smtp_usuario?.trim() || null,
+        smtp_password:    form.smtp_password || null,
+        smtp_seguridad:   form.smtp_seguridad || null,
+        nombre_remitente: form.nombre_remitente?.trim() || null,
+        email_remitente:  form.email_remitente?.trim() || null,
       };
       if (editing) await api.actualizar(editing.id, input);
       else         await api.crear(input);
@@ -211,6 +232,7 @@ export function TitularesPage() {
           <TitularForm
             form={form}
             errors={errors}
+            editingId={editing?.id ?? null}
             onChange={(k, v) => setForm(f => ({ ...f, [k]: v }))}
           />
           <DialogFooter>
@@ -329,97 +351,238 @@ function TitularList({
 // ── Formulario ────────────────────────────────────────────────
 
 function TitularForm({
-  form, errors, onChange,
+  form, errors, editingId, onChange,
 }: {
-  form:    typeof BLANK;
-  errors:  Record<string,string>;
-  onChange: (k: string, v: unknown) => void;
+  form:      typeof BLANK;
+  errors:    Record<string,string>;
+  editingId: number | null;
+  onChange:  (k: string, v: unknown) => void;
 }) {
+  const [tab, setTab] = useState<'datos' | 'correo'>('datos');
+
+  return (
+    <div className="flex flex-col gap-0">
+      {/* ── Barra de pestañas ── */}
+      <div className="flex gap-6 mb-5 border-b border-[#30363d]">
+        {(['datos', 'correo'] as const).map(id => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setTab(id)}
+            className="pb-2.5 text-[14px] font-medium transition-colors"
+            style={{
+              color:        tab === id ? 'var(--color-text, #e6edf3)' : '#8b949e',
+              borderBottom: tab === id ? '2px solid var(--color-accent, #58a6ff)' : '2px solid transparent',
+              background:   'transparent',
+            }}
+          >
+            {id === 'datos' ? 'Datos' : 'Correo'}
+          </button>
+        ))}
+      </div>
+
+      {/* ── Pestaña Datos ── */}
+      <div className="flex flex-col gap-4" style={{ display: tab === 'datos' ? undefined : 'none' }}>
+          <div className="grid grid-cols-2 gap-4">
+            <Select label="Tipo de persona" value={form.tipo_persona ?? 'fisica'} onChange={e => onChange('tipo_persona', e.target.value)}>
+              <SelectOption value="fisica">Persona física</SelectOption>
+              <SelectOption value="juridica">Persona jurídica</SelectOption>
+            </Select>
+            <Input
+              label="NIF / CIF"
+              value={formatNif(form.nif ?? '')}
+              onChange={e => onChange('nif', cleanNif(e.target.value))}
+              error={errors.nif}
+              placeholder={form.tipo_persona === 'juridica' ? 'B-00000000' : '00.000.000-A'}
+              className="font-mono"
+            />
+          </div>
+
+          <Input label="Nombre completo / razón social" required value={form.nombre ?? ''} onChange={e => onChange('nombre', e.target.value)} error={errors.nombre} placeholder="Nombre tal como aparece en facturas" />
+
+          <div className="grid grid-cols-2 gap-4">
+            <Input label="Teléfono" type="tel" value={form.telefono ?? ''} onChange={e => onChange('telefono', e.target.value)} placeholder="+34 600 000 000" />
+            <Input label="Email" type="email" value={form.email ?? ''} onChange={e => onChange('email', e.target.value)} placeholder="contacto@ejemplo.com" />
+          </div>
+
+          <Input label="Calle y número" value={form.direccion ?? ''} onChange={e => onChange('direccion', e.target.value)} placeholder="Calle Mayor, 12, 3.º A" />
+
+          <div className="grid grid-cols-3 gap-4">
+            <Input label="Código postal" value={form.cp ?? ''} onChange={e => onChange('cp', e.target.value)} placeholder="28001" maxLength={10} />
+            <Input label="Municipio" value={form.municipio ?? ''} onChange={e => onChange('municipio', e.target.value)} placeholder="Madrid" />
+            <Input label="Provincia" value={form.provincia ?? ''} onChange={e => onChange('provincia', e.target.value)} placeholder="Madrid" />
+          </div>
+
+          <div className="grid grid-cols-3 gap-4">
+            <Select label="Régimen IVA" value={form.regimen_iva ?? 'general'} onChange={e => onChange('regimen_iva', e.target.value)}>
+              <SelectOption value="general">General</SelectOption>
+              <SelectOption value="simplificado">Simplificado</SelectOption>
+              <SelectOption value="recargo_equivalencia">Recargo equiv.</SelectOption>
+              <SelectOption value="exento">Exento</SelectOption>
+              <SelectOption value="otro">Otro</SelectOption>
+            </Select>
+            <Select label="Deducibilidad IVA" value={form.deducibilidad_iva ?? 'total'} onChange={e => onChange('deducibilidad_iva', e.target.value)}>
+              <SelectOption value="total">Total</SelectOption>
+              <SelectOption value="no_deducible">No deducible</SelectOption>
+              <SelectOption value="prorrata">Prorrata</SelectOption>
+              <SelectOption value="pendiente">Pendiente</SelectOption>
+            </Select>
+            <Input label="Plazo de pago (días)" type="number" min="0" max="365" value={form.plazo_pago_dias ?? 30} onChange={e => onChange('plazo_pago_dias', Number(e.target.value))} />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="text-[14px] font-medium text-[#8b949e]">Carpeta de facturas</label>
+              <div className="flex items-center gap-1">
+                {form.carpeta_documentos && (
+                  <button
+                    type="button"
+                    onClick={() => onChange('carpeta_documentos', null)}
+                    className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]"
+                    title="Usar la carpeta por defecto"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  title="Elegir carpeta"
+                  onClick={async () => {
+                    const ruta = await elegirCarpeta({ directory: true, title: 'Elegir carpeta de facturas para este titular' });
+                    if (typeof ruta === 'string') onChange('carpeta_documentos', ruta);
+                  }}
+                  className="flex h-7 w-7 items-center justify-center rounded border border-[#30363d] text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]"
+                >
+                  <FolderOpen size={14} />
+                </button>
+              </div>
+            </div>
+            <Input
+              value={form.carpeta_documentos ?? ''}
+              readOnly
+              placeholder="Por defecto: dentro de los datos de la aplicación"
+              className="w-full font-mono text-[13px] cursor-default"
+            />
+          </div>
+
+          <Textarea label="Notas" value={form.notas ?? ''} onChange={e => onChange('notas', e.target.value)} rows={2} placeholder="Observaciones internas…" />
+        </div>
+
+      {/* ── Pestaña Correo ── */}
+      <div style={{ display: tab === 'correo' ? undefined : 'none' }}>
+        <CorreoTab form={form} editingId={editingId} onChange={onChange} />
+      </div>
+    </div>
+  );
+}
+
+// ── Pestaña Correo ────────────────────────────────────────────
+
+function CorreoTab({
+  form, editingId, onChange,
+}: {
+  form:      typeof BLANK;
+  editingId: number | null;
+  onChange:  (k: string, v: unknown) => void;
+}) {
+  const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  async function guardar() {
+    if (editingId == null) return;
+    setSaving(true);
+    try {
+      const cfg: ConfigEmail = {
+        smtp_host:        form.smtp_host?.trim() ?? '',
+        smtp_port:        form.smtp_port?.trim() || '587',
+        smtp_usuario:     form.smtp_usuario?.trim() ?? '',
+        smtp_password:    form.smtp_password ?? '',
+        smtp_seguridad:   form.smtp_seguridad ?? 'starttls',
+        nombre_remitente: form.nombre_remitente?.trim() ?? '',
+        email_remitente:  form.email_remitente?.trim() ?? '',
+      };
+      await apiEmail.guardarConfig(editingId, cfg);
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2500);
+    } catch (e: any) {
+      await message(e?.mensaje ?? String(e), { title: 'Error al guardar', kind: 'error' });
+    } finally { setSaving(false); }
+  }
+
+  async function probar() {
+    if (editingId == null) return;
+    setTesting(true);
+    try {
+      const r = await apiEmail.probarConfig(editingId);
+      await message(r, { title: 'Prueba de conexión', kind: 'info' });
+    } catch (e: any) {
+      await message(e?.mensaje ?? String(e), { title: 'Error de conexión', kind: 'error' });
+    } finally { setTesting(false); }
+  }
+
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid grid-cols-2 gap-4">
-        <Select label="Tipo de persona" value={form.tipo_persona ?? 'fisica'} onChange={e => onChange('tipo_persona', e.target.value)}>
-          <SelectOption value="fisica">Persona física</SelectOption>
-          <SelectOption value="juridica">Persona jurídica</SelectOption>
-        </Select>
-        <Input
-          label="NIF / CIF"
-          value={formatNif(form.nif ?? '')}
-          onChange={e => onChange('nif', cleanNif(e.target.value))}
-          error={errors.nif}
-          placeholder={form.tipo_persona === 'juridica' ? 'B-00000000' : '00.000.000-A'}
-          className="font-mono"
-        />
-      </div>
-
-      <Input label="Nombre completo / razón social" required value={form.nombre ?? ''} onChange={e => onChange('nombre', e.target.value)} error={errors.nombre} placeholder="Nombre tal como aparece en facturas" />
-
-      <div className="grid grid-cols-2 gap-4">
-        <Input label="Teléfono" type="tel" value={form.telefono ?? ''} onChange={e => onChange('telefono', e.target.value)} placeholder="+34 600 000 000" />
-        <Input label="Email" type="email" value={form.email ?? ''} onChange={e => onChange('email', e.target.value)} placeholder="contacto@ejemplo.com" />
-      </div>
-
-      <Input label="Calle y número" value={form.direccion ?? ''} onChange={e => onChange('direccion', e.target.value)} placeholder="Calle Mayor, 12, 3.º A" />
-
-      <div className="grid grid-cols-3 gap-4">
-        <Input label="Código postal" value={form.cp ?? ''} onChange={e => onChange('cp', e.target.value)} placeholder="28001" maxLength={10} />
-        <Input label="Municipio" value={form.municipio ?? ''} onChange={e => onChange('municipio', e.target.value)} placeholder="Madrid" />
-        <Input label="Provincia" value={form.provincia ?? ''} onChange={e => onChange('provincia', e.target.value)} placeholder="Madrid" />
-      </div>
-
-      <div className="grid grid-cols-3 gap-4">
-        <Select label="Régimen IVA" value={form.regimen_iva ?? 'general'} onChange={e => onChange('regimen_iva', e.target.value)}>
-          <SelectOption value="general">General</SelectOption>
-          <SelectOption value="simplificado">Simplificado</SelectOption>
-          <SelectOption value="recargo_equivalencia">Recargo equiv.</SelectOption>
-          <SelectOption value="exento">Exento</SelectOption>
-          <SelectOption value="otro">Otro</SelectOption>
-        </Select>
-        <Select label="Deducibilidad IVA" value={form.deducibilidad_iva ?? 'total'} onChange={e => onChange('deducibilidad_iva', e.target.value)}>
-          <SelectOption value="total">Total</SelectOption>
-          <SelectOption value="no_deducible">No deducible</SelectOption>
-          <SelectOption value="prorrata">Prorrata</SelectOption>
-          <SelectOption value="pendiente">Pendiente</SelectOption>
-        </Select>
-        <Input label="Plazo de pago (días)" type="number" min="0" max="365" value={form.plazo_pago_dias ?? 30} onChange={e => onChange('plazo_pago_dias', Number(e.target.value))} />
-      </div>
-
-      <div>
-        <div className="flex items-center justify-between mb-1.5">
-          <label className="text-[14px] font-medium text-[#8b949e]">Carpeta de facturas</label>
-          <div className="flex items-center gap-1">
-            {form.carpeta_documentos && (
-              <button
-                type="button"
-                onClick={() => onChange('carpeta_documentos', null)}
-                className="flex h-7 w-7 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]"
-                title="Usar la carpeta por defecto"
-              >
-                <X size={14} />
-              </button>
-            )}
-            <button
-              type="button"
-              title="Elegir carpeta"
-              onClick={async () => {
-                const ruta = await elegirCarpeta({ directory: true, title: 'Elegir carpeta de facturas para este titular' });
-                if (typeof ruta === 'string') onChange('carpeta_documentos', ruta);
-              }}
-              className="flex h-7 w-7 items-center justify-center rounded border border-[#30363d] text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]"
-            >
-              <FolderOpen size={14} />
-            </button>
+      <section>
+        <h2 className="text-[13px] font-semibold uppercase tracking-widest text-[#484f58] mb-3">
+          Servidor SMTP
+        </h2>
+        <div className="grid grid-cols-2 gap-4">
+          <div style={{ gridColumn: '1 / span 2' }}>
+            <Input label="Servidor (host)" value={form.smtp_host ?? ''}
+              onChange={e => onChange('smtp_host', e.target.value)}
+              placeholder="smtp.gmail.com" />
           </div>
+          <Input label="Puerto" type="number" value={form.smtp_port ?? '587'}
+            onChange={e => onChange('smtp_port', e.target.value)} />
+          <Select label="Seguridad" value={form.smtp_seguridad ?? 'starttls'}
+            onChange={e => onChange('smtp_seguridad', e.target.value)}>
+            <SelectOption value="starttls">STARTTLS</SelectOption>
+            <SelectOption value="tls">TLS</SelectOption>
+            <SelectOption value="ninguna">Sin cifrado</SelectOption>
+          </Select>
+          <Input label="Usuario" value={form.smtp_usuario ?? ''}
+            onChange={e => onChange('smtp_usuario', e.target.value)} />
+          <Input label="Contraseña" type="password" value={form.smtp_password ?? ''}
+            onChange={e => onChange('smtp_password', e.target.value)} />
         </div>
-        <Input
-          value={form.carpeta_documentos ?? ''}
-          readOnly
-          placeholder="Por defecto: dentro de los datos de la aplicación"
-          className="w-full font-mono text-[13px] cursor-default"
-        />
-      </div>
+      </section>
 
-      <Textarea label="Notas" value={form.notas ?? ''} onChange={e => onChange('notas', e.target.value)} rows={2} placeholder="Observaciones internas…" />
+      <section>
+        <h2 className="text-[13px] font-semibold uppercase tracking-widest text-[#484f58] mb-3">
+          Remitente
+        </h2>
+        <div className="grid grid-cols-2 gap-4">
+          <Input label="Nombre" value={form.nombre_remitente ?? ''}
+            onChange={e => onChange('nombre_remitente', e.target.value)}
+            placeholder="Propietario SA" />
+          <Input label="Email" type="email" value={form.email_remitente ?? ''}
+            onChange={e => onChange('email_remitente', e.target.value)}
+            placeholder="facturas@ejemplo.com" />
+        </div>
+      </section>
+
+      <div style={{ borderTop: '1px solid #30363d', paddingTop: '16px' }}>
+        {editingId != null ? (
+          <div className="flex items-center gap-3">
+            <Button size="sm" variant="primary" onClick={guardar} disabled={saving || testing}>
+              <Save size={13} /> {saving ? 'Guardando…' : 'Guardar'}
+            </Button>
+            <Button size="sm" variant="secondary" onClick={probar} disabled={saving || testing}>
+              <Wifi size={13} /> {testing ? 'Probando…' : 'Probar conexión'}
+            </Button>
+            {saved && (
+              <span className="flex items-center gap-1.5 text-[13px] text-[#3fb950]">
+                <Check size={13} /> Guardado
+              </span>
+            )}
+          </div>
+        ) : (
+          <p className="text-[13px] text-[#484f58]">
+            Crea el titular primero para poder guardar y probar la configuración de correo.
+          </p>
+        )}
+      </div>
     </div>
   );
 }

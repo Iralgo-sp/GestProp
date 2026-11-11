@@ -41,6 +41,13 @@ pub struct Titular {
     pub creado_en:         String,
     pub modificado_en:     String,
     pub archivado_en:      Option<String>,
+    pub smtp_host:         Option<String>,
+    pub smtp_port:         Option<String>,
+    pub smtp_usuario:      Option<String>,
+    pub smtp_password:     Option<String>,
+    pub smtp_seguridad:    Option<String>,
+    pub nombre_remitente:  Option<String>,
+    pub email_remitente:   Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -64,6 +71,13 @@ pub struct TitularInput {
     pub plazo_pago_dias:   Option<i64>,
     pub carpeta_documentos: Option<String>,
     pub notas:             Option<String>,
+    pub smtp_host:         Option<String>,
+    pub smtp_port:         Option<String>,
+    pub smtp_usuario:      Option<String>,
+    pub smtp_password:     Option<String>,
+    pub smtp_seguridad:    Option<String>,
+    pub nombre_remitente:  Option<String>,
+    pub email_remitente:   Option<String>,
 }
 
 fn map_titular(row: &rusqlite::Row) -> rusqlite::Result<Titular> {
@@ -94,6 +108,13 @@ fn map_titular(row: &rusqlite::Row) -> rusqlite::Result<Titular> {
         creado_en:         row.get(23)?,
         modificado_en:     row.get(24)?,
         archivado_en:      row.get(25)?,
+        smtp_host:         row.get(26)?,
+        smtp_port:         row.get(27)?,
+        smtp_usuario:      row.get(28)?,
+        smtp_password:     row.get(29)?,
+        smtp_seguridad:    row.get(30)?,
+        nombre_remitente:  row.get(31)?,
+        email_remitente:   row.get(32)?,
     })
 }
 
@@ -102,7 +123,9 @@ const SELECT_COLS: &str =
      direccion, cp, municipio, provincia, domicilio_fiscal, pais_residencia,
      regimen_iva, deducibilidad_iva, email_facturacion, logotipo_ruta, idioma,
      plazo_pago_dias, carpeta_documentos, estado, notas,
-     creado_en, modificado_en, archivado_en";
+     creado_en, modificado_en, archivado_en,
+     smtp_host, smtp_port, smtp_usuario, smtp_password,
+     smtp_seguridad, nombre_remitente, email_remitente";
 
 #[tauri::command]
 pub fn listar_titulares(state: State<DbState>) -> Result<Vec<Titular>, AppError> {
@@ -129,8 +152,11 @@ pub fn crear_titular(data: TitularInput, state: State<DbState>) -> Result<Titula
         "INSERT INTO titular (codigo, tipo_persona, nombre, nif, nombre_comercial,
              telefono, email, direccion, cp, municipio, provincia, domicilio_fiscal,
              pais_residencia, regimen_iva, deducibilidad_iva, email_facturacion,
-             idioma, plazo_pago_dias, carpeta_documentos, notas)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20)",
+             idioma, plazo_pago_dias, carpeta_documentos, notas,
+             smtp_host, smtp_port, smtp_usuario, smtp_password,
+             smtp_seguridad, nombre_remitente, email_remitente)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,
+                 ?21,?22,?23,?24,?25,?26,?27)",
         params![
             codigo,
             data.tipo_persona.unwrap_or_else(|| "fisica".into()),
@@ -152,6 +178,13 @@ pub fn crear_titular(data: TitularInput, state: State<DbState>) -> Result<Titula
             data.plazo_pago_dias.unwrap_or(30),
             data.carpeta_documentos,
             data.notas,
+            data.smtp_host,
+            data.smtp_port,
+            data.smtp_usuario,
+            data.smtp_password,
+            data.smtp_seguridad,
+            data.nombre_remitente,
+            data.email_remitente,
         ],
     )?;
 
@@ -168,8 +201,10 @@ pub fn actualizar_titular(id: i64, data: TitularInput, state: State<DbState>) ->
              domicilio_fiscal=?11, pais_residencia=?12, regimen_iva=?13,
              deducibilidad_iva=?14, email_facturacion=?15, idioma=?16,
              plazo_pago_dias=?17, carpeta_documentos=?18, notas=?19,
+             smtp_host=?20, smtp_port=?21, smtp_usuario=?22, smtp_password=?23,
+             smtp_seguridad=?24, nombre_remitente=?25, email_remitente=?26,
              modificado_en=strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         WHERE id=?20",
+         WHERE id=?27",
         params![
             data.tipo_persona.unwrap_or_else(|| "fisica".into()),
             data.nombre,
@@ -183,7 +218,10 @@ pub fn actualizar_titular(id: i64, data: TitularInput, state: State<DbState>) ->
             data.idioma.unwrap_or_else(|| "es".into()),
             data.plazo_pago_dias.unwrap_or(30),
             data.carpeta_documentos,
-            data.notas, id,
+            data.notas,
+            data.smtp_host, data.smtp_port, data.smtp_usuario, data.smtp_password,
+            data.smtp_seguridad, data.nombre_remitente, data.email_remitente,
+            id,
         ],
     )?;
     Ok(fetch_titular(&conn, id)?)
