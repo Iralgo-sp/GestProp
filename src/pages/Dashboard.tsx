@@ -380,7 +380,7 @@ function PanelGrafico({ anno, ingresos, gastos }: { anno: string; ingresos: numb
   return (
     <div
       className="rounded-lg border border-[#30363d]"
-      style={{ background: 'var(--color-surface)' }}
+      style={{ background: 'var(--color-surface)', width: '85%', margin: '0 auto' }}
     >
       <svg
         viewBox="0 0 200 200"
@@ -476,8 +476,8 @@ function GraficoRentabilidad({
 
   return (
     <div className="rounded-lg border border-[#30363d]" style={{ background: 'var(--color-surface)' }}>
-      <div className="flex items-center justify-between px-4 pt-4 pb-2">
-        <span className="text-[11px] font-semibold uppercase tracking-widest text-[#484f58]">
+      <div className="flex items-center justify-between pt-4 pb-2" style={{ paddingLeft: '16px', paddingRight: '16px' }}>
+        <span className="text-[11px] font-semibold uppercase tracking-widest text-[#484f58]" style={{ paddingLeft: '8px' }}>
           Ingresos y gastos por inmueble
         </span>
         <div className="flex items-center gap-3">
