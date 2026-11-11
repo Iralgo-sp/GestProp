@@ -180,47 +180,91 @@ export function DashboardPage() {
         <section style={{ marginTop: 24 }}>
           <SectionTitle>Posición económica</SectionTitle>
           <div className="grid gap-4 mt-3" style={{ gridTemplateColumns: '1fr 1fr 1fr', alignItems: 'start' }}>
-            <div className="col-span-2 grid grid-cols-2 gap-4">
-              <KpiCard
-                label="Facturas pendientes"
-                value={eur(data.facturas_pendientes_importe)}
-                icon={Receipt}
-                variant={data.facturas_pendientes > 0 ? 'warn' : 'default'}
-                onClick={() => abrirFacturas(
-                  'Facturas pendientes de cobro',
-                  f => ['emitida', 'cobro_parcial'].includes(f.estado) && f.pendiente > 0 && (!f.fecha_vencimiento || f.fecha_vencimiento >= HOY),
-                )}
-              />
-              <KpiCard
-                label="Facturas vencidas"
-                value={eur(data.facturas_vencidas_importe)}
-                icon={TrendingDown}
-                variant={data.facturas_vencidas > 0 ? 'danger' : 'ok'}
-                onClick={() => abrirFacturas(
-                  'Facturas vencidas sin cobrar',
-                  f => ['emitida', 'cobro_parcial'].includes(f.estado) && f.pendiente > 0 && !!f.fecha_vencimiento && f.fecha_vencimiento < HOY,
-                )}
-              />
-              <KpiCard
-                label="Gastos pendientes de pago"
-                value={eur(data.gastos_pendientes_importe)}
-                icon={ArrowUpFromLine}
-                variant={data.gastos_pendientes > 0 ? 'warn' : 'default'}
-                onClick={() => abrirGastos(
-                  'Gastos pendientes de pago',
-                  g => g.estado === 'registrado' && g.pendiente > 0 && (!g.fecha_vencimiento || g.fecha_vencimiento >= HOY),
-                )}
-              />
-              <KpiCard
-                label="Gastos vencidos"
-                value={eur(data.gastos_vencidos_importe)}
-                icon={TrendingUp}
-                variant={data.gastos_vencidos > 0 ? 'danger' : 'ok'}
-                onClick={() => abrirGastos(
-                  'Gastos vencidos sin pagar',
-                  g => g.estado === 'registrado' && g.pendiente > 0 && !!g.fecha_vencimiento && g.fecha_vencimiento < HOY,
-                )}
-              />
+            <div className="col-span-2 flex flex-col gap-4">
+              <div className="grid grid-cols-2 gap-4">
+                <KpiCard
+                  label="Facturas pendientes"
+                  value={eur(data.facturas_pendientes_importe)}
+                  icon={Receipt}
+                  variant={data.facturas_pendientes > 0 ? 'warn' : 'default'}
+                  onClick={() => abrirFacturas(
+                    'Facturas pendientes de cobro',
+                    f => ['emitida', 'cobro_parcial'].includes(f.estado) && f.pendiente > 0 && (!f.fecha_vencimiento || f.fecha_vencimiento >= HOY),
+                  )}
+                />
+                <KpiCard
+                  label="Facturas vencidas"
+                  value={eur(data.facturas_vencidas_importe)}
+                  icon={TrendingDown}
+                  variant={data.facturas_vencidas > 0 ? 'danger' : 'ok'}
+                  onClick={() => abrirFacturas(
+                    'Facturas vencidas sin cobrar',
+                    f => ['emitida', 'cobro_parcial'].includes(f.estado) && f.pendiente > 0 && !!f.fecha_vencimiento && f.fecha_vencimiento < HOY,
+                  )}
+                />
+                <KpiCard
+                  label="Gastos pendientes de pago"
+                  value={eur(data.gastos_pendientes_importe)}
+                  icon={ArrowUpFromLine}
+                  variant={data.gastos_pendientes > 0 ? 'warn' : 'default'}
+                  onClick={() => abrirGastos(
+                    'Gastos pendientes de pago',
+                    g => g.estado === 'registrado' && g.pendiente > 0 && (!g.fecha_vencimiento || g.fecha_vencimiento >= HOY),
+                  )}
+                />
+                <KpiCard
+                  label="Gastos vencidos"
+                  value={eur(data.gastos_vencidos_importe)}
+                  icon={TrendingUp}
+                  variant={data.gastos_vencidos > 0 ? 'danger' : 'ok'}
+                  onClick={() => abrirGastos(
+                    'Gastos vencidos sin pagar',
+                    g => g.estado === 'registrado' && g.pendiente > 0 && !!g.fecha_vencimiento && g.fecha_vencimiento < HOY,
+                  )}
+                />
+              </div>
+              {totalAlertas > 0 && (
+                <div>
+                  <SectionTitle>Alertas</SectionTitle>
+                  <div className="mt-3 grid grid-cols-2 gap-3">
+                    <AlertRow
+                      icon={Clock}
+                      text="Facturas vencidas sin cobrar"
+                      count={data.facturas_vencidas}
+                      severity="danger"
+                      onClick={() => navigate('/facturacion')}
+                    />
+                    <AlertRow
+                      icon={Clock}
+                      text="Gastos vencidos sin pagar"
+                      count={data.gastos_vencidos}
+                      severity="danger"
+                      onClick={() => navigate('/gastos')}
+                    />
+                    <AlertRow
+                      icon={RotateCcw}
+                      text="Revisiones de renta próximas"
+                      count={data.revisiones_proximas}
+                      severity="warn"
+                      onClick={() => navigate('/contratos')}
+                    />
+                    <AlertRow
+                      icon={CalendarClock}
+                      text="Contratos próximos a vencer"
+                      count={data.contratos_por_vencer}
+                      severity="warn"
+                      onClick={() => navigate('/contratos')}
+                    />
+                    <AlertRow
+                      icon={ClipboardList}
+                      text="Previsiones de gasto pendientes"
+                      count={data.previsiones_pendientes}
+                      severity="info"
+                      onClick={() => navigate('/gastos')}
+                    />
+                  </div>
+                </div>
+              )}
             </div>
             <div className="flex flex-col gap-4">
               <PanelGrafico
@@ -246,50 +290,6 @@ export function DashboardPage() {
             </div>
           </div>
         </section>
-
-        {/* ── Alertas ───────────────────────────────────────── */}
-        {totalAlertas > 0 && (
-          <section>
-            <SectionTitle>Alertas</SectionTitle>
-            <div className="mt-3 grid grid-cols-2 gap-3">
-                <AlertRow
-                  icon={Clock}
-                  text="Facturas vencidas sin cobrar"
-                  count={data.facturas_vencidas}
-                  severity="danger"
-                  onClick={() => navigate('/facturacion')}
-                />
-                <AlertRow
-                  icon={Clock}
-                  text="Gastos vencidos sin pagar"
-                  count={data.gastos_vencidos}
-                  severity="danger"
-                  onClick={() => navigate('/gastos')}
-                />
-                <AlertRow
-                  icon={RotateCcw}
-                  text="Revisiones de renta próximas"
-                  count={data.revisiones_proximas}
-                  severity="warn"
-                  onClick={() => navigate('/contratos')}
-                />
-                <AlertRow
-                  icon={CalendarClock}
-                  text="Contratos próximos a vencer"
-                  count={data.contratos_por_vencer}
-                  severity="warn"
-                  onClick={() => navigate('/contratos')}
-                />
-                <AlertRow
-                  icon={ClipboardList}
-                  text="Previsiones de gasto pendientes"
-                  count={data.previsiones_pendientes}
-                  severity="info"
-                  onClick={() => navigate('/gastos')}
-                />
-            </div>
-          </section>
-        )}
 
         {/* Estado vacío — base de datos nueva */}
         {!loading && totalInmuebles === 0 && totalAlertas === 0 && (
