@@ -379,7 +379,7 @@ pub fn crear_borrador_factura(
 /// modelo de datos (tabla serie_factura · numeración solo al emitir).
 #[tauri::command]
 pub fn emitir_factura(id: i64, fecha_emision: Option<String>, app: tauri::AppHandle, state: State<DbState>) -> Result<(), AppError> {
-    let conn = state.0.lock().unwrap();
+    let mut conn = state.0.lock().unwrap();
 
     let (estado, titular_id, es_rectificativa, factura_rectificada_id): (String, i64, bool, Option<i64>) = conn.query_row(
         "SELECT estado, titular_id, es_rectificativa, factura_rectificada_id FROM factura WHERE id = ?1",
@@ -458,45 +458,57 @@ pub fn emitir_factura(id: i64, fecha_emision: Option<String>, app: tauri::AppHan
         Err(e) => return Err(e.into()),
     };
 
-    conn.execute("UPDATE serie_factura SET ultimo_numero = ultimo_numero + 1 WHERE id = ?1", params![serie_id])?;
-    let (prefijo, nuevo_numero): (String, i64) = conn.query_row(
-        "SELECT prefijo, ultimo_numero FROM serie_factura WHERE id = ?1",
-        params![serie_id],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )?;
-    let numero_completo = format!("{}{:04}", prefijo, nuevo_numero);
+    // Toda la asignación de número + actualización de estado va en transacción
+    // para que el contador se revierta si el UPDATE falla (p. ej. UNIQUE en numero_completo).
+    {
+        let tx = conn.transaction()?;
 
-    conn.execute(
-        "UPDATE factura SET estado = 'emitida',
-             fecha_emision = ?2,
-             fecha_vencimiento = CASE
-                 WHEN fecha_vencimiento IS NULL THEN (
-                     SELECT date(?2, '+' || c.plazo_pago_dias || ' days')
-                     FROM contrato c WHERE c.id = (SELECT contrato_id FROM factura WHERE id = ?1)
-                 )
-                 ELSE fecha_vencimiento
-             END,
-             serie_id = ?3,
-             numero = ?4,
-             numero_completo = ?5,
-             modificado_en = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         WHERE id = ?1",
-        params![id, fecha, serie_id, nuevo_numero, numero_completo],
-    )?;
-
-    // Al emitir la rectificativa, la factura original queda marcada como rectificada.
-    if let Some(original_id) = factura_rectificada_id {
-        conn.execute(
-            "UPDATE factura SET estado = 'rectificada', modificado_en = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?1",
-            params![original_id],
+        tx.execute("UPDATE serie_factura SET ultimo_numero = ultimo_numero + 1 WHERE id = ?1", params![serie_id])?;
+        let (prefijo, nuevo_numero): (String, i64) = tx.query_row(
+            "SELECT prefijo, ultimo_numero FROM serie_factura WHERE id = ?1",
+            params![serie_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
-    }
+        let numero_completo = format!("{}{:04}", prefijo, nuevo_numero);
 
-    // Huella SHA-256 de los datos ya congelados de la factura (cabecera + líneas),
-    // para poder demostrar más adelante que no se ha modificado: si alguien altera
-    // la base de datos a mano, el hash recalculado ya no coincidirá con este.
-    let hash_registro = calcular_hash_factura(&conn, id)?;
-    conn.execute("UPDATE factura SET hash_registro = ?2 WHERE id = ?1", params![id, hash_registro])?;
+        tx.execute(
+            "UPDATE factura SET estado = 'emitida',
+                 fecha_emision = ?2,
+                 fecha_vencimiento = CASE
+                     WHEN fecha_vencimiento IS NULL THEN (
+                         SELECT date(?2, '+' || c.plazo_pago_dias || ' days')
+                         FROM contrato c WHERE c.id = (SELECT contrato_id FROM factura WHERE id = ?1)
+                     )
+                     ELSE fecha_vencimiento
+                 END,
+                 serie_id = ?3,
+                 numero = ?4,
+                 numero_completo = ?5,
+                 modificado_en = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+             WHERE id = ?1",
+            params![id, fecha, serie_id, nuevo_numero, numero_completo],
+        ).map_err(|e| {
+            if crate::db::es_violacion_unique(&e) {
+                AppError {
+                    codigo:  "NUMERO_DUPLICADO".into(),
+                    mensaje: format!("El número {} ya está en uso. Revisa la configuración de series o incrementa el número de inicio.", numero_completo),
+                }
+            } else { e.into() }
+        })?;
+
+        // Al emitir la rectificativa, la factura original queda marcada como rectificada.
+        if let Some(original_id) = factura_rectificada_id {
+            tx.execute(
+                "UPDATE factura SET estado = 'rectificada', modificado_en = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?1",
+                params![original_id],
+            )?;
+        }
+
+        let hash_registro = calcular_hash_factura(&tx, id)?;
+        tx.execute("UPDATE factura SET hash_registro = ?2 WHERE id = ?1", params![id, hash_registro])?;
+
+        tx.commit()?;
+    };
 
     // Generar el PDF y guardar su ruta; si falla, la emisión ya hecha no se revierte
     // (el PDF es una representación, los datos ya están guardados — ver modelo de datos).

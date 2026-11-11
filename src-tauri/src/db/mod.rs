@@ -47,6 +47,14 @@ pub fn siguiente_codigo(conn: &Connection, prefijo: &str, tabla: &str) -> Result
     Ok(format!("{}-{:04}", prefijo, max + 1))
 }
 
+/// True si el error corresponde a una violación de restricción UNIQUE.
+pub fn es_violacion_unique(e: &rusqlite::Error) -> bool {
+    // 2067 = SQLITE_CONSTRAINT_UNIQUE (extended error code)
+    matches!(e, rusqlite::Error::SqliteFailure(err, _) if err.extended_code == 2067)
+        || matches!(e, rusqlite::Error::SqliteFailure(_, Some(msg))
+            if msg.to_ascii_lowercase().contains("unique"))
+}
+
 /// True si el error de rusqlite corresponde a una violación de clave foránea
 /// (p. ej. al intentar borrar una fila todavía referenciada por otra tabla).
 pub fn es_violacion_fk(e: &rusqlite::Error) -> bool {
