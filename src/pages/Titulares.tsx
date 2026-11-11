@@ -34,6 +34,7 @@ const BLANK: Partial<Omit<Titular,'id'|'codigo'|'creado_en'|'modificado_en'>> = 
   smtp_seguridad: null,
   nombre_remitente: null,
   email_remitente: null,
+  cuerpo_email: null,
 };
 
 export function TitularesPage() {
@@ -90,6 +91,7 @@ export function TitularesPage() {
       smtp_seguridad:   t.smtp_seguridad,
       nombre_remitente: t.nombre_remitente,
       email_remitente:  t.email_remitente,
+      cuerpo_email:     t.cuerpo_email,
     });
     setErrors({});
     setDialogOpen(true);
@@ -153,6 +155,7 @@ export function TitularesPage() {
         smtp_seguridad:   form.smtp_seguridad || null,
         nombre_remitente: form.nombre_remitente?.trim() || null,
         email_remitente:  form.email_remitente?.trim() || null,
+        cuerpo_email:     form.cuerpo_email?.trim() || null,
       };
       if (editing) await api.actualizar(editing.id, input);
       else         await api.crear(input);
@@ -506,6 +509,7 @@ function CorreoTab({
         smtp_seguridad:   form.smtp_seguridad ?? 'starttls',
         nombre_remitente: form.nombre_remitente?.trim() ?? '',
         email_remitente:  form.email_remitente?.trim() ?? '',
+        cuerpo_email:     form.cuerpo_email ?? '',
       };
       await apiEmail.guardarConfig(editingId, cfg);
       setSaved(true);
@@ -565,6 +569,23 @@ function CorreoTab({
             onChange={e => onChange('email_remitente', e.target.value)}
             placeholder="facturas@ejemplo.com" />
         </div>
+      </section>
+
+      <section>
+        <h2 className="text-[13px] font-semibold uppercase tracking-widest text-[#484f58] mb-3">
+          Mensaje
+        </h2>
+        <Textarea
+          label=""
+          value={form.cuerpo_email ?? ''}
+          onChange={e => onChange('cuerpo_email', e.target.value)}
+          rows={5}
+          placeholder={'Estimado/a cliente,\n\nAdjuntamos la factura {numero} en formato PDF.\n\nUn saludo.'}
+        />
+        <p className="text-[12px] text-[#484f58] mt-1.5">
+          Usa <code className="text-[#8b949e]">{'{numero}'}</code> para insertar el número de factura.
+          Si se deja vacío se usa el texto por defecto.
+        </p>
       </section>
 
       <div style={{ borderTop: '1px solid #30363d', paddingTop: '16px' }}>

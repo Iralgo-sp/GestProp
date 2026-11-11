@@ -48,6 +48,7 @@ pub struct Titular {
     pub smtp_seguridad:    Option<String>,
     pub nombre_remitente:  Option<String>,
     pub email_remitente:   Option<String>,
+    pub cuerpo_email:      Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -78,6 +79,7 @@ pub struct TitularInput {
     pub smtp_seguridad:    Option<String>,
     pub nombre_remitente:  Option<String>,
     pub email_remitente:   Option<String>,
+    pub cuerpo_email:      Option<String>,
 }
 
 fn map_titular(row: &rusqlite::Row) -> rusqlite::Result<Titular> {
@@ -115,6 +117,7 @@ fn map_titular(row: &rusqlite::Row) -> rusqlite::Result<Titular> {
         smtp_seguridad:    row.get(30)?,
         nombre_remitente:  row.get(31)?,
         email_remitente:   row.get(32)?,
+        cuerpo_email:      row.get(33)?,
     })
 }
 
@@ -125,7 +128,7 @@ const SELECT_COLS: &str =
      plazo_pago_dias, carpeta_documentos, estado, notas,
      creado_en, modificado_en, archivado_en,
      smtp_host, smtp_port, smtp_usuario, smtp_password,
-     smtp_seguridad, nombre_remitente, email_remitente";
+     smtp_seguridad, nombre_remitente, email_remitente, cuerpo_email";
 
 #[tauri::command]
 pub fn listar_titulares(state: State<DbState>) -> Result<Vec<Titular>, AppError> {
@@ -154,9 +157,9 @@ pub fn crear_titular(data: TitularInput, state: State<DbState>) -> Result<Titula
              pais_residencia, regimen_iva, deducibilidad_iva, email_facturacion,
              idioma, plazo_pago_dias, carpeta_documentos, notas,
              smtp_host, smtp_port, smtp_usuario, smtp_password,
-             smtp_seguridad, nombre_remitente, email_remitente)
+             smtp_seguridad, nombre_remitente, email_remitente, cuerpo_email)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,
-                 ?21,?22,?23,?24,?25,?26,?27)",
+                 ?21,?22,?23,?24,?25,?26,?27,?28)",
         params![
             codigo,
             data.tipo_persona.unwrap_or_else(|| "fisica".into()),
@@ -185,6 +188,7 @@ pub fn crear_titular(data: TitularInput, state: State<DbState>) -> Result<Titula
             data.smtp_seguridad,
             data.nombre_remitente,
             data.email_remitente,
+            data.cuerpo_email,
         ],
     )?;
 
@@ -203,8 +207,9 @@ pub fn actualizar_titular(id: i64, data: TitularInput, state: State<DbState>) ->
              plazo_pago_dias=?17, carpeta_documentos=?18, notas=?19,
              smtp_host=?20, smtp_port=?21, smtp_usuario=?22, smtp_password=?23,
              smtp_seguridad=?24, nombre_remitente=?25, email_remitente=?26,
+             cuerpo_email=?27,
              modificado_en=strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         WHERE id=?27",
+         WHERE id=?28",
         params![
             data.tipo_persona.unwrap_or_else(|| "fisica".into()),
             data.nombre,
@@ -221,6 +226,7 @@ pub fn actualizar_titular(id: i64, data: TitularInput, state: State<DbState>) ->
             data.notas,
             data.smtp_host, data.smtp_port, data.smtp_usuario, data.smtp_password,
             data.smtp_seguridad, data.nombre_remitente, data.email_remitente,
+            data.cuerpo_email,
             id,
         ],
     )?;

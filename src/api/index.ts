@@ -1117,6 +1117,7 @@ export interface ConfigEmail {
   smtp_seguridad:   string; // "tls" | "starttls" | "ninguna"
   nombre_remitente: string;
   email_remitente:  string;
+  cuerpo_email:     string;
 }
 
 export const email = {

@@ -19,6 +19,7 @@ pub struct ConfigEmail {
     pub smtp_seguridad:   String, // "tls" | "starttls" | "ninguna"
     pub nombre_remitente: String,
     pub email_remitente:  String,
+    pub cuerpo_email:     String,
 }
 
 fn leer_config_titular(conn: &rusqlite::Connection, titular_id: i64) -> ConfigEmail {
@@ -38,6 +39,7 @@ fn leer_config_titular(conn: &rusqlite::Connection, titular_id: i64) -> ConfigEm
         smtp_seguridad:   { let s = get("smtp_seguridad"); if s.is_empty() { "starttls".into() } else { s } },
         nombre_remitente: get("nombre_remitente"),
         email_remitente:  get("email_remitente"),
+        cuerpo_email:     get("cuerpo_email"),
     }
 }
 
@@ -81,8 +83,9 @@ pub fn guardar_config_email(titular_id: i64, config: ConfigEmail, state: State<D
              smtp_seguridad   = ?5,
              nombre_remitente = ?6,
              email_remitente  = ?7,
+             cuerpo_email     = ?8,
              modificado_en    = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         WHERE id = ?8",
+         WHERE id = ?9",
         params![
             config.smtp_host,
             config.smtp_port,
@@ -91,6 +94,7 @@ pub fn guardar_config_email(titular_id: i64, config: ConfigEmail, state: State<D
             config.smtp_seguridad,
             config.nombre_remitente,
             config.email_remitente,
+            config.cuerpo_email,
             titular_id,
         ],
     )?;
@@ -191,16 +195,19 @@ pub fn enviar_factura_email(factura_id: i64, state: State<DbState>) -> Result<St
     let numero = numero_completo.as_deref().unwrap_or("la factura");
     let filename = format!("{}.pdf", numero.replace('/', "-").replace(' ', "_"));
 
+    let cuerpo = if cfg.cuerpo_email.trim().is_empty() {
+        format!("Estimado/a cliente,\n\nAdjuntamos la factura {numero} en formato PDF.\n\nUn saludo.")
+    } else {
+        cfg.cuerpo_email.replace("{numero}", numero)
+    };
+
     let email_msg = Message::builder()
         .from(from_addr)
         .to(to_addr)
         .subject(format!("Factura {}", numero))
         .multipart(
             MultiPart::mixed()
-                .singlepart(SinglePart::plain(format!(
-                    "Estimado/a cliente,\n\nAdjuntamos la factura {} en formato PDF.\n\nUn saludo.",
-                    numero
-                )))
+                .singlepart(SinglePart::plain(cuerpo))
                 .singlepart(
                     Attachment::new(filename)
                         .body(pdf_bytes, "application/pdf".parse::<lettre::message::header::ContentType>().unwrap()),

@@ -42,6 +42,7 @@ export interface Titular {
   smtp_seguridad:    string | null;
   nombre_remitente:  string | null;
   email_remitente:   string | null;
+  cuerpo_email:      string | null;
 }
 
 export type TitularInput = Omit<Titular, 'id' | 'codigo' | 'creado_en' | 'modificado_en'>;
