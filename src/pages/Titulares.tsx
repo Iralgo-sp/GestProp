@@ -381,8 +381,11 @@ function TitularForm({
         ))}
       </div>
 
+      {/* ── Contenedor solapado — el grid mantiene la altura del más alto ── */}
+      <div style={{ display: 'grid' }}>
+
       {/* ── Pestaña Datos ── */}
-      <div className="flex flex-col gap-4" style={{ display: tab === 'datos' ? undefined : 'none' }}>
+      <div className="flex flex-col gap-4" style={{ gridArea: '1/1', visibility: tab === 'datos' ? 'visible' : 'hidden' }}>
           <div className="grid grid-cols-2 gap-4">
             <Select label="Tipo de persona" value={form.tipo_persona ?? 'fisica'} onChange={e => onChange('tipo_persona', e.target.value)}>
               <SelectOption value="fisica">Persona física</SelectOption>
@@ -469,9 +472,11 @@ function TitularForm({
         </div>
 
       {/* ── Pestaña Correo ── */}
-      <div style={{ display: tab === 'correo' ? undefined : 'none' }}>
+      <div style={{ gridArea: '1/1', visibility: tab === 'correo' ? 'visible' : 'hidden' }}>
         <CorreoTab form={form} editingId={editingId} onChange={onChange} />
       </div>
+
+      </div> {/* fin grid solapado */}
     </div>
   );
 }
