@@ -165,10 +165,7 @@ pub struct FacturaListItem {
 pub fn listar_facturas(titular_id: Option<i64>, state: State<DbState>) -> Result<Vec<FacturaListItem>, AppError> {
     let conn = state.0.lock().unwrap();
     let filter = if let Some(tid) = titular_id {
-        format!(
-            "AND EXISTS (SELECT 1 FROM titularidad t WHERE t.inmueble_id = f.inmueble_id AND t.fecha_fin IS NULL AND t.titular_id = {})",
-            tid
-        )
+        format!("AND f.titular_id = {}", tid)
     } else { String::new() };
     let sql = format!("
         SELECT f.id, f.codigo, f.numero_completo, f.estado,
@@ -301,7 +298,7 @@ pub fn crear_borrador_factura(
     let cuota_ret = (base * retencion_defecto + 5000) / 10_000;
     let total     = base + cuota_iva - cuota_ret;
 
-    let codigo = crate::db::siguiente_codigo(&conn, "FAC", "factura")?;
+    let codigo = crate::db::siguiente_codigo_titular(&conn, "FAC", "factura", titular_id)?;
 
     conn.execute(
         "INSERT INTO factura (codigo, titular_id, contrato_id, inmueble_id,
@@ -672,7 +669,7 @@ pub fn crear_rectificativa(id: i64, data: RectificarFacturaInput, state: State<D
         return Err(AppError { codigo: "YA_RECTIFICADA".into(), mensaje: "Ya existe una rectificativa para esta factura.".into() });
     }
 
-    let codigo = crate::db::siguiente_codigo(&conn, "FAC", "factura")?;
+    let codigo = crate::db::siguiente_codigo_titular(&conn, "FAC", "factura", titular_id)?;
     conn.execute(
         "INSERT INTO factura (codigo, titular_id, contrato_id, inmueble_id, periodo_desde, periodo_hasta,
              fecha_vencimiento, estado, es_rectificativa, factura_rectificada_id, motivo_rectificacion)

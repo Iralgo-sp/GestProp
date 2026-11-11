@@ -10,6 +10,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("V03__email", include_str!("../../migrations/V03__email.sql")),
     ("V04__recibe_factura", include_str!("../../migrations/V04__recibe_factura.sql")),
     ("V05__email_titular", include_str!("../../migrations/V05__email_titular.sql")),
+    ("V06__factura_codigo_titular", include_str!("../../migrations/V06__factura_codigo_titular.sql")),
 ];
 
 pub fn abrir(ruta: &Path) -> Result<Connection> {
@@ -44,6 +45,18 @@ pub fn siguiente_codigo(conn: &Connection, prefijo: &str, tabla: &str) -> Result
         tabla
     );
     let max: i64 = conn.query_row(&sql, [], |row| row.get(0))?;
+    Ok(format!("{}-{:04}", prefijo, max + 1))
+}
+
+/// Como `siguiente_codigo` pero filtrando por `titular_id`, para que cada
+/// titular tenga su propia secuencia independiente (FAC-0001, FAC-0002 …).
+pub fn siguiente_codigo_titular(conn: &Connection, prefijo: &str, tabla: &str, titular_id: i64) -> Result<String> {
+    let sql = format!(
+        "SELECT COALESCE(MAX(CAST(SUBSTR(codigo, {}) AS INTEGER)), 0) FROM {} WHERE titular_id = ?1",
+        prefijo.len() + 2,
+        tabla
+    );
+    let max: i64 = conn.query_row(&sql, params![titular_id], |row| row.get(0))?;
     Ok(format!("{}-{:04}", prefijo, max + 1))
 }
 
