@@ -14,6 +14,8 @@ import { documentos, type DocItem } from '../../api';
 interface Props {
   entidadTipo: 'inmueble' | 'contrato' | 'arrendatario' | 'titular' | 'proveedor' | 'incidencia';
   entidadId: number;
+  /** 'sm' (por defecto) = píldora en línea; 'lg' = icono grande con etiqueta debajo, para paneles laterales. */
+  size?: 'sm' | 'lg';
 }
 
 const TIPOS_DOC: { value: string; label: string; icon: React.ElementType; color: string }[] = [
@@ -46,7 +48,7 @@ function hexAlpha(hex: string, alpha: number) {
   return `rgba(${r},${g},${b},${alpha})`;
 }
 
-export function DocumentosBtn({ entidadTipo, entidadId }: Props) {
+export function DocumentosBtn({ entidadTipo, entidadId, size = 'sm' }: Props) {
   const [open, setOpen]             = useState(false);
   const [docs, setDocs]             = useState<DocItem[]>([]);
   const [loading, setLoading]       = useState(false);
@@ -144,19 +146,33 @@ export function DocumentosBtn({ entidadTipo, entidadId }: Props) {
   return (
     <>
       {/* ── Botón disparador ───────────────────────────────── */}
-      <button
-        onClick={abrirPanel}
-        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded text-[13px] font-medium transition-colors"
-        style={{
-          background: count > 0 ? 'var(--color-accent-bg)' : 'transparent',
-          color: count > 0 ? 'var(--color-accent)' : 'var(--color-muted)',
-          border: `1px solid ${count > 0 ? 'var(--color-accent)' : 'var(--color-border)'}`,
-        }}
-        title="Documentos adjuntos"
-      >
-        <Paperclip size={14} />
-        <span>{count > 0 ? count : 'Docs'}</span>
-      </button>
+      {size === 'lg' ? (
+        <button
+          onClick={abrirPanel}
+          className="flex flex-col items-center gap-1.5 rounded-md px-3 py-2.5 text-[12.5px] font-medium transition-colors hover:opacity-80"
+          style={{
+            color: count > 0 ? 'var(--color-accent)' : 'var(--color-muted)',
+          }}
+          title="Documentos adjuntos"
+        >
+          <Paperclip size={24} />
+          <span>Documentos{count > 0 ? ` (${count})` : ''}</span>
+        </button>
+      ) : (
+        <button
+          onClick={abrirPanel}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded text-[13px] font-medium transition-colors"
+          style={{
+            background: count > 0 ? 'var(--color-accent-bg)' : 'transparent',
+            color: count > 0 ? 'var(--color-accent)' : 'var(--color-muted)',
+            border: `1px solid ${count > 0 ? 'var(--color-accent)' : 'var(--color-border)'}`,
+          }}
+          title="Documentos adjuntos"
+        >
+          <Paperclip size={14} />
+          <span>{count > 0 ? count : 'Docs'}</span>
+        </button>
+      )}
 
       {/* ── Panel modal ────────────────────────────────────── */}
       {open && (

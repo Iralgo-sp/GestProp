@@ -1,6 +1,6 @@
 ﻿import React, { useEffect, useState, useCallback } from 'react';
 import {
-  Building2, Plus, Search, PencilLine, Archive, ArchiveRestore, Trash2,
+  Building2, Plus, Search, Archive, ArchiveRestore, Trash2,
   MapPin, Ruler, Filter, AlertTriangle, CheckCircle2,
 } from 'lucide-react';
 
@@ -18,8 +18,6 @@ import { fDate } from '@/lib/utils';
 import { DocumentosBtn } from '@/components/ui/documentos-panel';
 import type { Inmueble, InmuebleInput, EstadoOcupacion, TipoInmueble, Proveedor } from '@/types';
 import { useTitular } from '@/context/TitularContext';
-import { useSort } from '@/hooks/useSort';
-import { SortTh } from '@/components/ui/SortTh';
 
 // ── Badges de estado ──────────────────────────────────────────
 
@@ -31,19 +29,33 @@ const ESTADO_LABEL: Record<EstadoOcupacion, string> = {
   archivado:     'Archivado',
 };
 
-const ESTADO_VARIANT: Record<EstadoOcupacion, 'ok' | 'warn' | 'default' | 'muted' | 'danger'> = {
-  alquilado:     'ok',
-  disponible:    'warn',
-  reservado:     'default',
-  no_disponible: 'muted',
-  archivado:     'muted',
+// Color de fondo de cada tarjeta según ocupación — alquilado en verde,
+// vacío en azul, no disponible en rojo; reservado y archivado quedan
+// en un tono neutro para no confundirlos con esos tres.
+const ESTADO_BG: Record<EstadoOcupacion, string | null> = {
+  alquilado:     '#3fb950',
+  disponible:    '#58a6ff',
+  reservado:     '#d29922',
+  no_disponible: '#f85149',
+  archivado:     null,
 };
+
+function hexAlpha(hex: string, alpha: number) {
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  return `rgba(${r},${g},${b},${alpha})`;
+}
 
 const TIPO_LABEL: Record<TipoInmueble, string> = {
   vivienda: 'Vivienda', local: 'Local', oficina: 'Oficina',
   garaje: 'Garaje', trastero: 'Trastero', almacen: 'Almacén',
   terreno: 'Terreno', otro: 'Otro',
 };
+
+const TIPO_ORDER: TipoInmueble[] = [
+  'vivienda', 'local', 'oficina', 'garaje', 'trastero', 'almacen', 'terreno', 'otro',
+];
 
 // ── Valores por defecto del formulario ───────────────────────
 
@@ -59,6 +71,7 @@ export function InmueblesPage() {
   const { activoId } = useTitular();
   const [activosItems, setActivosItems]       = useState<Inmueble[]>([]);
   const [archivadosItems, setArchivadosItems] = useState<Inmueble[]>([]);
+  const [incAbiertas, setIncAbiertas]         = useState<Record<number, number>>({});
   const [loading, setLoading]   = useState(true);
   const [search, setSearch]     = useState('');
   const [filtroEstado, setFiltroEstado] = useState<string>('todos');
@@ -78,12 +91,20 @@ export function InmueblesPage() {
     setLoading(true);
     setLoadError(null);
     try {
-      const [activos, archivados] = await Promise.all([
+      const [activos, archivados, incs] = await Promise.all([
         api.listar(activoId, false),
         api.listar(activoId, true),
+        apiInc.listar(),
       ]);
       setActivosItems(activos);
       setArchivadosItems(archivados);
+      const counts: Record<number, number> = {};
+      for (const inc of incs) {
+        if (inc.estado !== 'resuelta' && inc.estado !== 'cerrada') {
+          counts[inc.inmueble_id] = (counts[inc.inmueble_id] ?? 0) + 1;
+        }
+      }
+      setIncAbiertas(counts);
     } catch (e) {
       console.error(e);
       setLoadError(String(e));
@@ -109,7 +130,13 @@ export function InmueblesPage() {
       (i.estado_ocupacion ?? 'disponible') === filtroEstado;
     return matchText && matchEstado;
   });
-  const { sorted, sortField, sortDir, onSort } = useSort(filtered, 'sort:inmuebles');
+
+  // ── Orden alfabético y agrupación por tipo ──────────────────
+  const ordenados = [...filtered].sort((a, b) =>
+    (a.nombre ?? a.codigo).localeCompare(b.nombre ?? b.codigo, 'es'));
+  const grupos = TIPO_ORDER
+    .map(tipo => ({ tipo, items: ordenados.filter(i => (i.tipo as TipoInmueble) === tipo) }))
+    .filter(g => g.items.length > 0);
 
   // ── Abrir diálogo ──────────────────────────────────────────
   function openNew() {
@@ -340,38 +367,38 @@ export function InmueblesPage() {
         ) : filtered.length === 0 ? (
           <EmptyState hasItems={items.length > 0} onNew={openNew} soloArchivados={soloArchivados} />
         ) : (
-          <table className="w-full text-[16px]">
-            <thead className="sticky top-0 z-10 bg-[#0d1117]">
-              <tr className="border-b border-[#30363d] text-left">
-                {([
-                  ['Código',       'codigo',            { paddingLeft: '32px' }],
-                  ['Nombre / ref.', 'nombre',            undefined],
-                  ['Tipo',         'tipo',               undefined],
-                  ['Municipio',    'municipio',          undefined],
-                  ['Sup.',         'superficie_util_m2', undefined],
-                  ['Estado',       'estado_ocupacion',   undefined],
-                ] as [string, string, React.CSSProperties | undefined][]).map(([label, key, style]) => (
-                  <SortTh key={label} label={label} sortKey={key} current={sortField} dir={sortDir} onSort={onSort}
-                    className="px-4 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]"
-                    style={style}
-                  />
-                ))}
-                <th className="px-4 py-2.5 w-20"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {sorted.map(item => (
-                <InmuebleRow
-                  key={item.id}
-                  item={item}
-                  onEdit={() => openEdit(item)}
-                  onArchivar={() => handleArchivar(item)}
-                  onDesarchivar={() => handleDesarchivar(item)}
-                  onEliminar={() => handleEliminar(item)}
-                />
-              ))}
-            </tbody>
-          </table>
+          <div className="pb-8">
+            {grupos.map(g => (
+              <div key={g.tipo}>
+                <div className="flex items-center gap-2.5" style={{ padding: '20px 27px 10px 32px' }}>
+                  <span className="text-[13px] font-semibold uppercase tracking-widest text-[#484f58]">
+                    {TIPO_LABEL[g.tipo]}
+                  </span>
+                  <span className="text-[13px] text-[#484f58]">({g.items.length})</span>
+                  <div className="h-px flex-1 bg-[#21262d]" />
+                </div>
+                <div
+                  className="grid gap-3"
+                  style={{
+                    paddingLeft: '32px', paddingRight: '27px',
+                    gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+                  }}
+                >
+                  {g.items.map(item => (
+                    <InmuebleCard
+                      key={item.id}
+                      item={item}
+                      incidenciasAbiertas={incAbiertas[item.id] ?? 0}
+                      onOpen={() => openEdit(item)}
+                      onArchivar={() => handleArchivar(item)}
+                      onDesarchivar={() => handleDesarchivar(item)}
+                      onEliminar={() => handleEliminar(item)}
+                    />
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
         )}
       </div>
 
@@ -380,56 +407,84 @@ export function InmueblesPage() {
         <DialogContent
           title={editing ? `Editar ${editing.codigo}` : 'Nuevo inmueble'}
           description={editing ? editing.direccion : 'Introduce los datos del inmueble'}
-          className="max-w-2xl"
+          className="max-w-3xl"
         >
-          <div className="flex gap-5 mb-4 border-b border-[#30363d]">
-            {([['general', 'General'], ['adquisicion', 'Adquisición']] as const).map(([id, label]) => (
-              <button
-                key={id}
-                onClick={() => setDialogTab(id)}
-                className="px-0.5 pb-2.5 text-[14px] font-medium transition-colors"
-                style={{
-                  color:        dialogTab === id ? '#e6edf3' : '#8b949e',
-                  borderBottom: dialogTab === id ? '2px solid #58a6ff' : '2px solid transparent',
-                  background:   'transparent',
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <div className="flex gap-5">
+            <div className="flex-1 min-w-0">
+              <div className="flex gap-5 mb-4 border-b border-[#30363d]">
+                {([['general', 'General'], ['adquisicion', 'Adquisición']] as const).map(([id, label]) => (
+                  <button
+                    key={id}
+                    onClick={() => setDialogTab(id)}
+                    className="px-0.5 pb-2.5 text-[14px] font-medium transition-colors"
+                    style={{
+                      color:        dialogTab === id ? '#e6edf3' : '#8b949e',
+                      borderBottom: dialogTab === id ? '2px solid #58a6ff' : '2px solid transparent',
+                      background:   'transparent',
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
 
-          {/* Las dos pestañas están siempre montadas, apiladas en la misma celda
-              de un grid; la inactiva se oculta con visibility (no display),
-              así que sigue ocupando espacio y el alto del grid siempre lo
-              marca la más alta (General) — cambiar de pestaña no encoge ni
-              agranda el diálogo. */}
-          <div className="grid">
-            <div
-              style={{
-                gridArea: '1 / 1',
-                visibility: dialogTab === 'general' ? 'visible' : 'hidden',
-                pointerEvents: dialogTab === 'general' ? 'auto' : 'none',
-              }}
-            >
-              <InmuebleForm
-                form={form}
-                errors={errors}
-                onChange={(k, v) => setForm(f => ({ ...f, [k]: v }))}
-              />
+              {/* Las dos pestañas están siempre montadas, apiladas en la misma celda
+                  de un grid; la inactiva se oculta con visibility (no display),
+                  así que sigue ocupando espacio y el alto del grid siempre lo
+                  marca la más alta (General) — cambiar de pestaña no encoge ni
+                  agranda el diálogo. */}
+              <div className="grid">
+                <div
+                  style={{
+                    gridArea: '1 / 1',
+                    visibility: dialogTab === 'general' ? 'visible' : 'hidden',
+                    pointerEvents: dialogTab === 'general' ? 'auto' : 'none',
+                  }}
+                >
+                  <InmuebleForm
+                    form={form}
+                    errors={errors}
+                    onChange={(k, v) => setForm(f => ({ ...f, [k]: v }))}
+                  />
+                </div>
+                <div
+                  style={{
+                    gridArea: '1 / 1',
+                    visibility: dialogTab === 'adquisicion' ? 'visible' : 'hidden',
+                    pointerEvents: dialogTab === 'adquisicion' ? 'auto' : 'none',
+                  }}
+                >
+                  {editing ? (
+                    <AdquisicionSection inmuebleId={editing.id} />
+                  ) : (
+                    <p className="text-[14px] text-[#484f58]">
+                      Guarda primero el inmueble para poder añadir sus datos de adquisición.
+                    </p>
+                  )}
+                </div>
+              </div>
             </div>
+
+            {/* Panel vertical de acciones — separado del formulario por una
+                línea con relieve (sombra interior clara + oscura). */}
             <div
+              className="flex w-40 shrink-0 flex-col gap-3 pl-5"
               style={{
-                gridArea: '1 / 1',
-                visibility: dialogTab === 'adquisicion' ? 'visible' : 'hidden',
-                pointerEvents: dialogTab === 'adquisicion' ? 'auto' : 'none',
+                borderLeft: '1px solid #30363d',
+                boxShadow: 'inset 2px 0 2px -1px rgba(0,0,0,0.5), inset 1px 0 0 rgba(255,255,255,0.04)',
               }}
             >
+              <span className="block w-full text-center text-[11px] font-semibold uppercase tracking-widest text-[#484f58]">
+                Acciones
+              </span>
               {editing ? (
-                <AdquisicionSection inmuebleId={editing.id} />
+                <>
+                  <DocumentosBtn entidadTipo="inmueble" entidadId={editing.id} size="lg" />
+                  <IncidenciasBtn inmuebleId={editing.id} codigo={editing.codigo} />
+                </>
               ) : (
-                <p className="text-[14px] text-[#484f58]">
-                  Guarda primero el inmueble para poder añadir sus datos de adquisición.
+                <p className="text-[13px] text-[#484f58]">
+                  Guarda primero el inmueble para anexar documentos o registrar incidencias.
                 </p>
               )}
             </div>
@@ -453,110 +508,116 @@ export function InmueblesPage() {
   );
 }
 
-// ── Fila de la tabla ─────────────────────────────────────────
+// ── Tarjeta de inmueble ───────────────────────────────────────
+// Toda la tarjeta es el botón de "editar"; las acciones secundarias
+// (documentos, incidencias, archivar/eliminar) viven en su franja inferior
+// y cortan la propagación del clic para no abrir el formulario.
 
-function InmuebleRow({
-  item, onEdit, onArchivar, onDesarchivar, onEliminar,
+function InmuebleCard({
+  item, incidenciasAbiertas, onOpen, onArchivar, onDesarchivar, onEliminar,
 }: {
-  item:          Inmueble;
-  onEdit:        () => void;
-  onArchivar:    () => void;
-  onDesarchivar: () => void;
-  onEliminar:    () => void;
+  item:                Inmueble;
+  incidenciasAbiertas: number;
+  onOpen:              () => void;
+  onArchivar:          () => void;
+  onDesarchivar:       () => void;
+  onEliminar:          () => void;
 }) {
   const estado = (item.estado_ocupacion ?? 'disponible') as EstadoOcupacion;
   const archivado = estado === 'archivado';
+  const enReparacion = !archivado && incidenciasAbiertas > 0;
+  const bg = ESTADO_BG[estado];
 
   return (
-    <tr className={`group border-b border-[#21262d] hover:bg-[#161b22] transition-colors ${archivado ? 'opacity-60' : ''}`}>
-      {/* Código */}
-      <td className="px-4 py-3" style={{ paddingLeft: '32px' }}>
-        <span className="font-mono text-[15px] text-[#8b949e]">{item.codigo}</span>
-      </td>
-
-      {/* Nombre / ref. interna */}
-      <td className="px-4 py-3 max-w-xs">
-        <p className="font-medium text-[#e6edf3] leading-tight truncate">
-          {item.nombre ?? item.codigo}
-        </p>
-      </td>
-
-      {/* Tipo */}
-      <td className="px-4 py-3">
-        <Badge variant="muted">{TIPO_LABEL[item.tipo as TipoInmueble] ?? item.tipo}</Badge>
-      </td>
-
-      {/* Municipio */}
-      <td className="px-4 py-3 text-[#8b949e]">
-        {item.municipio ?? <span className="text-[#484f58]">—</span>}
-        {item.municipio && item.provincia && (
-          <span className="text-[14px] text-[#484f58]"> ({item.provincia})</span>
-        )}
-      </td>
-
-      {/* Superficie */}
-      <td className="px-4 py-3 text-[#8b949e]">
-        {item.superficie_m2
-          ? <><Ruler size={13} className="inline mr-0.5 opacity-50" />{item.superficie_m2} m²</>
-          : <span className="text-[#484f58]">—</span>
-        }
-      </td>
-
-      {/* Estado */}
-      <td className="px-4 py-3">
-        <Badge variant={ESTADO_VARIANT[estado]}>{ESTADO_LABEL[estado]}</Badge>
-      </td>
-
-      {/* Acciones */}
-      <td className="px-4 py-3">
-        <div className="flex items-center gap-1.5 ">
-          <DocumentosBtn entidadTipo="inmueble" entidadId={item.id} />
-          <IncidenciasBtn inmuebleId={item.id} codigo={item.codigo} />
-          {archivado ? (
-            <>
-              <button
-                onClick={onDesarchivar}
-                className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#3fb950]/10 hover:text-[#3fb950]"
-                title="Restaurar"
-              >
-                <ArchiveRestore size={15} />
-              </button>
-              <button
-                onClick={onEliminar}
-                className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]"
-                title="Eliminar definitivamente"
-              >
-                <Trash2 size={15} />
-              </button>
-            </>
-          ) : (
-            <>
-              <button
-                onClick={onEdit}
-                className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]"
-                title="Editar"
-              >
-                <PencilLine size={15} />
-              </button>
-              <button
-                onClick={onArchivar}
-                className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]"
-                title="Archivar"
-              >
-                <Archive size={15} />
-              </button>
-              <button
-                onClick={onEliminar}
-                className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]"
-                title="Eliminar definitivamente"
-              >
-                <Trash2 size={15} />
-              </button>
-            </>
-          )}
+    <div
+      role={archivado ? undefined : 'button'}
+      tabIndex={archivado ? undefined : 0}
+      onClick={archivado ? undefined : onOpen}
+      onKeyDown={archivado ? undefined : (e) => { if (e.key === 'Enter') onOpen(); }}
+      title={ESTADO_LABEL[estado]}
+      className={`group relative flex flex-col gap-3 rounded-lg border transition-colors ${
+        archivado
+          ? 'opacity-55 border-[#30363d] bg-[#161b22]'
+          : 'cursor-pointer hover:brightness-110'
+      }`}
+      style={{
+        padding: '18px 20px',
+        backgroundColor: bg ? hexAlpha(bg, 0.16) : '#161b22',
+        borderColor:      bg ? hexAlpha(bg, 0.45) : '#30363d',
+      }}
+    >
+      {enReparacion && (
+        <div
+          className="absolute -top-2 -right-2 flex h-6 w-6 items-center justify-center rounded-full bg-[#d29922] text-[#0d1117] shadow"
+          title={`${incidenciasAbiertas} incidencia${incidenciasAbiertas > 1 ? 's' : ''} abierta${incidenciasAbiertas > 1 ? 's' : ''} — en reparación`}
+        >
+          <AlertTriangle size={13} />
         </div>
-      </td>
-    </tr>
+      )}
+
+      <div className="min-w-0">
+        <p className="font-mono text-[12.5px] text-[#484f58]">{item.codigo}</p>
+        <p className="font-semibold text-[16px] text-[#e6edf3] leading-tight truncate">
+          {item.nombre ?? item.direccion}
+        </p>
+      </div>
+
+      {item.municipio && (
+        <p className="flex items-center gap-1 text-[14px] text-[#8b949e] truncate">
+          <MapPin size={13} className="opacity-50 shrink-0" />
+          <span className="truncate">{item.municipio}</span>
+        </p>
+      )}
+
+      {item.superficie_m2 != null && (
+        <span className="flex items-center gap-1 text-[13.5px] text-[#8b949e]">
+          <Ruler size={12} className="opacity-50" />{item.superficie_m2} m²
+        </span>
+      )}
+
+      {/* Franja de acciones — no abre el formulario */}
+      <div
+        className="mt-auto flex items-center justify-end gap-1 border-t pt-2.5"
+        style={{ borderColor: bg ? hexAlpha(bg, 0.25) : '#21262d' }}
+        onClick={e => e.stopPropagation()}
+      >
+        {archivado ? (
+          <>
+            <button
+              onClick={onDesarchivar}
+              className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#3fb950]/10 hover:text-[#3fb950]"
+              title="Restaurar"
+            >
+              <ArchiveRestore size={15} />
+            </button>
+            <button
+              onClick={onEliminar}
+              className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]"
+              title="Eliminar definitivamente"
+            >
+              <Trash2 size={15} />
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              onClick={onArchivar}
+              className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]"
+              title="Archivar"
+            >
+              <Archive size={15} />
+            </button>
+            <button
+              onClick={onEliminar}
+              className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]"
+              title="Eliminar definitivamente"
+            >
+              <Trash2 size={15} />
+            </button>
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -847,13 +908,14 @@ function IncidenciasBtn({ inmuebleId, codigo }: { inmuebleId: number; codigo: st
 
   return (
     <>
-      <button onClick={openDialog} title="Incidencias" className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#d29922]/10 hover:text-[#d29922] relative">
-        <AlertTriangle size={15} />
-        {abiertas > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[#d29922] text-[12px] font-bold text-[#0d1117]">
-            {abiertas}
-          </span>
-        )}
+      <button
+        onClick={openDialog}
+        title="Incidencias"
+        className="relative flex flex-col items-center gap-1.5 rounded-md px-3 py-2.5 text-[12.5px] font-medium transition-colors hover:opacity-80"
+        style={{ color: abiertas > 0 ? '#d29922' : '#8b949e' }}
+      >
+        <AlertTriangle size={24} />
+        <span>Incidencias{abiertas > 0 ? ` (${abiertas})` : ''}</span>
       </button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent title={`Incidencias · ${codigo}`} description="Averías, mantenimiento y gestiones con proveedores" className="max-w-xl">
