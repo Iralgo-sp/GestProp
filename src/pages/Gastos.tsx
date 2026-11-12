@@ -320,8 +320,8 @@ export function GastosPage() {
               <table className="w-full text-[16px]">
                 <thead className="sticky top-0 z-10 bg-[#0d1117]">
                   <tr className="border-b border-[#30363d] text-left">
-                    {(['Código','Tipo','Fecha','Descripción','Base','IVA','Total','Pendiente','Estado',''] as const).map((h, i) => {
-                      const keys = ['codigo','tipo_documento','fecha_documento','descripcion','base','cuota_iva','total','pendiente','estado',null];
+                    {(['Código','Tipo','Fecha','Descripción','Base','IVA','Total','Estado',''] as const).map((h, i) => {
+                      const keys = ['codigo','tipo_documento','fecha_documento','descripcion','base','cuota_iva','total','estado',null];
                       return <SortTh key={h+i} label={h} sortKey={keys[i]} current={sortField} dir={sortDir} onSort={onSort}
                         className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]"
                         style={i === 0 ? { paddingLeft: '32px' } : undefined}
@@ -336,19 +336,13 @@ export function GastosPage() {
                       <td className="px-8 py-3"><Badge variant="muted">{TIPO_LABEL[g.tipo_documento] ?? g.tipo_documento}</Badge></td>
                       <td className="px-8 py-3 text-[#8b949e]">{fDate(g.fecha_documento)}</td>
                       <td className="px-8 py-3 max-w-[200px]">
-                        {g.numero_documento && <p className="font-mono text-[14px] text-[#484f58]">{g.numero_documento}</p>}
-                        <p className="text-[#e6edf3] truncate">{g.descripcion ?? '—'}</p>
-                        {g.categoria_nombre && <p className="text-[13px] text-[#58a6ff] truncate">{g.categoria_nombre}</p>}
+                        {g.inmueble_nombre && <p className="text-[#e6edf3] truncate">{g.inmueble_nombre}</p>}
+                        {g.categoria_nombre && <p className="text-[13px] text-[#8b949e] truncate">{g.categoria_nombre}</p>}
+                        {!g.inmueble_nombre && !g.categoria_nombre && <span className="text-[#484f58]">—</span>}
                       </td>
                       <td className="px-8 py-3 tabular-nums text-[#8b949e]">{eur(g.base)}</td>
                       <td className="px-8 py-3 tabular-nums text-[#8b949e]">{eur(g.cuota_iva)}</td>
                       <td className="px-8 py-3 tabular-nums font-medium text-[#e6edf3]">{eur(g.total)}</td>
-                      <td className="px-8 py-3 tabular-nums">
-                        {g.pendiente > 0
-                          ? <span className="text-[#d29922] font-medium">{eur(g.pendiente)}</span>
-                          : <span className="text-[#3fb950]">—</span>
-                        }
-                      </td>
                       <td className="px-8 py-3">
                         <Badge variant={ESTADO_VARIANT[g.estado] ?? 'muted'}>{g.estado}</Badge>
                       </td>
@@ -465,7 +459,7 @@ export function GastosPage() {
                       <div key={i} className="grid gap-2 mb-2 items-center" style={{ gridTemplateColumns: '1fr 110px 88px 80px 32px' }}>
                         <input className={inputCls} placeholder="Descripción de la línea"
                           value={l.concepto} onChange={e => setLineas(ls => ls.map((x, j) => j === i ? { ...x, concepto: e.target.value } : x))} />
-                        <input className={`${inputCls} text-right tabular-nums`} type="number" min="0" step="0.01" placeholder="0,00"
+                        <input className={`${inputCls} text-right tabular-nums`} type="text" inputMode="decimal" placeholder="0,00"
                           value={l.base} onChange={e => setLineas(ls => ls.map((x, j) => j === i ? { ...x, base: e.target.value } : x))} />
                         <select className={`${inputCls} cursor-pointer`}
                           value={l.iva_pct} onChange={e => setLineas(ls => ls.map((x, j) => j === i ? { ...x, iva_pct: e.target.value } : x))}>

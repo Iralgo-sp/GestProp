@@ -55,7 +55,7 @@ const ESTADO_LABEL: Record<string, string> = {
 const TIPO_LABEL: Record<string, string> = {
   vivienda_habitual: 'Vivienda',
   temporada:         'Temporada',
-  uso_distinto:      'Uso distinto',
+  local_comercial:   'Local comercial',
   garaje:            'Garaje',
   otro:              'Otro',
 };
@@ -405,7 +405,7 @@ export function ContratosPage() {
                   <Select label="Tipo de contrato" value={form.tipo} onChange={e => setForm(f => ({ ...f, tipo: e.target.value }))}>
                     <SelectOption value="vivienda_habitual">Vivienda habitual</SelectOption>
                     <SelectOption value="temporada">Temporada</SelectOption>
-                    <SelectOption value="uso_distinto">Uso distinto (LAU)</SelectOption>
+                    <SelectOption value="local_comercial">Local comercial</SelectOption>
                     <SelectOption value="garaje">Garaje / trastero</SelectOption>
                     <SelectOption value="otro">Otro</SelectOption>
                   </Select>
@@ -611,24 +611,22 @@ function ContratoCard({
           title={ESTADO_LABEL[c.estado] ?? c.estado}
           className={`flex cursor-pointer flex-col gap-3 rounded-lg border transition-colors ${atenuado ? 'opacity-60' : 'hover:brightness-110'}`}
           style={{
-            padding: '18px 20px',
+            padding: '18px 20px 0',
             backgroundColor: bg ? hexAlpha(bg, 0.16) : '#161b22',
             borderColor:      bg ? hexAlpha(bg, 0.45) : '#30363d',
           }}
         >
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <p className="font-mono text-[12.5px] text-[#484f58]">{c.codigo}</p>
-              <p className="flex items-center gap-1.5 truncate text-[16px] font-semibold leading-tight text-[#e6edf3]">
-                <span className="truncate">{c.inmueble_nombre ?? '—'}</span>
-                {c.inmuebles_extra && (
-                  <span title={c.inmuebles_extra}>
-                    <Badge variant="muted">+{c.inmuebles_extra.split(', ').length}</Badge>
-                  </span>
-                )}
-              </p>
-            </div>
-            <Badge variant="muted" className="shrink-0">{TIPO_LABEL[c.tipo] ?? c.tipo}</Badge>
+          {/* Nombre del inmueble — código */}
+          <div className="flex items-start justify-between gap-2 min-w-0">
+            <p className="flex items-center gap-1.5 min-w-0 text-[16px] font-semibold leading-tight text-[#e6edf3]">
+              <span className="truncate">{c.inmueble_nombre ?? '—'}</span>
+              {c.inmuebles_extra && (
+                <span title={c.inmuebles_extra} className="shrink-0">
+                  <Badge variant="muted">+{c.inmuebles_extra.split(', ').length}</Badge>
+                </span>
+              )}
+            </p>
+            <p className="font-mono text-[12.5px] text-[#484f58] shrink-0">{c.codigo}</p>
           </div>
 
           <p className="truncate text-[14px] text-[#8b949e]">{c.arrendatario_nombre ?? '—'}</p>
@@ -646,32 +644,40 @@ function ContratoCard({
             </p>
           </div>
 
-          {/* Franja de acciones — no abre el formulario */}
+          {/* Franja inferior: tipo — acciones */}
           <div
-            className="mt-auto flex items-center justify-end gap-1 border-t pt-2.5"
-            style={{ borderColor: bg ? hexAlpha(bg, 0.25) : '#21262d' }}
+            className="mt-auto flex items-center justify-between gap-1 border-t"
+            style={{ paddingTop: '11px', paddingBottom: '11px', borderColor: bg ? hexAlpha(bg, 0.25) : '#21262d' }}
             onClick={e => e.stopPropagation()}
           >
-            {c.estado === 'pendiente_inicio' && (
-              <button onClick={() => onActivar(c.id)} title="Activar" className="flex h-6 w-6 items-center justify-center rounded text-[#3fb950] hover:bg-[#3fb950]/10">
-                <PlayCircle size={15} />
+            <Badge variant="muted">{TIPO_LABEL[c.tipo] ?? c.tipo}</Badge>
+            <div className="flex items-center gap-1">
+              {c.estado === 'pendiente_inicio' && (
+                <button onClick={() => onActivar(c.id)} title="Activar" className="flex h-6 w-6 items-center justify-center rounded text-[#3fb950] hover:bg-[#3fb950]/10">
+                  <PlayCircle size={15} />
+                </button>
+              )}
+              {(c.estado === 'finalizado' || c.estado === 'cancelado') && onReactivar && (
+                <button onClick={() => onReactivar(c.id)} title="Reactivar contrato" className="flex h-6 w-6 items-center justify-center rounded text-[#8b949e] hover:bg-[#58a6ff]/10 hover:text-[#58a6ff]">
+                  <RotateCcw size={14} />
+                </button>
+              )}
+              {c.estado === 'activo' && <FinalizarBtn id={c.id} onDone={onLoad} />}
+              <button onClick={() => onEliminar(c)} title="Eliminar definitivamente" className="flex h-6 w-6 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
+                <Trash2 size={15} />
               </button>
-            )}
-            {(c.estado === 'finalizado' || c.estado === 'cancelado') && onReactivar && (
-              <button onClick={() => onReactivar(c.id)} title="Reactivar contrato" className="flex h-6 w-6 items-center justify-center rounded text-[#8b949e] hover:bg-[#58a6ff]/10 hover:text-[#58a6ff]">
-                <RotateCcw size={14} />
-              </button>
-            )}
-            {c.estado === 'activo' && <FinalizarBtn id={c.id} onDone={onLoad} />}
-            <button onClick={() => onEliminar(c)} title="Eliminar definitivamente" className="flex h-6 w-6 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
-              <Trash2 size={15} />
-            </button>
+            </div>
           </div>
         </div>
       )}
     />
   );
 }
+
+const TIPO_GRUPOS_DEF: { label: string; tipos: string[] }[] = [
+  { label: 'Viviendas', tipos: ['vivienda_habitual', 'temporada'] },
+  { label: 'Local comercial', tipos: ['local_comercial', 'garaje', 'otro'] },
+];
 
 function ContratoGrid({
   items, title, onActivar, onReactivar, onLoad, onEliminar, grouped,
@@ -690,17 +696,11 @@ function ContratoGrid({
     (a.arrendatario_nombre ?? '').localeCompare(b.arrendatario_nombre ?? '', 'es') ||
     a.fecha_inicio.localeCompare(b.fecha_inicio));
 
-  // Agrupar por arrendatario cuando se pide, para ver de un vistazo si un
-  // mismo inquilino tiene varios contratos (p. ej. vivienda + garaje).
-  const groups: { key: string; nombre: string; contratos: ContratoItem[] }[] = [];
-  if (grouped) {
-    const seen = new Map<string, number>();
-    for (const c of sorted) {
-      const key = String(c.arrendatario_id ?? c.arrendatario_nombre ?? '__sin__');
-      if (!seen.has(key)) { seen.set(key, groups.length); groups.push({ key, nombre: c.arrendatario_nombre ?? '—', contratos: [] }); }
-      groups[seen.get(key)!].contratos.push(c);
-    }
-  }
+  const tipoGroups = grouped
+    ? TIPO_GRUPOS_DEF
+        .map(g => ({ label: g.label, contratos: sorted.filter(c => g.tipos.includes(c.tipo)) }))
+        .filter(g => g.contratos.length > 0)
+    : [];
 
   const gridStyle: React.CSSProperties = {
     paddingLeft: '32px', paddingRight: '27px',
@@ -713,17 +713,14 @@ function ContratoGrid({
         {title} ({items.length})
       </h3>
       {grouped ? (
-        <div className="flex flex-col gap-1 pb-4" style={{ paddingTop: '24px' }}>
-          {groups.map(g => (
-            <div key={g.key}>
-              {g.contratos.length > 1 && (
-                <div className="flex items-center gap-3" style={{ padding: '14px 27px 8px 32px' }}>
-                  <span className="text-[15px] font-semibold text-[#e6edf3]">{g.nombre}</span>
-                  <span className="text-[14px] text-[#484f58]">
-                    {g.contratos.length} contratos · {eurMc(g.contratos.reduce((s, c) => s + (c.renta_importe ?? 0), 0))}/mes
-                  </span>
-                </div>
-              )}
+        <div className="pb-8">
+          {tipoGroups.map(g => (
+            <div key={g.label}>
+              <div className="flex items-center gap-2.5" style={{ padding: '20px 27px 10px 32px' }}>
+                <span className="text-[13px] font-semibold uppercase tracking-widest text-[#484f58]">{g.label}</span>
+                <span className="text-[13px] text-[#484f58]">({g.contratos.length})</span>
+                <div className="h-px flex-1 bg-[#21262d]" />
+              </div>
               <div className="grid gap-3" style={gridStyle}>
                 {g.contratos.map(c => (
                   <ContratoCard key={c.id} c={c} onActivar={onActivar} onReactivar={onReactivar} onLoad={onLoad} onEliminar={onEliminar} />
@@ -940,7 +937,7 @@ function EditarContratoBtn({
                             onChange={e => setForm(f => ({ ...f, tipo: e.target.value }))}>
                             <SelectOption value="vivienda_habitual">Vivienda habitual</SelectOption>
                             <SelectOption value="temporada">Temporada</SelectOption>
-                            <SelectOption value="uso_distinto">Uso distinto (LAU)</SelectOption>
+                            <SelectOption value="local_comercial">Local comercial</SelectOption>
                             <SelectOption value="garaje">Garaje / trastero</SelectOption>
                             <SelectOption value="otro">Otro</SelectOption>
                           </Select>

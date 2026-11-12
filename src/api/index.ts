@@ -412,6 +412,7 @@ export interface GastoListItem {
   contabilizado:      boolean;
   categoria_id:       number | null;
   categoria_nombre:   string | null;
+  inmueble_nombre:    string | null;
 }
 
 export interface GastoLineaItem {
@@ -1019,10 +1020,19 @@ export interface InformeRevisiones {
   revisiones:  InformeRevisionItem[];
 }
 
+export interface Modelo303Linea {
+  codigo:   string;
+  fecha:    string;
+  concepto: string | null;
+  base:     number; // céntimos
+  cuota:    number; // céntimos
+}
+
 export interface Modelo303Tipo {
   tipo_iva: number; // centésimas de % (2100 = 21 %)
   base:     number; // céntimos
   cuota:    number; // céntimos
+  lineas:   Modelo303Linea[];
 }
 
 export interface Modelo303 {

@@ -1100,10 +1100,20 @@ pub fn exportar_informe_facturacion_pdf(
 // (gasto.iva_deducible frente a su cuota de IVA total).
 
 #[derive(Debug, Serialize, Clone)]
+pub struct Modelo303Linea {
+    pub codigo:   String,
+    pub fecha:    String,
+    pub concepto: Option<String>,
+    pub base:     i64, // céntimos
+    pub cuota:    i64, // céntimos
+}
+
+#[derive(Debug, Serialize, Clone)]
 pub struct Modelo303Tipo {
     pub tipo_iva: i64, // centésimas de % (2100 = 21 %)
     pub base:     i64, // céntimos
     pub cuota:    i64, // céntimos
+    pub lineas:   Vec<Modelo303Linea>,
 }
 
 #[derive(Debug, Serialize)]
@@ -1207,14 +1217,53 @@ fn calcular_periodo_iva(conn: &Connection, titular_id: i64, desde: &str, hasta: 
     }
 
     let mut devengado_por_tipo: Vec<Modelo303Tipo> = devengado.into_iter()
-        .map(|(tipo_iva, (base, cuota))| Modelo303Tipo { tipo_iva, base, cuota })
+        .map(|(tipo_iva, (base, cuota))| Modelo303Tipo { tipo_iva, base, cuota, lineas: vec![] })
         .collect();
     devengado_por_tipo.sort_by_key(|t| t.tipo_iva);
 
+    // Detalle de facturas por tipo de IVA (devengado)
+    for tipo in &mut devengado_por_tipo {
+        let mut s = conn.prepare(&format!(
+            "SELECT f.codigo, COALESCE(f.fecha_emision,''), \
+             COALESCE(i.nombre, i.codigo, f.codigo, '—'), \
+             SUM(fl.base), SUM(fl.cuota_iva) \
+             FROM factura_linea fl \
+             JOIN factura f ON f.id = fl.factura_id \
+             LEFT JOIN inmueble i ON i.id = f.inmueble_id \
+             WHERE f.titular_id = ?1 AND f.estado IN {} \
+               AND f.fecha_emision >= ?2 AND f.fecha_emision <= ?3 \
+               AND fl.tipo_iva = ?4 AND fl.calificacion_iva = 'gravada' \
+             GROUP BY f.id ORDER BY f.fecha_emision, f.id",
+            ESTADOS_INCLUIDOS
+        ))?;
+        tipo.lineas = s.query_map(params![titular_id, desde, hasta, tipo.tipo_iva], |r| {
+            Ok(Modelo303Linea { codigo: r.get(0)?, fecha: r.get(1)?, concepto: r.get(2)?, base: r.get(3)?, cuota: r.get(4)? })
+        })?.collect::<rusqlite::Result<Vec<_>>>()?;
+    }
+
     let mut deducible_por_tipo: Vec<Modelo303Tipo> = deducible.into_iter()
-        .map(|(tipo_iva, (base, cuota))| Modelo303Tipo { tipo_iva, base, cuota })
+        .map(|(tipo_iva, (base, cuota))| Modelo303Tipo { tipo_iva, base, cuota, lineas: vec![] })
         .collect();
     deducible_por_tipo.sort_by_key(|t| t.tipo_iva);
+
+    // Detalle de gastos por tipo de IVA (deducible)
+    for tipo in &mut deducible_por_tipo {
+        let mut s = conn.prepare(
+            "SELECT g.codigo, COALESCE(g.fecha_documento,''), COALESCE(p.nombre, g.descripcion, '—'), \
+             CAST(ROUND(SUM(gl.base) * CASE WHEN g.cuota_iva > 0 THEN CAST(g.iva_deducible AS REAL) / g.cuota_iva ELSE 1.0 END) AS INTEGER), \
+             CAST(ROUND(SUM(gl.cuota_iva) * CASE WHEN g.cuota_iva > 0 THEN CAST(g.iva_deducible AS REAL) / g.cuota_iva ELSE 1.0 END) AS INTEGER) \
+             FROM gasto_linea gl \
+             JOIN gasto g ON g.id = gl.gasto_id \
+             LEFT JOIN proveedor p ON p.id = g.proveedor_id \
+             WHERE g.titular_id = ?1 AND g.estado = 'registrado' \
+               AND g.fecha_documento >= ?2 AND g.fecha_documento <= ?3 \
+               AND gl.tipo_iva = ?4 \
+             GROUP BY g.id ORDER BY g.fecha_documento, g.id"
+        )?;
+        tipo.lineas = s.query_map(params![titular_id, desde, hasta, tipo.tipo_iva], |r| {
+            Ok(Modelo303Linea { codigo: r.get(0)?, fecha: r.get(1)?, concepto: r.get(2)?, base: r.get(3)?, cuota: r.get(4)? })
+        })?.collect::<rusqlite::Result<Vec<_>>>()?;
+    }
 
     let total_base_devengada:  i64 = devengado_por_tipo.iter().map(|t| t.base).sum();
     let total_cuota_devengada: i64 = devengado_por_tipo.iter().map(|t| t.cuota).sum();

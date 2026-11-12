@@ -1348,6 +1348,7 @@ pub struct GastoListItem {
     pub contabilizado:    bool,
     pub categoria_id:     Option<i64>,
     pub categoria_nombre: Option<String>,
+    pub inmueble_nombre:  Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1406,10 +1407,13 @@ pub fn listar_gastos(titular_id: Option<i64>, state: State<DbState>) -> Result<V
                                    WHERE pa.gasto_id = g.id AND pa.anulada = 0), 0) AS pendiente,
                p.nombre, g.proveedor_id,
                0 AS contabilizado,
-               g.categoria_id, c.nombre
+               g.categoria_id, c.nombre,
+               i.nombre
         FROM gasto g
         LEFT JOIN proveedor p ON p.id = g.proveedor_id
         LEFT JOIN categoria c ON c.id = g.categoria_id
+        LEFT JOIN (SELECT gasto_id, MIN(inmueble_id) AS inmueble_id FROM gasto_imputacion GROUP BY gasto_id) gi ON gi.gasto_id = g.id
+        LEFT JOIN inmueble i ON i.id = gi.inmueble_id
         WHERE g.estado != 'anulado' {}
         ORDER BY g.fecha_documento DESC NULLS LAST, g.id DESC
         LIMIT 200
@@ -1434,6 +1438,7 @@ pub fn listar_gastos(titular_id: Option<i64>, state: State<DbState>) -> Result<V
         contabilizado:    row.get(15)?,
         categoria_id:     row.get(16)?,
         categoria_nombre: row.get(17)?,
+        inmueble_nombre:  row.get(18)?,
     }))?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
@@ -1517,6 +1522,7 @@ pub fn registrar_gasto(data: GastoInput, state: State<DbState>) -> Result<GastoL
         contabilizado: false,
         categoria_id:     data.categoria_id,
         categoria_nombre: None,
+        inmueble_nombre:  None,
     })
 }
 
@@ -1659,6 +1665,7 @@ pub fn actualizar_gasto(id: i64, data: GastoInput, state: State<DbState>) -> Res
         contabilizado: false,
         categoria_id:     data.categoria_id,
         categoria_nombre: None,
+        inmueble_nombre:  None,
     })
 }
 

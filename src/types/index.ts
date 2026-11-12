@@ -140,7 +140,7 @@ export type ArrendatarioInput = Omit<Arrendatario, 'id' | 'codigo' | 'creado_en'
 
 // ── Contrato ─────────────────────────────────────────────────
 
-export type TipoContrato   = 'vivienda_habitual' | 'temporada' | 'uso_distinto' | 'garaje' | 'otro';
+export type TipoContrato   = 'vivienda_habitual' | 'temporada' | 'local_comercial' | 'garaje' | 'otro';
 export type EstadoContrato = 'borrador' | 'pendiente_inicio' | 'activo' | 'finalizado' | 'resuelto' | 'cancelado';
 export type ModalidadFactura = 'conjunta' | 'individual';
 

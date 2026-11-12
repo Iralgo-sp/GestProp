@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog';
 import { message } from '@/components/ui/confirm-dialog';
 import { KpiCard } from '@/components/dashboard/KpiCard';
 import { useTitular } from '@/context/TitularContext';
-import { informes, type InformeFacturacion, type FlujoCajaMensual, type InformeGastos, type InformeIrpf, type InformeOcupacion, type InformeRevisiones, type Modelo303 } from '@/api';
+import { informes, type InformeFacturacion, type FlujoCajaMensual, type InformeGastos, type InformeIrpf, type InformeOcupacion, type InformeRevisiones, type Modelo303, type Modelo303Linea } from '@/api';
 import { eur, eurMc, fDate } from '@/lib/utils';
 
 const INFORMES = [
@@ -565,7 +565,7 @@ function InformeIrpfView() {
           <div className="grid grid-cols-2 gap-3">
             <KpiCard label="Ingresos íntegros" value={eur(data.resumen.total_ingresos)} icon={Euro} />
             <KpiCard label="Gastos deducibles" value={eur(data.resumen.total_gastos)} icon={Euro} />
-            <KpiCard label="Rendimiento neto previo" value={eur(data.resumen.total_rendimiento)} icon={Euro} variant={data.resumen.total_rendimiento >= 0 ? 'ok' : 'danger'} />
+            <KpiCard label="Rendimiento" value={eur(data.resumen.total_rendimiento)} icon={Euro} variant={data.resumen.total_rendimiento >= 0 ? 'ok' : 'danger'} />
             <KpiCard label="Retenciones soportadas" value={eur(data.resumen.retenciones_soportadas)} icon={Receipt} sub="A cuenta del IRPF" />
           </div>
 
@@ -583,7 +583,7 @@ function InformeIrpfView() {
                       <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Inmueble</th>
                       <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Ingresos</th>
                       <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Gastos</th>
-                      <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Rendim. previo</th>
+                      <th className="px-4 py-3 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Rendimiento</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -840,12 +840,18 @@ function pct(centesimas: number): string {
   return `${(centesimas / 100).toFixed(centesimas % 100 === 0 ? 0 : 2)} %`;
 }
 
+interface DetallePanel {
+  titulo: string;
+  lineas: Modelo303Linea[];
+}
+
 function InformeModelo303View() {
   const { activoId, activo } = useTitular();
   const [anio, setAnio] = useState(new Date().getFullYear());
   const [trimestre, setTrimestre] = useState(trimestreActual());
   const [data, setData] = useState<Modelo303 | null>(null);
   const [loading, setLoading] = useState(false);
+  const [detalle, setDetalle] = useState<DetallePanel | null>(null);
 
   useEffect(() => {
     if (activoId == null) { setData(null); return; }
@@ -911,8 +917,14 @@ function InformeModelo303View() {
                         {data.devengado_por_tipo.map(t => (
                           <tr key={t.tipo_iva} className="border-b border-[#21262d] last:border-b-0">
                             <td className="px-4 py-3 text-[#e6edf3]">{pct(t.tipo_iva)}</td>
-                            <td className="px-4 py-3 text-right text-[#8b949e]">{eur(t.base)}</td>
-                            <td className="px-4 py-3 text-right text-[#e6edf3] font-medium">{eur(t.cuota)}</td>
+                            <td className="px-4 py-3 text-right text-[#8b949e] cursor-pointer hover:text-[#58a6ff] transition-colors" title="Ver operaciones"
+                              onClick={() => setDetalle({ titulo: `IVA devengado ${pct(t.tipo_iva)} — base imponible`, lineas: t.lineas })}>
+                              {eur(t.base)}
+                            </td>
+                            <td className="px-4 py-3 text-right text-[#e6edf3] font-medium cursor-pointer hover:text-[#58a6ff] transition-colors" title="Ver operaciones"
+                              onClick={() => setDetalle({ titulo: `IVA devengado ${pct(t.tipo_iva)} — cuota`, lineas: t.lineas })}>
+                              {eur(t.cuota)}
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -954,8 +966,14 @@ function InformeModelo303View() {
                         {data.deducible_por_tipo.map(t => (
                           <tr key={t.tipo_iva} className="border-b border-[#21262d] last:border-b-0">
                             <td className="px-4 py-3 text-[#e6edf3]">{pct(t.tipo_iva)}</td>
-                            <td className="px-4 py-3 text-right text-[#8b949e]">{eur(t.base)}</td>
-                            <td className="px-4 py-3 text-right text-[#e6edf3] font-medium">{eur(t.cuota)}</td>
+                            <td className="px-4 py-3 text-right text-[#8b949e] cursor-pointer hover:text-[#58a6ff] transition-colors" title="Ver operaciones"
+                              onClick={() => setDetalle({ titulo: `IVA deducible ${pct(t.tipo_iva)} — base imponible`, lineas: t.lineas })}>
+                              {eur(t.base)}
+                            </td>
+                            <td className="px-4 py-3 text-right text-[#e6edf3] font-medium cursor-pointer hover:text-[#58a6ff] transition-colors" title="Ver operaciones"
+                              onClick={() => setDetalle({ titulo: `IVA deducible ${pct(t.tipo_iva)} — cuota`, lineas: t.lineas })}>
+                              {eur(t.cuota)}
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -1007,6 +1025,47 @@ function InformeModelo303View() {
           )}
         </>
       )}
+
+      {/* Panel flotante de detalle de operaciones */}
+      <Dialog open={detalle !== null} onOpenChange={open => { if (!open) setDetalle(null); }}>
+        <DialogContent title={detalle?.titulo ?? ''} description="Operaciones que componen este importe" className="max-w-2xl">
+          {detalle && detalle.lineas.length === 0 ? (
+            <p className="text-[14px] text-[#484f58]">Sin operaciones individuales disponibles.</p>
+          ) : detalle && (
+            <div className="rounded-lg border border-[#30363d]" style={{ padding: '10px 12px' }}>
+              <table className="w-full text-[14px]">
+                <thead>
+                  <tr className="border-b border-[#30363d] text-left bg-[#161b22]">
+                    <th className="px-3 py-2.5 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Código</th>
+                    <th className="px-3 py-2.5 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Fecha</th>
+                    <th className="px-3 py-2.5 text-[12px] font-semibold uppercase tracking-widest text-[#484f58]">Concepto</th>
+                    <th className="px-3 py-2.5 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Base</th>
+                    <th className="px-3 py-2.5 text-[12px] font-semibold uppercase tracking-widest text-[#484f58] text-right">Cuota</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {detalle.lineas.map((l, i) => (
+                    <tr key={i} className="border-b border-[#21262d] last:border-b-0">
+                      <td className="px-3 py-2.5 font-mono text-[13px] text-[#8b949e]">{l.codigo}</td>
+                      <td className="px-3 py-2.5 text-[#8b949e] whitespace-nowrap">{fDate(l.fecha)}</td>
+                      <td className="px-3 py-2.5 text-[#e6edf3] truncate max-w-[200px]">{l.concepto ?? '—'}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums text-[#8b949e]">{eur(l.base)}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums font-medium text-[#e6edf3]">{eur(l.cuota)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr className="border-t border-[#30363d] font-medium">
+                    <td colSpan={3} className="px-3 py-2.5 text-[#e6edf3]">Total</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums text-[#e6edf3]">{eur(detalle.lineas.reduce((s, l) => s + l.base, 0))}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums text-[#e6edf3]">{eur(detalle.lineas.reduce((s, l) => s + l.cuota, 0))}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
