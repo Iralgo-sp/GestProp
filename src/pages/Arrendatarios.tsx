@@ -377,7 +377,7 @@ export function ArrendatariosPage() {
             {/* Panel vertical de acciones — separado del formulario por una
                 línea con relieve (sombra interior clara + oscura). */}
             <div
-              className="flex w-40 shrink-0 flex-col gap-3 pl-5"
+              className="flex w-40 shrink-0 flex-col gap-3 pl-5 pt-4"
               style={{
                 borderLeft: '1px solid #30363d',
                 boxShadow: 'inset 2px 0 2px -1px rgba(0,0,0,0.5), inset 1px 0 0 rgba(255,255,255,0.04)',
