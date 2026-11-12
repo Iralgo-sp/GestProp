@@ -542,7 +542,7 @@ function InmuebleCard({
           : 'cursor-pointer hover:brightness-110'
       }`}
       style={{
-        padding: '18px 20px',
+        padding: '18px 20px 3px',
         backgroundColor: bg ? hexAlpha(bg, 0.16) : '#161b22',
         borderColor:      bg ? hexAlpha(bg, 0.45) : '#30363d',
       }}
@@ -563,23 +563,26 @@ function InmuebleCard({
         </p>
       </div>
 
-      {item.municipio && (
-        <p className="flex items-center gap-1 text-[14px] text-[#8b949e] truncate">
-          <MapPin size={13} className="opacity-50 shrink-0" />
-          <span className="truncate">{item.municipio}</span>
-        </p>
-      )}
-
-      {item.superficie_m2 != null && (
-        <span className="flex items-center gap-1 text-[13.5px] text-[#8b949e]">
-          <Ruler size={12} className="opacity-50" />{item.superficie_m2} m²
-        </span>
+      {(item.municipio || item.superficie_m2 != null) && (
+        <div className="flex items-center justify-between gap-2">
+          {item.municipio
+            ? <p className="flex items-center gap-1 text-[14px] text-[#8b949e] truncate min-w-0">
+                <MapPin size={13} className="opacity-50 shrink-0" />
+                <span className="truncate">{item.municipio}</span>
+              </p>
+            : <span />}
+          {item.superficie_m2 != null && (
+            <span className="flex items-center gap-1 text-[13.5px] text-[#8b949e] shrink-0">
+              <Ruler size={12} className="opacity-50" />{item.superficie_m2} m²
+            </span>
+          )}
+        </div>
       )}
 
       {/* Franja de acciones — no abre el formulario */}
       <div
-        className="mt-auto flex items-center justify-end gap-1 border-t pt-2.5"
-        style={{ borderColor: bg ? hexAlpha(bg, 0.25) : '#21262d' }}
+        className="mt-auto flex items-center justify-end gap-1"
+        style={{ borderTop: `2px solid ${bg ? hexAlpha(bg, 0.45) : '#30363d'}`, paddingTop: '16px' }}
         onClick={e => e.stopPropagation()}
       >
         {archivado ? (
@@ -589,14 +592,14 @@ function InmuebleCard({
               className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#3fb950]/10 hover:text-[#3fb950]"
               title="Restaurar"
             >
-              <ArchiveRestore size={15} />
+              <ArchiveRestore size={19} />
             </button>
             <button
               onClick={onEliminar}
               className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]"
               title="Eliminar definitivamente"
             >
-              <Trash2 size={15} />
+              <Trash2 size={19} />
             </button>
           </>
         ) : (
@@ -606,14 +609,14 @@ function InmuebleCard({
               className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]"
               title="Archivar"
             >
-              <Archive size={15} />
+              <Archive size={19} />
             </button>
             <button
               onClick={onEliminar}
               className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]"
               title="Eliminar definitivamente"
             >
-              <Trash2 size={15} />
+              <Trash2 size={19} />
             </button>
           </>
         )}

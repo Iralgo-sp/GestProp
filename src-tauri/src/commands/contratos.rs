@@ -598,3 +598,15 @@ pub fn activar_contrato(id: i64, state: State<DbState>) -> Result<(), AppError> 
     )?;
     Ok(())
 }
+
+#[tauri::command]
+pub fn reactivar_contrato(id: i64, state: State<DbState>) -> Result<(), AppError> {
+    let conn = state.0.lock().unwrap();
+    conn.execute(
+        "UPDATE contrato SET estado='activo', fecha_fin_real=NULL, motivo_fin=NULL,
+             modificado_en=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id=?1 AND estado IN ('finalizado','cancelado')",
+        params![id],
+    )?;
+    Ok(())
+}

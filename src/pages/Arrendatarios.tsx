@@ -437,7 +437,7 @@ function ArrendatarioCard({
       className={`group relative flex flex-col gap-3 rounded-lg border bg-[#161b22] transition-colors ${
         archivado ? 'opacity-55 border-[#30363d]' : 'cursor-pointer border-[#30363d] hover:border-[#58a6ff]/60 hover:bg-[#1c2128]'
       }`}
-      style={{ padding: '18px 20px' }}
+      style={{ padding: '18px 20px 8px' }}
     >
       <div className="flex items-start gap-2.5 min-w-0">
         <Icon size={16} className="mt-0.5 shrink-0 text-[#484f58]" />
@@ -453,23 +453,21 @@ function ArrendatarioCard({
         )}
       </div>
 
-      {item.nif && (
-        <p className="font-mono text-[14px] text-[#8b949e]">{formatNif(item.nif)}</p>
-      )}
-
-      {(item.email || item.telefono) && (
-        <div className="flex flex-col gap-1">
-          {item.email && (
-            <span className="flex items-center gap-1.5 text-[14px] text-[#8b949e] truncate">
-              <Mail size={13} className="opacity-50 shrink-0" />{item.email}
-            </span>
-          )}
-          {item.telefono && (
-            <span className="flex items-center gap-1.5 text-[14px] text-[#8b949e] truncate">
-              <Phone size={13} className="opacity-50 shrink-0" />{item.telefono}
-            </span>
+      {(item.nif || item.municipio) && (
+        <div className="flex items-center justify-between gap-2">
+          {item.nif
+            ? <p className="font-mono text-[14px] text-[#8b949e]">{formatNif(item.nif)}</p>
+            : <span />}
+          {item.municipio && (
+            <p className="text-[13px] text-[#8b949e] truncate text-right">{item.municipio}</p>
           )}
         </div>
+      )}
+
+      {item.telefono && (
+        <span className="flex items-center gap-1.5 text-[14px] text-[#8b949e] truncate">
+          <Phone size={13} className="opacity-50 shrink-0" />{item.telefono}
+        </span>
       )}
 
       {/* Franja de acciones — no abre el formulario */}
@@ -483,7 +481,7 @@ function ArrendatarioCard({
             className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]"
             title="Archivar"
           >
-            <Archive size={15} />
+            <Archive size={17} />
           </button>
         )}
         <button
@@ -491,7 +489,7 @@ function ArrendatarioCard({
           className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]"
           title="Eliminar definitivamente"
         >
-          <Trash2 size={15} />
+          <Trash2 size={17} />
         </button>
       </div>
     </div>

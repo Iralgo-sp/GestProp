@@ -61,7 +61,7 @@ export function DialogContent({
           </div>
         )}
         <div className="flex-1 overflow-y-auto min-h-0" style={{ padding: '16px 16px 6px' }}>{cuerpo}</div>
-        {pie && <div className="shrink-0" style={{ padding: '0 16px' }}>{pie}</div>}
+        {pie && <div className="shrink-0" style={{ padding: '0 16px 14px' }}>{pie}</div>}
       </RadixDialog.Content>
     </RadixDialog.Portal>
   );
@@ -69,7 +69,7 @@ export function DialogContent({
 
 export function DialogFooter({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
-    <div className={cn('flex items-center justify-end gap-2 border-t border-[#30363d]', className)} style={{ paddingTop: '10px', paddingBottom: '2px' }}>
+    <div className={cn('flex items-center justify-end gap-2 border-t border-[#30363d]', className)} style={{ paddingTop: '12px', paddingBottom: '0' }}>
       {children}
     </div>
   );

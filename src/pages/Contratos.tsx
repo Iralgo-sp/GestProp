@@ -1,7 +1,7 @@
 ﻿import React, { useEffect, useState, useCallback } from 'react';
 import {
   Plus, FileText, Calendar, ArrowRight,
-  PlayCircle, XCircle, Search, Trash2, PencilLine, Receipt, Shield, ChevronDown, ChevronUp, Percent, Check, X,
+  PlayCircle, RotateCcw, XCircle, Search, Trash2, PencilLine, Receipt, Shield, ChevronDown, ChevronUp, Percent, Check, X,
 } from 'lucide-react';
 import { PageHeader }  from '@/components/layout/PageHeader';
 import { Button }      from '@/components/ui/button';
@@ -302,6 +302,13 @@ export function ContratosPage() {
     catch (e) { console.error(e); }
   }
 
+  async function handleReactivar(id: number) {
+    const ok = await confirm('¿Reactivar este contrato? Volverá al estado Activo.', { title: 'Reactivar contrato', kind: 'warning' });
+    if (!ok) return;
+    try { await api.reactivar(id); await load(); }
+    catch (e) { console.error(e); }
+  }
+
   async function handleEliminar(item: ContratoItem) {
     const ok = await confirm(`¿Eliminar definitivamente el contrato "${item.codigo}"? Esta acción no se puede deshacer.`, { title: 'Eliminar contrato', kind: 'warning' });
     if (!ok) return;
@@ -364,7 +371,7 @@ export function ContratosPage() {
           <>
             <ContratoGrid items={activos}    title="Activos"     onActivar={handleActivar} onLoad={load} onEliminar={handleEliminar} grouped />
             <ContratoGrid items={pendientes} title="Pendientes"  onActivar={handleActivar} onLoad={load} onEliminar={handleEliminar} />
-            <ContratoGrid items={cerrados}   title="Finalizados" onActivar={handleActivar} onLoad={load} onEliminar={handleEliminar} />
+            <ContratoGrid items={cerrados}   title="Finalizados" onActivar={handleActivar} onReactivar={handleReactivar} onLoad={load} onEliminar={handleEliminar} />
           </>
         )}
       </div>
@@ -567,7 +574,7 @@ const ESTADO_BG: Record<string, string | null> = {
   borrador:         null,
   pendiente_inicio: '#d29922',
   activo:           '#3fb950',
-  finalizado:       null,
+  finalizado:       '#8957e5',
   resuelto:         '#f85149',
   cancelado:        null,
 };
@@ -580,10 +587,11 @@ function hexAlpha(hex: string, alpha: number) {
 }
 
 function ContratoCard({
-  c, onActivar, onLoad, onEliminar,
+  c, onActivar, onReactivar, onLoad, onEliminar,
 }: {
   c: ContratoItem;
   onActivar: (id: number) => void;
+  onReactivar?: (id: number) => void;
   onLoad: () => void;
   onEliminar: (item: ContratoItem) => void;
 }) {
@@ -625,17 +633,18 @@ function ContratoCard({
 
           <p className="truncate text-[14px] text-[#8b949e]">{c.arrendatario_nombre ?? '—'}</p>
 
-          <div className="flex items-center gap-1.5 text-[13.5px] text-[#8b949e]">
-            <Calendar size={12} className="opacity-50" />
-            {fDate(c.fecha_inicio)}
-            {(c.fecha_fin_prevista || c.fecha_fin_real) && (
-              <><ArrowRight size={11} />{fDate(c.fecha_fin_real ?? c.fecha_fin_prevista)}</>
-            )}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-[13.5px] text-[#8b949e]">
+              <Calendar size={12} className="opacity-50" />
+              {fDate(c.fecha_inicio)}
+              {(c.fecha_fin_prevista || c.fecha_fin_real) && (
+                <><ArrowRight size={11} />{fDate(c.fecha_fin_real ?? c.fecha_fin_prevista)}</>
+              )}
+            </div>
+            <p className="text-[14px] font-medium tabular-nums text-[#e6edf3] shrink-0">
+              {c.renta_importe != null ? `${eurMc(c.renta_importe)}/mes` : '—'}
+            </p>
           </div>
-
-          <p className="text-[15px] font-medium tabular-nums text-[#e6edf3]">
-            {c.renta_importe != null ? `${eurMc(c.renta_importe)}/mes` : '—'}
-          </p>
 
           {/* Franja de acciones — no abre el formulario */}
           <div
@@ -644,12 +653,17 @@ function ContratoCard({
             onClick={e => e.stopPropagation()}
           >
             {c.estado === 'pendiente_inicio' && (
-              <button onClick={() => onActivar(c.id)} title="Activar" className="flex h-8 w-8 items-center justify-center rounded text-[#3fb950] hover:bg-[#3fb950]/10">
-                <PlayCircle size={16} />
+              <button onClick={() => onActivar(c.id)} title="Activar" className="flex h-6 w-6 items-center justify-center rounded text-[#3fb950] hover:bg-[#3fb950]/10">
+                <PlayCircle size={15} />
+              </button>
+            )}
+            {(c.estado === 'finalizado' || c.estado === 'cancelado') && onReactivar && (
+              <button onClick={() => onReactivar(c.id)} title="Reactivar contrato" className="flex h-6 w-6 items-center justify-center rounded text-[#8b949e] hover:bg-[#58a6ff]/10 hover:text-[#58a6ff]">
+                <RotateCcw size={14} />
               </button>
             )}
             {c.estado === 'activo' && <FinalizarBtn id={c.id} onDone={onLoad} />}
-            <button onClick={() => onEliminar(c)} title="Eliminar definitivamente" className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
+            <button onClick={() => onEliminar(c)} title="Eliminar definitivamente" className="flex h-6 w-6 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]">
               <Trash2 size={15} />
             </button>
           </div>
@@ -660,14 +674,15 @@ function ContratoCard({
 }
 
 function ContratoGrid({
-  items, title, onActivar, onLoad, onEliminar, grouped,
+  items, title, onActivar, onReactivar, onLoad, onEliminar, grouped,
 }: {
-  items:      ContratoItem[];
-  title:      string;
-  onActivar:  (id: number) => void;
-  onLoad:     () => void;
-  onEliminar: (item: ContratoItem) => void;
-  grouped?:   boolean;
+  items:        ContratoItem[];
+  title:        string;
+  onActivar:    (id: number) => void;
+  onReactivar?: (id: number) => void;
+  onLoad:       () => void;
+  onEliminar:   (item: ContratoItem) => void;
+  grouped?:     boolean;
 }) {
   if (items.length === 0) return null;
 
@@ -698,7 +713,7 @@ function ContratoGrid({
         {title} ({items.length})
       </h3>
       {grouped ? (
-        <div className="flex flex-col gap-1 pb-4">
+        <div className="flex flex-col gap-1 pb-4" style={{ paddingTop: '24px' }}>
           {groups.map(g => (
             <div key={g.key}>
               {g.contratos.length > 1 && (
@@ -711,16 +726,16 @@ function ContratoGrid({
               )}
               <div className="grid gap-3" style={gridStyle}>
                 {g.contratos.map(c => (
-                  <ContratoCard key={c.id} c={c} onActivar={onActivar} onLoad={onLoad} onEliminar={onEliminar} />
+                  <ContratoCard key={c.id} c={c} onActivar={onActivar} onReactivar={onReactivar} onLoad={onLoad} onEliminar={onEliminar} />
                 ))}
               </div>
             </div>
           ))}
         </div>
       ) : (
-        <div className="grid gap-3 py-4" style={gridStyle}>
+        <div className="grid gap-3 pb-4" style={{ ...gridStyle, paddingTop: '24px' }}>
           {sorted.map(c => (
-            <ContratoCard key={c.id} c={c} onActivar={onActivar} onLoad={onLoad} onEliminar={onEliminar} />
+            <ContratoCard key={c.id} c={c} onActivar={onActivar} onReactivar={onReactivar} onLoad={onLoad} onEliminar={onEliminar} />
           ))}
         </div>
       )}
@@ -764,6 +779,7 @@ function EditarContratoBtn({
   onDone: () => void;
   trigger: (open: () => void) => React.ReactNode;
 }) {
+  const esCerrado = item.estado === 'finalizado' || item.estado === 'cancelado';
   const { activoId } = useTitular();
   const [open, setOpen] = useState(false);
   const [dialogTab, setDialogTab] = useState<'contrato' | 'renta'>('contrato');
@@ -887,7 +903,12 @@ function EditarContratoBtn({
             <div className="py-8 text-center text-[15px] text-[#484f58]">Cargando…</div>
           ) : (
             <>
-              {!editableCompleto && (
+              {esCerrado && (
+                <div className="mb-4 rounded-md border border-[#8957e5]/40 bg-[#8957e5]/10 px-3 py-2.5 text-[15px] text-[#8957e5]">
+                  Este contrato está {item.estado === 'cancelado' ? 'cancelado' : 'finalizado'} y es de solo lectura. Para editarlo, reactívalo primero.
+                </div>
+              )}
+              {!esCerrado && !editableCompleto && (
                 <div className="mb-4 rounded-md border border-[#d29922]/40 bg-[#d29922]/10 px-3 py-2.5 text-[15px] text-[#d29922]">
                   Este contrato ya tiene facturas emitidas. El tipo, el inmueble, el arrendatario, la fecha de inicio, la renta, el tipo de documento, el IVA y la retención quedan bloqueados para no afectar a los documentos ya creados.
                 </div>
@@ -910,6 +931,7 @@ function EditarContratoBtn({
                     ))}
                   </div>
 
+                  <fieldset disabled={esCerrado} style={{ all: 'unset', display: 'contents' }}>
                   <div className="grid">
                     <div style={{ gridArea: '1 / 1', visibility: dialogTab === 'contrato' ? 'visible' : 'hidden', pointerEvents: dialogTab === 'contrato' ? 'auto' : 'none' }}>
                       <div className="flex flex-col gap-4">
@@ -1029,36 +1051,42 @@ function EditarContratoBtn({
                       </div>
                     </div>
                   </div>
+                  </fieldset>
                 </div>
 
                 {/* Panel vertical de acciones — separado del formulario por una
                     línea con relieve (sombra interior clara + oscura). */}
                 <div
-                  className="flex w-40 shrink-0 flex-col gap-3 pl-5"
+                  className="flex w-40 shrink-0 flex-col pl-5"
                   style={{
                     borderLeft: '1px solid #30363d',
                     boxShadow: 'inset 2px 0 2px -1px rgba(0,0,0,0.5), inset 1px 0 0 rgba(255,255,255,0.04)',
                     paddingTop: '28px',
+                    gap: '20px',
                   }}
                 >
                   <span className="block w-full text-center text-[11px] font-semibold uppercase tracking-widest text-[#484f58]">
                     Acciones
                   </span>
                   <DocumentosBtn entidadTipo="contrato" entidadId={item.id} size="lg" />
-                  <FianzaBtn contratoId={item.id} />
-                  <RevisionRentaBtn contratoId={item.id} rentaActual={item.renta_importe} fechaReferencia={item.fecha_firma ?? item.fecha_inicio} onDone={onDone} />
-                  {item.estado === 'activo' && (
-                    <GenerarFacturaBtn contratoId={item.id} recibeFactura={item.arrendatario_recibe_factura ?? true} onDone={onDone} />
-                  )}
+                  <div className="flex flex-col" style={{ gap: '20px', ...(esCerrado ? { pointerEvents: 'none', opacity: 0.3 } : {}) }}>
+                    <FianzaBtn contratoId={item.id} />
+                    <RevisionRentaBtn contratoId={item.id} rentaActual={item.renta_importe} fechaReferencia={item.fecha_firma ?? item.fecha_inicio} onDone={onDone} />
+                    {item.estado === 'activo' && (
+                      <GenerarFacturaBtn contratoId={item.id} recibeFactura={item.arrendatario_recibe_factura ?? true} onDone={onDone} />
+                    )}
+                  </div>
                 </div>
               </div>
             </>
           )}
           <DialogFooter>
-            <DialogClose asChild><Button size="sm" variant="secondary">Cancelar</Button></DialogClose>
-            <Button size="sm" variant="primary" onClick={handleSave} disabled={saving || !loaded}>
-              {saving ? 'Guardando…' : 'Guardar cambios'}
-            </Button>
+            <DialogClose asChild><Button size="sm" variant="secondary">{esCerrado ? 'Cerrar' : 'Cancelar'}</Button></DialogClose>
+            {!esCerrado && (
+              <Button size="sm" variant="primary" onClick={handleSave} disabled={saving || !loaded}>
+                {saving ? 'Guardando…' : 'Guardar cambios'}
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

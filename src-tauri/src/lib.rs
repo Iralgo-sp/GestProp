@@ -90,6 +90,7 @@ pub fn run() {
             commands::contratos::actualizar_contrato_basico,
             commands::contratos::finalizar_contrato,
             commands::contratos::activar_contrato,
+            commands::contratos::reactivar_contrato,
             commands::contratos::eliminar_contrato,
             commands::contratos::corregir_renta_contrato,
             // Config

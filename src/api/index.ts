@@ -118,6 +118,7 @@ export const contratos = {
   actualizar_basico: (id: number, data: ContratoBasicoUpdate)         => invoke<void>('actualizar_contrato_basico', { id, data }),
   finalizar:    (id: number, motivo?: string)                         => invoke<Contrato>('finalizar_contrato', { id, motivo: motivo ?? null }),
   activar:      (id: number)                                          => invoke<Contrato>('activar_contrato', { id }),
+  reactivar:    (id: number)                                          => invoke<void>('reactivar_contrato', { id }),
   eliminar:     (id: number)                                          => invoke<void>('eliminar_contrato', { id }),
   corregir_renta: (id: number, importe: number)                       => invoke<void>('corregir_renta_contrato', { id, importe }),
 };
