@@ -1,5 +1,5 @@
 ﻿import { useEffect, useState, useCallback } from 'react';
-import { Plus, PencilLine, Archive, ArchiveRestore, Trash2, Mail, Phone, User, Building, FolderOpen, X, Wifi, Save, Check } from 'lucide-react';
+import { Plus, Archive, ArchiveRestore, Trash2, Mail, Phone, User, Building, FolderOpen, X, Wifi, Save, Check } from 'lucide-react';
 import { open as elegirCarpeta } from '@tauri-apps/plugin-dialog';
 
 import { PageHeader }  from '@/components/layout/PageHeader';
@@ -13,8 +13,6 @@ import { titulares as api, email as apiEmail, type ConfigEmail } from '@/api';
 import type { Titular } from '@/types';
 import { useTitular } from '@/context/TitularContext';
 import { tipoDocumento, validarNif, validarCif } from '@/lib/validaciones';
-import { useSort } from '@/hooks/useSort';
-import { SortTh } from '@/components/ui/SortTh';
 import { cleanNif, formatNif } from '@/lib/utils';
 
 
@@ -210,19 +208,34 @@ export function TitularesPage() {
         ) : items.length === 0 ? (
           <EmptyState onNew={openNew} />
         ) : (
-          <>
+          <div className="pb-8">
             {activos.length > 0 && (
-              <TitularList items={activos} onEdit={openEdit} onArchivar={handleArchivar} onEliminar={handleEliminar} />
+              <TitularGrid
+                items={activos}
+                onOpen={openEdit}
+                onArchivar={handleArchivar}
+                onEliminar={handleEliminar}
+                topPadding
+              />
             )}
             {archivados.length > 0 && (
-              <section className="py-4" style={{ paddingLeft: '32px', paddingRight: '27px' }}>
-                <h3 className="text-[13px] font-semibold uppercase tracking-widest text-[#484f58] mb-3">
-                  Archivados ({archivados.length})
-                </h3>
-                <TitularList items={archivados} onEdit={openEdit} onArchivar={() => {}} onDesarchivar={handleDesarchivar} onEliminar={handleEliminar} archived />
-              </section>
+              <div>
+                <div className="flex items-center gap-2.5" style={{ padding: '20px 27px 10px 32px' }}>
+                  <span className="text-[13px] font-semibold uppercase tracking-widest text-[#484f58]">
+                    Archivados
+                  </span>
+                  <span className="text-[13px] text-[#484f58]">({archivados.length})</span>
+                  <div className="h-px flex-1 bg-[#21262d]" />
+                </div>
+                <TitularGrid
+                  items={archivados}
+                  archived
+                  onDesarchivar={handleDesarchivar}
+                  onEliminar={handleEliminar}
+                />
+              </div>
             )}
-          </>
+          </div>
         )}
       </div>
 
@@ -252,102 +265,131 @@ export function TitularesPage() {
   );
 }
 
-// ── Lista ─────────────────────────────────────────────────────
+// ── Rejilla de tarjetas ──────────────────────────────────────
 
-function TitularList({
-  items: rawItems, onEdit, onArchivar, onDesarchivar, onEliminar, archived = false,
+function TitularGrid({
+  items, onOpen, onArchivar, onDesarchivar, onEliminar, archived = false, topPadding = false,
 }: {
   items:          Titular[];
-  onEdit:         (t: Titular) => void;
-  onArchivar:     (t: Titular) => void;
+  onOpen?:        (t: Titular) => void;
+  onArchivar?:    (t: Titular) => void;
   onDesarchivar?: (t: Titular) => void;
   onEliminar:     (t: Titular) => void;
   archived?:      boolean;
+  topPadding?:    boolean;
 }) {
-  const { sorted, sortField, sortDir, onSort } = useSort(rawItems, 'sort:titulares');
+  const ordenados = [...items].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
   return (
-    <table className="w-full text-[16px]">
-      <thead className="sticky top-0 z-10 bg-[#0d1117]">
-        <tr className="border-b border-[#30363d] text-left">
-          <SortTh label="Código"   sortKey="codigo"      current={sortField} dir={sortDir} onSort={onSort} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" style={{ paddingLeft: '32px' }} />
-          <SortTh label="Nombre"   sortKey="nombre"      current={sortField} dir={sortDir} onSort={onSort} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" />
-          <SortTh label="NIF"      sortKey="nif"         current={sortField} dir={sortDir} onSort={onSort} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" />
-          <SortTh label="Contacto" sortKey="email"       current={sortField} dir={sortDir} onSort={onSort} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" />
-          <SortTh label="IVA"      sortKey="regimen_iva" current={sortField} dir={sortDir} onSort={onSort} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" />
-          <th className="px-8 py-2.5 w-20"></th>
-        </tr>
-      </thead>
-      <tbody>
-        {sorted.map(t => (
-          <tr key={t.id} className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
-            <td className="px-8 py-3" style={{ paddingLeft: '32px' }}>
-              <span className="font-mono text-[15px] text-[#8b949e]">{t.codigo}</span>
-            </td>
-            <td className="px-8 py-3">
-              <div className="flex items-center gap-2">
-                {t.tipo_persona === 'juridica'
-                  ? <Building size={15} className="text-[#484f58] shrink-0" />
-                  : <User size={15} className="text-[#484f58] shrink-0" />
-                }
-                <div>
-                  <p className={`font-medium leading-tight ${archived ? 'text-[#8b949e]' : 'text-[#e6edf3]'}`}>{t.nombre}</p>
-                  {t.nombre_comercial && (
-                    <p className="text-[14px] text-[#8b949e] mt-0.5">{t.nombre_comercial}</p>
-                  )}
-                </div>
-              </div>
-            </td>
-            <td className="px-8 py-3">
-              <span className="font-mono text-[15px] text-[#8b949e]">{t.nif ? formatNif(t.nif) : '—'}</span>
-            </td>
-            <td className="px-8 py-3">
-              <div className="flex flex-col gap-1">
-                {t.email && (
-                  <span className="flex items-center gap-1.5 text-[15px] text-[#8b949e]">
-                    <Mail size={13} className="opacity-50" />{t.email}
-                  </span>
-                )}
-                {t.telefono && (
-                  <span className="flex items-center gap-1.5 text-[15px] text-[#8b949e]">
-                    <Phone size={13} className="opacity-50" />{t.telefono}
-                  </span>
-                )}
-                {!t.email && !t.telefono && <span className="text-[#484f58]">—</span>}
-              </div>
-            </td>
-            <td className="px-8 py-3">
-              <Badge variant="muted">{t.regimen_iva.replace('_', ' ')}</Badge>
-            </td>
-            <td className="px-8 py-3">
-              <div className="flex items-center gap-1.5 ">
-                {archived ? (
-                  <>
-                    <button onClick={() => onDesarchivar?.(t)} className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#3fb950]/10 hover:text-[#3fb950]" title="Restaurar">
-                      <ArchiveRestore size={15} />
-                    </button>
-                    <button onClick={() => onEliminar(t)} className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]" title="Eliminar definitivamente">
-                      <Trash2 size={15} />
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button onClick={() => onEdit(t)} className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]" title="Editar">
-                      <PencilLine size={15} />
-                    </button>
-                    <button onClick={() => onArchivar(t)} className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]" title="Archivar">
-                      <Archive size={15} />
-                    </button>
-                    <button onClick={() => onEliminar(t)} className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]" title="Eliminar definitivamente">
-                      <Trash2 size={15} />
-                    </button>
-                  </>
-                )}
-              </div>
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <div
+      className="grid gap-3"
+      style={{
+        padding: `${topPadding ? '20px' : '0'} 27px 20px 32px`,
+        gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+      }}
+    >
+      {ordenados.map(t => (
+        <TitularCard
+          key={t.id}
+          item={t}
+          archived={archived}
+          onOpen={onOpen ? () => onOpen(t) : undefined}
+          onArchivar={onArchivar ? () => onArchivar(t) : undefined}
+          onDesarchivar={onDesarchivar ? () => onDesarchivar(t) : undefined}
+          onEliminar={() => onEliminar(t)}
+        />
+      ))}
+    </div>
+  );
+}
+
+// ── Tarjeta de titular ───────────────────────────────────────
+// Toda la tarjeta es el botón de "editar"; no hay un estado tipo
+// alquilado/vacío que justifique colorear el fondo — solo se atenúan
+// los archivados, igual que en Inmuebles.
+
+function TitularCard({
+  item, archived, onOpen, onArchivar, onDesarchivar, onEliminar,
+}: {
+  item:          Titular;
+  archived:      boolean;
+  onOpen?:       () => void;
+  onArchivar?:   () => void;
+  onDesarchivar?: () => void;
+  onEliminar:    () => void;
+}) {
+  return (
+    <div
+      role={archived ? undefined : 'button'}
+      tabIndex={archived ? undefined : 0}
+      onClick={archived ? undefined : onOpen}
+      onKeyDown={archived ? undefined : (e) => { if (e.key === 'Enter') onOpen?.(); }}
+      title={archived ? 'Archivado' : undefined}
+      className={`group relative flex flex-col gap-3 rounded-lg border border-[#30363d] bg-[#161b22] transition-colors ${
+        archived ? 'opacity-55' : 'cursor-pointer hover:border-[#58a6ff]/60 hover:bg-[#1c2128]'
+      }`}
+      style={{ padding: '18px 20px' }}
+    >
+      <div className="flex items-start gap-2.5 min-w-0">
+        {item.tipo_persona === 'juridica'
+          ? <Building size={16} className="text-[#484f58] shrink-0 mt-[3px]" />
+          : <User size={16} className="text-[#484f58] shrink-0 mt-[3px]" />
+        }
+        <div className="min-w-0">
+          <p className="font-mono text-[12.5px] text-[#484f58]">{item.codigo}</p>
+          <p className="font-semibold text-[16px] text-[#e6edf3] leading-tight truncate">{item.nombre}</p>
+          {item.nombre_comercial && (
+            <p className="text-[13.5px] text-[#8b949e] truncate">{item.nombre_comercial}</p>
+          )}
+        </div>
+      </div>
+
+      {item.nif && (
+        <p className="font-mono text-[13.5px] text-[#8b949e]">{formatNif(item.nif)}</p>
+      )}
+
+      {(item.email || item.telefono) && (
+        <div className="flex flex-col gap-1">
+          {item.email && (
+            <span className="flex items-center gap-1.5 text-[13.5px] text-[#8b949e] truncate">
+              <Mail size={12} className="opacity-50 shrink-0" />{item.email}
+            </span>
+          )}
+          {item.telefono && (
+            <span className="flex items-center gap-1.5 text-[13.5px] text-[#8b949e]">
+              <Phone size={12} className="opacity-50 shrink-0" />{item.telefono}
+            </span>
+          )}
+        </div>
+      )}
+
+      <Badge variant="muted" className="self-start">{item.regimen_iva.replace('_', ' ')}</Badge>
+
+      {/* Franja de acciones — no abre el formulario */}
+      <div
+        className="mt-auto flex items-center justify-end gap-1 border-t border-[#21262d] pt-2.5"
+        onClick={e => e.stopPropagation()}
+      >
+        {archived ? (
+          <>
+            <button onClick={onDesarchivar} className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#3fb950]/10 hover:text-[#3fb950]" title="Restaurar">
+              <ArchiveRestore size={15} />
+            </button>
+            <button onClick={onEliminar} className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]" title="Eliminar definitivamente">
+              <Trash2 size={15} />
+            </button>
+          </>
+        ) : (
+          <>
+            <button onClick={onArchivar} className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]" title="Archivar">
+              <Archive size={15} />
+            </button>
+            <button onClick={onEliminar} className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]" title="Eliminar definitivamente">
+              <Trash2 size={15} />
+            </button>
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 

@@ -1,5 +1,5 @@
 ﻿import { useEffect, useState, useCallback } from 'react';
-import { Plus, PencilLine, Archive, Trash2, Mail, Phone, User, Search, ExternalLink } from 'lucide-react';
+import { Plus, Archive, Trash2, Mail, Phone, User, Building2, Search, ExternalLink } from 'lucide-react';
 
 import { PageHeader }  from '@/components/layout/PageHeader';
 import { Button }      from '@/components/ui/button';
@@ -12,10 +12,14 @@ import { arrendatarios as api } from '@/api';
 import { cleanNif, formatNif } from '@/lib/utils';
 import { tipoDocumento, validarNif, validarCif } from '@/lib/validaciones';
 import { DocumentosBtn } from '@/components/ui/documentos-panel';
-import { useSort } from '@/hooks/useSort';
-import { SortTh } from '@/components/ui/SortTh';
 import { abrirEnVentana } from '@/lib/popout';
 import type { Arrendatario } from '@/types';
+
+const PERSONA_ORDER: Array<'fisica' | 'juridica'> = ['fisica', 'juridica'];
+const PERSONA_LABEL: Record<'fisica' | 'juridica', string> = {
+  fisica: 'Personas físicas',
+  juridica: 'Personas jurídicas',
+};
 
 const BLANK: Partial<Omit<Arrendatario,'id'|'codigo'|'creado_en'|'modificado_en'>> = {
   tipo_persona: 'fisica',
@@ -55,7 +59,10 @@ export function ArrendatariosPage() {
       (i.nif ?? '').toLowerCase().includes(q) ||
       (i.email ?? '').toLowerCase().includes(q);
   });
-  const { sorted, sortField, sortDir, onSort } = useSort(filtered, 'sort:arrendatarios');
+  const ordenados = [...filtered].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+  const grupos = PERSONA_ORDER
+    .map(tipo => ({ tipo, items: ordenados.filter(a => a.tipo_persona === tipo) }))
+    .filter(g => g.items.length > 0);
 
   function openNew() {
     setEditing(null);
@@ -210,64 +217,36 @@ export function ArrendatariosPage() {
         ) : filtered.length === 0 ? (
           <EmptyState hasItems={items.length > 0} onNew={openNew} />
         ) : (
-          <table className="w-full text-[16px]">
-            <thead className="sticky top-0 z-10 bg-[#0d1117]">
-              <tr className="border-b border-[#30363d] text-left">
-                <SortTh label="Código"   sortKey="codigo"       current={sortField} dir={sortDir} onSort={onSort} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" style={{ paddingLeft: '32px' }} />
-                <SortTh label="Nombre"   sortKey="nombre"       current={sortField} dir={sortDir} onSort={onSort} className="px-8 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" />
-                <SortTh label="NIF"      sortKey="nif"          current={sortField} dir={sortDir} onSort={onSort} className="pl-4 pr-6 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" />
-                <SortTh label="Contacto" sortKey="email"        current={sortField} dir={sortDir} onSort={onSort} className="pl-4 pr-6 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58]" />
-                <SortTh label="Tipo"     sortKey="tipo_persona" current={sortField} dir={sortDir} onSort={onSort} className="pl-4 pr-2 py-2.5 text-[14px] font-semibold uppercase tracking-widest text-[#484f58] text-center w-28" />
-                <th className="pl-4 pr-6 py-2.5 w-36"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {sorted.map(a => (
-                <tr key={a.id} className="group border-b border-[#21262d] hover:bg-[#161b22] transition-colors">
-                  <td className="px-8 py-3" style={{ paddingLeft: '32px' }}>
-                    <span className="font-mono text-[15px] text-[#8b949e]">{a.codigo}</span>
-                  </td>
-                  <td className="px-8 py-3">
-                    <div className="flex items-center gap-2">
-                      <User size={15} className="text-[#484f58] shrink-0" />
-                      <div>
-                        <p className={`font-medium leading-tight ${a.estado==='archivado' ? 'text-[#8b949e]' : 'text-[#e6edf3]'}`}>{a.nombre}</p>
-                        {a.nombre_comercial && <p className="text-[14px] text-[#8b949e]">{a.nombre_comercial}</p>}
-                      </div>
-                    </div>
-                  </td>
-                  <td className="pl-4 pr-6 py-3">
-                    <span className="font-mono text-[15px] text-[#8b949e]">{a.nif ? formatNif(a.nif) : '—'}</span>
-                  </td>
-                  <td className="pl-4 pr-6 py-3">
-                    <div className="flex flex-col gap-1">
-                      {a.email && <span className="flex items-center gap-1.5 text-[15px] text-[#8b949e]"><Mail size={13} className="opacity-50" />{a.email}</span>}
-                      {a.telefono && <span className="flex items-center gap-1.5 text-[15px] text-[#8b949e]"><Phone size={13} className="opacity-50" />{a.telefono}</span>}
-                      {!a.email && !a.telefono && <span className="text-[#484f58]">—</span>}
-                    </div>
-                  </td>
-                  <td className="pl-4 pr-2 py-3 text-center w-28">
-                    <div className="flex flex-col items-center gap-1.5">
-                      <Badge variant="muted">{a.tipo_persona === 'juridica' ? 'Jurídica' : 'Física'}</Badge>
-                      {a.es_empresario && a.tipo_persona === 'fisica' && <Badge variant="default">Empresario</Badge>}
-                    </div>
-                  </td>
-                  <td className="pl-4 pr-6 py-3">
-                    <div className="flex items-center gap-1.5">
-                      <DocumentosBtn entidadTipo="arrendatario" entidadId={a.id} />
-                      {a.estado !== 'archivado' && (
-                        <>
-                          <button onClick={() => openEdit(a)} className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#21262d] hover:text-[#e6edf3]" title="Editar"><PencilLine size={15} /></button>
-                          <button onClick={() => handleArchivar(a)} className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]" title="Archivar"><Archive size={15} /></button>
-                        </>
-                      )}
-                      <button onClick={() => handleEliminar(a)} className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]" title="Eliminar definitivamente"><Trash2 size={15} /></button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="pb-8">
+            {grupos.map(g => (
+              <div key={g.tipo}>
+                <div className="flex items-center gap-2.5" style={{ padding: '20px 27px 10px 32px' }}>
+                  <span className="text-[13px] font-semibold uppercase tracking-widest text-[#484f58]">
+                    {PERSONA_LABEL[g.tipo]}
+                  </span>
+                  <span className="text-[13px] text-[#484f58]">({g.items.length})</span>
+                  <div className="h-px flex-1 bg-[#21262d]" />
+                </div>
+                <div
+                  className="grid gap-3"
+                  style={{
+                    paddingLeft: '32px', paddingRight: '27px',
+                    gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+                  }}
+                >
+                  {g.items.map(a => (
+                    <ArrendatarioCard
+                      key={a.id}
+                      item={a}
+                      onOpen={() => openEdit(a)}
+                      onArchivar={() => handleArchivar(a)}
+                      onEliminar={() => handleEliminar(a)}
+                    />
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
         )}
       </div>
 
@@ -275,8 +254,10 @@ export function ArrendatariosPage() {
         <DialogContent
           title={editing ? `Editar ${editing.codigo}` : 'Nuevo arrendatario'}
           description={editing ? editing.nombre : 'Inquilino o empresa que figura en los contratos'}
-          className="max-w-xl"
+          className="max-w-2xl"
         >
+          <div className="flex gap-5">
+            <div className="flex-1 min-w-0">
           <div className="flex gap-6 border-b border-[#30363d] mb-0">
             {([['general', 'General'], ['facturacion', 'Facturación']] as const).map(([id, label]) => (
               <button
@@ -391,6 +372,29 @@ export function ArrendatariosPage() {
 
             </div>
           </div>
+            </div>
+
+            {/* Panel vertical de acciones — separado del formulario por una
+                línea con relieve (sombra interior clara + oscura). */}
+            <div
+              className="flex w-40 shrink-0 flex-col gap-3 pl-5"
+              style={{
+                borderLeft: '1px solid #30363d',
+                boxShadow: 'inset 2px 0 2px -1px rgba(0,0,0,0.5), inset 1px 0 0 rgba(255,255,255,0.04)',
+              }}
+            >
+              <span className="block w-full text-center text-[11px] font-semibold uppercase tracking-widest text-[#484f58]">
+                Acciones
+              </span>
+              {editing ? (
+                <DocumentosBtn entidadTipo="arrendatario" entidadId={editing.id} size="lg" />
+              ) : (
+                <p className="text-[13px] text-[#484f58]">
+                  Guarda primero el arrendatario para poder anexar documentos.
+                </p>
+              )}
+            </div>
+          </div>
 
           <DialogFooter>
             <DialogClose asChild>
@@ -403,6 +407,93 @@ export function ArrendatariosPage() {
         </DialogContent>
       </Dialog>
     </>
+  );
+}
+
+// ── Tarjeta de arrendatario ─────────────────────────────────────
+// Toda la tarjeta es el botón de "editar"; documentos vive en el panel
+// lateral del formulario. Archivar/eliminar quedan en la franja inferior,
+// que corta la propagación del clic para no abrir el formulario.
+
+function ArrendatarioCard({
+  item, onOpen, onArchivar, onEliminar,
+}: {
+  item:       Arrendatario;
+  onOpen:     () => void;
+  onArchivar: () => void;
+  onEliminar: () => void;
+}) {
+  const archivado = item.estado === 'archivado';
+  const Icon = item.tipo_persona === 'juridica' ? Building2 : User;
+
+  return (
+    <div
+      role={archivado ? undefined : 'button'}
+      tabIndex={archivado ? undefined : 0}
+      onClick={archivado ? undefined : onOpen}
+      onKeyDown={archivado ? undefined : (e) => { if (e.key === 'Enter') onOpen(); }}
+      title={archivado ? 'Archivado' : 'Activo'}
+      className={`group relative flex flex-col gap-3 rounded-lg border bg-[#161b22] transition-colors ${
+        archivado ? 'opacity-55 border-[#30363d]' : 'cursor-pointer border-[#30363d] hover:border-[#58a6ff]/60 hover:bg-[#1c2128]'
+      }`}
+      style={{ padding: '18px 20px' }}
+    >
+      <div className="flex items-start gap-2.5 min-w-0">
+        <Icon size={16} className="mt-0.5 shrink-0 text-[#484f58]" />
+        <div className="min-w-0 flex-1">
+          <p className="font-mono text-[12.5px] text-[#484f58]">{item.codigo}</p>
+          <p className="font-semibold text-[16px] text-[#e6edf3] leading-tight truncate">{item.nombre}</p>
+          {item.nombre_comercial && (
+            <p className="text-[13.5px] text-[#8b949e] truncate">{item.nombre_comercial}</p>
+          )}
+        </div>
+        {item.es_empresario && item.tipo_persona === 'fisica' && (
+          <Badge variant="default" className="shrink-0">Empresario</Badge>
+        )}
+      </div>
+
+      {item.nif && (
+        <p className="font-mono text-[14px] text-[#8b949e]">{formatNif(item.nif)}</p>
+      )}
+
+      {(item.email || item.telefono) && (
+        <div className="flex flex-col gap-1">
+          {item.email && (
+            <span className="flex items-center gap-1.5 text-[14px] text-[#8b949e] truncate">
+              <Mail size={13} className="opacity-50 shrink-0" />{item.email}
+            </span>
+          )}
+          {item.telefono && (
+            <span className="flex items-center gap-1.5 text-[14px] text-[#8b949e] truncate">
+              <Phone size={13} className="opacity-50 shrink-0" />{item.telefono}
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Franja de acciones — no abre el formulario */}
+      <div
+        className="mt-auto flex items-center justify-end gap-1 border-t border-[#21262d] pt-2.5"
+        onClick={e => e.stopPropagation()}
+      >
+        {!archivado && (
+          <button
+            onClick={onArchivar}
+            className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]"
+            title="Archivar"
+          >
+            <Archive size={15} />
+          </button>
+        )}
+        <button
+          onClick={onEliminar}
+          className="flex h-8 w-8 items-center justify-center rounded text-[#8b949e] hover:bg-[#f85149]/10 hover:text-[#f85149]"
+          title="Eliminar definitivamente"
+        >
+          <Trash2 size={15} />
+        </button>
+      </div>
+    </div>
   );
 }
 
