@@ -1,13 +1,17 @@
+import { ExternalLink } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { abrirEnVentana } from '@/lib/popout';
 
 interface PageHeaderProps {
-  title:    string;
-  subtitle?: string;
-  actions?: React.ReactNode;
+  title:      string;
+  subtitle?:  string;
+  actions?:   React.ReactNode;
   className?: string;
+  /** Ruta de la sección (p.ej. '/pagos'). Si se indica, se muestra el botón para abrir esta sección en una ventana separada. */
+  popoutRuta?: string;
 }
 
-export function PageHeader({ title, subtitle, actions, className }: PageHeaderProps) {
+export function PageHeader({ title, subtitle, actions, className, popoutRuta }: PageHeaderProps) {
   return (
     <div className={cn(
       'flex items-center justify-between h-14 shrink-0',
@@ -20,9 +24,18 @@ export function PageHeader({ title, subtitle, actions, className }: PageHeaderPr
           <span className="text-[16px] text-[#8b949e]">{subtitle}</span>
         )}
       </div>
-      {actions && (
-        <div className="flex items-center gap-2">{actions}</div>
-      )}
+      <div className="flex items-center gap-2">
+        {actions}
+        {popoutRuta && (
+          <button
+            onClick={() => abrirEnVentana(`${popoutRuta.replace(/^\//, '').replace(/\//g, '-')}-popout`, popoutRuta, title)}
+            title="Abrir en ventana separada"
+            className="flex items-center justify-center w-7 h-7 rounded text-[#8b949e] hover:text-[#e6edf3] hover:bg-[#30363d] transition-colors"
+          >
+            <ExternalLink size={15} />
+          </button>
+        )}
+      </div>
     </div>
   );
 }

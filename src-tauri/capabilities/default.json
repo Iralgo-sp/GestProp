@@ -2,7 +2,21 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Permisos por defecto de GestProp",
-  "windows": ["main", "arrendatarios-popout", "proveedores-popout"],
+  "windows": [
+    "main",
+    "dashboard-popout",
+    "inmuebles-popout",
+    "contratos-popout",
+    "arrendatarios-popout",
+    "facturacion-popout",
+    "cobros-popout",
+    "gastos-popout",
+    "pagos-popout",
+    "proveedores-popout",
+    "titulares-popout",
+    "informes-popout",
+    "configuracion-popout"
+  ],
   "permissions": [
     "core:default",
     "core:window:allow-set-title",

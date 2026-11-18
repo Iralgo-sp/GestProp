@@ -80,6 +80,7 @@ export function InformesPage() {
       <PageHeader
         title="Informes"
         subtitle="Análisis y exportaciones"
+        popoutRuta="/informes"
       />
 
       <div className="flex-1 overflow-y-auto py-5 space-y-8" style={{ paddingLeft: '32px', paddingRight: '27px' }}>

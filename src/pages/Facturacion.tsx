@@ -149,6 +149,7 @@ export function FacturacionPage() {
       <PageHeader
         title="Facturación"
         subtitle={loading ? '' : `${filtered.length} factura${filtered.length !== 1 ? 's' : ''}`}
+        popoutRuta="/facturacion"
       />
 
       <div className="border-b border-[#30363d] py-2.5 flex items-center gap-3" style={{ paddingLeft: '32px', paddingRight: '27px' }}>

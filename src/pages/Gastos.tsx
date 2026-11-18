@@ -285,6 +285,7 @@ export function GastosPage() {
         subtitle={tab === 'gastos'
           ? (loading ? '' : `${items.length} gasto${items.length !== 1 ? 's' : ''}${totalRegistrado > 0 ? ` · ${eur(totalRegistrado)} total` : ''}`)
           : 'Gastos recurrentes con revisión y confirmación manual'}
+        popoutRuta="/gastos"
         actions={tab === 'gastos'
           ? <Button size="sm" variant="primary" onClick={openNew}><Plus size={15} /> Registrar gasto</Button>
           : undefined}

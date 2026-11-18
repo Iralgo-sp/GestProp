@@ -131,6 +131,7 @@ export function DashboardPage() {
       <PageHeader
         title="Cuadro de mando"
         subtitle={loading ? '' : `${totalInmuebles} inmuebles · ${totalAlertas} alertas`}
+        popoutRuta="/dashboard"
         actions={
           <div className="flex items-center gap-2">
             <Button size="sm" variant="secondary" onClick={() => navigate('/cobros')}>

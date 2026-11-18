@@ -4,7 +4,6 @@ import { open as elegirCarpeta } from '@tauri-apps/plugin-dialog';
 
 import { PageHeader }  from '@/components/layout/PageHeader';
 import { Button }      from '@/components/ui/button';
-import { Badge }       from '@/components/ui/badge';
 import { Input, Textarea } from '@/components/ui/input';
 import { Select, SelectOption } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogFooter, DialogClose } from '@/components/ui/dialog';
@@ -195,6 +194,7 @@ export function TitularesPage() {
       <PageHeader
         title="Titulares"
         subtitle={loading ? '' : `${activos.length} activo${activos.length !== 1 ? 's' : ''}`}
+        popoutRuta="/titulares"
         actions={
           <Button size="sm" variant="primary" onClick={openNew}>
             <Plus size={15} /> Nuevo titular
@@ -361,8 +361,6 @@ function TitularCard({
           )}
         </div>
       )}
-
-      <Badge variant="muted" className="self-start">{item.regimen_iva.replace('_', ' ')}</Badge>
 
       {/* Franja de acciones — no abre el formulario */}
       <div

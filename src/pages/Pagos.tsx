@@ -163,6 +163,7 @@ export function PagosPage() {
       <PageHeader
         title="Pagos"
         subtitle={loading ? '' : `${gastosPendientes.length} gasto${gastosPendientes.length !== 1 ? 's' : ''} pendiente${gastosPendientes.length !== 1 ? 's' : ''} · ${eur(totalPendienteGastos)}`}
+        popoutRuta="/pagos"
         actions={<Button size="sm" variant="primary" onClick={openNew} disabled={activoId === null} title={activoId === null ? 'Selecciona un titular para registrar pagos' : undefined}><Plus size={15} /> Registrar pago</Button>}
       />
 

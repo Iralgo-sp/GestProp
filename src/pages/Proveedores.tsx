@@ -1,5 +1,5 @@
 ﻿import { useEffect, useState, useCallback } from 'react';
-import { Plus, PencilLine, Archive, Trash2, Mail, Phone, Search, Truck, ExternalLink } from 'lucide-react';
+import { Plus, PencilLine, Archive, Trash2, Mail, Phone, Search, Truck } from 'lucide-react';
 import { PageHeader }  from '@/components/layout/PageHeader';
 import { Button }      from '@/components/ui/button';
 import { Input, Textarea } from '@/components/ui/input';
@@ -13,7 +13,6 @@ import {
 import type { Proveedor, ProveedorInput } from '@/types';
 import { useTitular } from '@/context/TitularContext';
 import { validarIban, tipoDocumento, validarNif, validarCif } from '@/lib/validaciones';
-import { abrirEnVentana } from '@/lib/popout';
 import { cleanNif, formatNif, cleanIban, formatIban } from '@/lib/utils';
 import { useSort } from '@/hooks/useSort';
 import { SortTh } from '@/components/ui/SortTh';
@@ -177,18 +176,8 @@ export function ProveedoresPage() {
       <PageHeader
         title="Proveedores"
         subtitle={loading ? '' : `${items.length} proveedor${items.length !== 1 ? 'es' : ''}`}
-        actions={
-          <>
-            <button
-              onClick={() => abrirEnVentana('proveedores-popout', '/proveedores', 'Proveedores')}
-              title="Abrir en ventana separada"
-              className="flex items-center justify-center w-7 h-7 rounded text-[#8b949e] hover:text-[#e6edf3] hover:bg-[#30363d] transition-colors"
-            >
-              <ExternalLink size={15} />
-            </button>
-            <Button size="sm" variant="primary" onClick={openNew}><Plus size={15} /> Nuevo proveedor</Button>
-          </>
-        }
+        popoutRuta="/proveedores"
+        actions={<Button size="sm" variant="primary" onClick={openNew}><Plus size={15} /> Nuevo proveedor</Button>}
       />
 
       <div className="border-b border-[#30363d] py-2.5" style={{ paddingLeft: '32px', paddingRight: '27px' }}>

@@ -97,6 +97,7 @@ export function CobrosPage() {
       <PageHeader
         title="Cobros"
         subtitle={loading ? '' : `${facturasFiltradas.length} factura${facturasFiltradas.length !== 1 ? 's' : ''} pendiente${facturasFiltradas.length !== 1 ? 's' : ''}${totalPendiente > 0 ? ` · ${eur(totalPendiente)}` : ''}`}
+        popoutRuta="/cobros"
       />
 
       <div className="border-b border-[#30363d] py-2.5" style={{ paddingLeft: '32px', paddingRight: '27px' }}>

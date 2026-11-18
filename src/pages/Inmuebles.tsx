@@ -295,6 +295,7 @@ export function InmueblesPage() {
           ? `${items.length} archivado${items.length !== 1 ? 's' : ''}`
           : `${items.length} inmueble${items.length !== 1 ? 's' : ''}`
         }
+        popoutRuta="/inmuebles"
         actions={
           !soloArchivados && (
             <Button size="sm" variant="primary" onClick={openNew}>

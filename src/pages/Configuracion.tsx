@@ -64,6 +64,7 @@ export function ConfiguracionPage() {
       <PageHeader
         title="Configuración"
         subtitle="Facturación, series, cuentas bancarias y preferencias generales"
+        popoutRuta="/configuracion"
         actions={tab === 'general' ? (
           <Button size="sm" variant="primary" onClick={saveAll} disabled={saving !== null}>
             <Save size={15} /> {saving === 'all' ? 'Guardando…' : 'Guardar todo'}

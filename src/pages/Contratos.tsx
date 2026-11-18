@@ -340,6 +340,7 @@ export function ContratosPage() {
       <PageHeader
         title="Contratos"
         subtitle={loading ? '' : `${activos.length} activo${activos.length !== 1 ? 's' : ''}`}
+        popoutRuta="/contratos"
         actions={
           <>
             <FacturarEnBloqueBtn contratosActivos={activosTodos} onDone={load} />

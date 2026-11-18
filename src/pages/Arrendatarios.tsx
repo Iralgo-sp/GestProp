@@ -1,5 +1,5 @@
 ﻿import { useEffect, useState, useCallback } from 'react';
-import { Plus, Archive, Trash2, Mail, Phone, User, Building2, Search, ExternalLink } from 'lucide-react';
+import { Plus, Archive, Trash2, Mail, Phone, User, Building2, Search } from 'lucide-react';
 
 import { PageHeader }  from '@/components/layout/PageHeader';
 import { Button }      from '@/components/ui/button';
@@ -12,7 +12,6 @@ import { arrendatarios as api } from '@/api';
 import { cleanNif, formatNif } from '@/lib/utils';
 import { tipoDocumento, validarNif, validarCif } from '@/lib/validaciones';
 import { DocumentosBtn } from '@/components/ui/documentos-panel';
-import { abrirEnVentana } from '@/lib/popout';
 import type { Arrendatario } from '@/types';
 
 const PERSONA_ORDER: Array<'fisica' | 'juridica'> = ['fisica', 'juridica'];
@@ -180,19 +179,11 @@ export function ArrendatariosPage() {
       <PageHeader
         title="Arrendatarios"
         subtitle={loading ? '' : `${items.filter(i=>i.estado==='activo').length} activos`}
+        popoutRuta="/arrendatarios"
         actions={
-          <>
-            <button
-              onClick={() => abrirEnVentana('arrendatarios-popout', '/arrendatarios', 'Arrendatarios')}
-              title="Abrir en ventana separada"
-              className="flex items-center justify-center w-7 h-7 rounded text-[#8b949e] hover:text-[#e6edf3] hover:bg-[#30363d] transition-colors"
-            >
-              <ExternalLink size={15} />
-            </button>
-            <Button size="sm" variant="primary" onClick={openNew}>
-              <Plus size={15} /> Nuevo arrendatario
-            </Button>
-          </>
+          <Button size="sm" variant="primary" onClick={openNew}>
+            <Plus size={15} /> Nuevo arrendatario
+          </Button>
         }
       />
 
