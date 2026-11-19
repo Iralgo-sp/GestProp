@@ -7,8 +7,10 @@ import { ThemeProvider } from './context/ThemeContext';
 import './styles/global.css';
 
 function Root() {
+  // En HomeCore la BD siempre está disponible; se abre directamente.
+  const IS_HOMECORE = import.meta.env.VITE_HOMECORE === '1';
   const esPopout = new URLSearchParams(window.location.search).has('popout');
-  const [listo, setListo] = useState(esPopout);
+  const [listo, setListo] = useState(IS_HOMECORE || esPopout);
   return (
     <ThemeProvider>
       {listo

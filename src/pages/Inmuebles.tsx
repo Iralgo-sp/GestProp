@@ -16,7 +16,7 @@ import { confirm, message } from '@/components/ui/confirm-dialog';
 import { inmuebles as api, incidencias as apiInc, proveedores as apiProv, type IncidenciaItem } from '@/api';
 import { fDate } from '@/lib/utils';
 import { DocumentosBtn } from '@/components/ui/documentos-panel';
-import type { Inmueble, InmuebleInput, EstadoOcupacion, TipoInmueble, Proveedor } from '@/types';
+import type { Inmueble, InmuebleInput, EstadoOcupacion, TipoInmueble, Proveedor, Titularidad } from '@/types';
 import { useTitular } from '@/context/TitularContext';
 
 // ── Badges de estado ──────────────────────────────────────────
@@ -80,6 +80,8 @@ export function InmueblesPage() {
   const [editing, setEditing]           = useState<Inmueble | null>(null);
   const [saving, setSaving]             = useState(false);
   const [form, setForm]                 = useState<Partial<InmuebleInput>>(BLANK_FORM);
+  // Titulares iniciales cuando se crea un inmueble nuevo (pueden ser varios: titularidad compartida)
+  const [initTitulares, setInitTitulares] = useState<Array<{ titularId: number; porcentaje: string }>>([]);
   const [errors, setErrors]             = useState<Record<string, string>>({});
   const [loadError, setLoadError]       = useState<string | null>(null);
   const [saveError, setSaveError]       = useState<string | null>(null);
@@ -145,6 +147,7 @@ export function InmueblesPage() {
     setErrors({});
     setSaveError(null);
     setDialogTab('general');
+    setInitTitulares(activoId ? [{ titularId: activoId, porcentaje: '' }] : []);
     setDialogOpen(true);
   }
 
@@ -217,19 +220,27 @@ export function InmueblesPage() {
         await api.actualizar(editing.id, input);
       } else {
         const nuevo = await api.crear(input);
-        if (activoId) {
-          await api.asignar_titular({
+        const hoy   = new Date().toISOString().split('T')[0];
+        for (let i = 0; i < initTitulares.length; i++) {
+          const t = initTitulares[i];
+          const args = {
             inmueble_id:        nuevo.id,
-            titular_id:         activoId,
-            fecha_inicio:       new Date().toISOString().split('T')[0],
-            fecha_fin:          null,
-            fecha_adquisicion:  null,
-            precio_adquisicion: null,
-            gastos_adquisicion: null,
-            notario:            null,
-            promotora:          null,
-            notas:              null,
-          });
+            titular_id:         t.titularId,
+            fecha_inicio:       hoy,
+            fecha_fin:          null as string | null,
+            fecha_adquisicion:  null as string | null,
+            precio_adquisicion: null as number | null,
+            gastos_adquisicion: null as number | null,
+            porcentaje:         t.porcentaje !== '' ? parseFloat(t.porcentaje) : null as number | null,
+            notario:            null as string | null,
+            promotora:          null as string | null,
+            notas:              null as string | null,
+          };
+          if (i === 0) {
+            await api.asignar_titular(args);  // cierra anteriores y crea nueva titularidad
+          } else {
+            await api.agregar_cotitular(args);  // añade cotitular sin cerrar los existentes
+          }
         }
       }
 
@@ -413,7 +424,7 @@ export function InmueblesPage() {
           <div className="flex gap-5">
             <div className="flex-1 min-w-0">
               <div className="flex gap-5 mb-4 border-b border-[#30363d]">
-                {([['general', 'General'], ['adquisicion', 'Adquisición']] as const).map(([id, label]) => (
+                {([['general', 'General'], ['adquisicion', 'Titulares y adquisición']] as const).map(([id, label]) => (
                   <button
                     key={id}
                     onClick={() => setDialogTab(id)}
@@ -458,9 +469,7 @@ export function InmueblesPage() {
                   {editing ? (
                     <AdquisicionSection inmuebleId={editing.id} />
                   ) : (
-                    <p className="text-[14px] text-[#484f58]">
-                      Guarda primero el inmueble para poder añadir sus datos de adquisición.
-                    </p>
+                    <InitTitularesSection value={initTitulares} onChange={setInitTitulares} />
                   )}
                 </div>
               </div>
@@ -772,45 +781,158 @@ function InmuebleForm({
   );
 }
 
-// ── Datos de adquisición (titularidad vigente) ──────────────────
-// Base del informe de Ocupación y rentabilidad (Informes); se editan aparte
-// porque normalmente se conocen/corrigen después de dar de alta el inmueble.
+// ── Titulares iniciales al crear un inmueble ──────────────────────
+function InitTitularesSection({
+  value,
+  onChange,
+}: {
+  value:    Array<{ titularId: number; porcentaje: string }>;
+  onChange: React.Dispatch<React.SetStateAction<Array<{ titularId: number; porcentaje: string }>>>;
+}) {
+  const { titulares: todos } = useTitular();
+  const [addId, setAddId] = useState('');
 
+  function add() {
+    const id = Number(addId);
+    if (!id || value.some(t => t.titularId === id)) return;
+    onChange(prev => [...prev, { titularId: id, porcentaje: '' }]);
+    setAddId('');
+  }
+
+  const usados = new Set(value.map(t => t.titularId));
+  const disponibles = todos.filter(t => !usados.has(t.id));
+
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-[12px] text-[#484f58]">
+        Define quién(es) son dueños de este bien desde el primer día.
+        Puedes ajustar la fecha y el precio de compra una vez guardado.
+      </p>
+
+      {value.length === 0 && (
+        <p className="text-[13px] text-[#8b949e] italic">Sin titular asignado.</p>
+      )}
+
+      {value.map((t, i) => {
+        const tit = todos.find(x => x.id === t.titularId);
+        return (
+          <div key={t.titularId} className="flex items-center gap-2">
+            <span className="flex-1 text-[14px] text-[#e6edf3] truncate">
+              {tit?.nombre ?? `Titular #${t.titularId}`}
+            </span>
+            <input
+              type="number" min="0" max="100" step="0.01"
+              value={t.porcentaje}
+              onChange={e => onChange(prev => prev.map((x, j) =>
+                j === i ? { ...x, porcentaje: e.target.value } : x
+              ))}
+              placeholder="% (opcional)"
+              className="w-28 rounded border border-[#30363d] bg-[#0d1117] px-2 py-1.5 text-[13px] text-[#e6edf3] placeholder-[#484f58] focus:border-[#58a6ff] focus:outline-none"
+            />
+            {value.length > 1 && (
+              <button
+                type="button"
+                onClick={() => onChange(prev => prev.filter((_, j) => j !== i))}
+                className="flex h-6 w-6 items-center justify-center rounded text-[#f85149]/60 hover:bg-[#f85149]/10 hover:text-[#f85149]"
+                title="Quitar este titular"
+              >×</button>
+            )}
+          </div>
+        );
+      })}
+
+      {disponibles.length > 0 && (
+        <div className="flex items-center gap-2 mt-1">
+          <select
+            value={addId}
+            onChange={e => setAddId(e.target.value)}
+            className="flex-1 rounded border border-[#30363d] bg-[#0d1117] px-2 py-1.5 text-[13px] text-[#e6edf3] focus:border-[#58a6ff] focus:outline-none"
+          >
+            <option value="">— añadir cotitular —</option>
+            {disponibles.map(t => (
+              <option key={t.id} value={String(t.id)}>{t.nombre}</option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={add}
+            disabled={!addId}
+            className="rounded border border-[#30363d] px-3 py-1.5 text-[13px] text-[#8b949e] hover:border-[#58a6ff] hover:text-[#58a6ff] disabled:opacity-30"
+          >
+            Añadir
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Adquisición + titulares activos ──────────────────────────────
 function AdquisicionSection({ inmuebleId }: { inmuebleId: number }) {
-  const [titularidadId, setTitularidadId] = useState<number | null>(null);
-  const [fecha, setFecha]         = useState('');
-  const [precio, setPrecio]       = useState('');
-  const [gastos, setGastos]       = useState('');
-  const [notario, setNotario]     = useState('');
-  const [promotora, setPromotora] = useState('');
+  const { titulares: todosTitulares } = useTitular();
+  const [lista, setLista]     = useState<Titularidad[]>([]);
+  const [selId, setSelId]     = useState<number | null>(null);   // titularidad activa seleccionada
   const [loading, setLoading] = useState(true);
   const [saving, setSaving]   = useState(false);
 
-  useEffect(() => {
-    let activo = true;
-    api.titularidades(inmuebleId).then(lista => {
-      if (!activo) return;
-      const vigente = lista.find(t => t.fecha_fin === null) ?? lista[0] ?? null;
-      setTitularidadId(vigente?.id ?? null);
-      setFecha(vigente?.fecha_adquisicion ?? '');
-      setPrecio(vigente?.precio_adquisicion != null ? (vigente.precio_adquisicion / 100).toString() : '');
-      setGastos(vigente?.gastos_adquisicion != null ? (vigente.gastos_adquisicion / 100).toString() : '');
-      setNotario(vigente?.notario ?? '');
-      setPromotora(vigente?.promotora ?? '');
-    }).finally(() => { if (activo) setLoading(false); });
-    return () => { activo = false; };
+  // Formulario de datos de adquisición del titular seleccionado
+  const [fecha, setFecha]       = useState('');
+  const [precio, setPrecio]     = useState('');
+  const [gastos, setGastos]     = useState('');
+  const [notario, setNotario]   = useState('');
+  const [promotora, setPromotora] = useState('');
+  const [pct, setPct]           = useState('');
+
+  // Formulario de nuevo co-titular
+  const [addOpen, setAddOpen]       = useState(false);
+  const [newTitId, setNewTitId]     = useState('');
+  const [newPct, setNewPct]         = useState('');
+  const [newFecha, setNewFecha]     = useState(new Date().toISOString().slice(0, 10));
+  const [addSaving, setAddSaving]   = useState(false);
+
+  const activos = lista.filter(t => t.fecha_fin === null);
+
+  const cargar = useCallback(() => {
+    let alive = true;
+    setLoading(true);
+    api.titularidades(inmuebleId).then(l => {
+      if (!alive) return;
+      setLista(l);
+      const v = l.find(t => t.fecha_fin === null) ?? null;
+      poblarForm(v);
+      setSelId(v?.id ?? null);
+    }).finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
   }, [inmuebleId]);
 
+  useEffect(() => { return cargar(); }, [cargar]);
+
+  function poblarForm(t: Titularidad | null) {
+    setFecha(t?.fecha_adquisicion ?? '');
+    setPrecio(t?.precio_adquisicion != null ? (t.precio_adquisicion / 100).toString() : '');
+    setGastos(t?.gastos_adquisicion != null ? (t.gastos_adquisicion / 100).toString() : '');
+    setNotario(t?.notario ?? '');
+    setPromotora(t?.promotora ?? '');
+    setPct(t?.porcentaje != null ? String(t.porcentaje) : '');
+  }
+
+  function seleccionarTitularidad(id: number) {
+    setSelId(id);
+    const t = lista.find(x => x.id === id) ?? null;
+    poblarForm(t);
+  }
+
   async function guardar() {
-    if (!titularidadId) return;
+    if (!selId) return;
     setSaving(true);
     try {
-      await api.actualizarAdquisicion(titularidadId, {
-        fechaAdquisicion: fecha || null,
+      await api.actualizarAdquisicion(selId, {
+        fechaAdquisicion:  fecha || null,
         precioAdquisicion: precio ? Math.round(Number(precio) * 100) : null,
         gastosAdquisicion: gastos ? Math.round(Number(gastos) * 100) : null,
-        notario: notario.trim() || null,
-        promotora: promotora.trim() || null,
+        notario:           notario.trim() || null,
+        promotora:         promotora.trim() || null,
+        porcentaje:        pct !== '' ? parseFloat(pct) : null,
       });
     } catch (e) {
       console.error(e);
@@ -819,30 +941,164 @@ function AdquisicionSection({ inmuebleId }: { inmuebleId: number }) {
     }
   }
 
-  if (loading) return null;
-  if (!titularidadId) {
-    return (
-      <p className="text-[13px] text-[#484f58]">
-        Este inmueble no tiene titularidad registrada todavía, así que no se pueden guardar datos de adquisición.
-      </p>
-    );
+  async function agregarCotitular() {
+    if (!newTitId) return;
+    setAddSaving(true);
+    try {
+      await api.agregar_cotitular({
+        inmueble_id:        inmuebleId,
+        titular_id:         Number(newTitId),
+        fecha_inicio:       newFecha,
+        fecha_fin:          null,
+        porcentaje:         newPct !== '' ? parseFloat(newPct) : null,
+        precio_adquisicion: null,
+        gastos_adquisicion: null,
+        fecha_adquisicion:  null,
+        notario:            null,
+        promotora:          null,
+        notas:              null,
+      });
+      setAddOpen(false);
+      setNewTitId(''); setNewPct(''); setNewFecha(new Date().toISOString().slice(0, 10));
+      cargar();
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setAddSaving(false);
+    }
   }
 
+  async function finalizarTitularidad(t: Titularidad) {
+    const ok = await confirm(
+      `¿Dar de baja a "${t.titular_nombre}" como titular a partir de hoy? Sus datos de adquisición se conservan en el historial.`,
+      { title: 'Baja de titular', kind: 'warning' }
+    );
+    if (!ok) return;
+    try {
+      await api.finalizar_titularidad(t.id);
+      cargar();
+    } catch (e) {
+      console.error(e);
+    }
+  }
+
+  if (loading) return null;
+
   return (
-    <div className="flex flex-col gap-4">
-      <p className="text-[12px] text-[#484f58]">
-        También son la base del informe de Ocupación y rentabilidad (Informes).
-      </p>
-      <div className="grid grid-cols-3 gap-4">
-        <Input label="Fecha de compra" type="date" value={fecha} onChange={e => setFecha(e.target.value)} onBlur={guardar} />
-        <MoneyInput label="Precio de compra (€)" value={precio} onChange={setPrecio} onBlur={guardar} placeholder="0,00" />
-        <MoneyInput label="Gastos de compra (€)" value={gastos} onChange={setGastos} onBlur={guardar} placeholder="0,00" />
+    <div className="flex flex-col gap-5">
+      {/* ── Titulares activos ── */}
+      <div>
+        <div className="flex items-center justify-between mb-2">
+          <span className="text-[12px] font-semibold uppercase tracking-wider text-[#8b949e]">
+            Titulares actuales
+          </span>
+          <button
+            type="button"
+            onClick={() => setAddOpen(v => !v)}
+            className="flex items-center gap-1 text-[12px] text-[#58a6ff] hover:underline"
+          >
+            <Plus size={12} /> Añadir cotitular
+          </button>
+        </div>
+
+        {activos.length === 0 ? (
+          <p className="text-[13px] text-[#484f58]">Sin titular activo.</p>
+        ) : (
+          <div className="flex flex-col gap-1">
+            {activos.map(t => (
+              <div
+                key={t.id}
+                onClick={() => seleccionarTitularidad(t.id)}
+                className="flex items-center justify-between gap-2 rounded px-3 py-2 cursor-pointer"
+                style={{
+                  background:  selId === t.id ? 'rgba(88,166,255,0.08)' : 'rgba(255,255,255,0.03)',
+                  border:      `1px solid ${selId === t.id ? '#58a6ff' : '#30363d'}`,
+                }}
+              >
+                <span className="text-[14px] text-[#e6edf3]">{t.titular_nombre}</span>
+                <div className="flex items-center gap-2">
+                  {t.porcentaje != null && (
+                    <span className="text-[12px] text-[#8b949e]">{t.porcentaje}%</span>
+                  )}
+                  {activos.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={e => { e.stopPropagation(); finalizarTitularidad(t); }}
+                      className="text-[11px] text-[#f85149]/70 hover:text-[#f85149]"
+                      title="Dar de baja este titular"
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Formulario nuevo cotitular */}
+        {addOpen && (
+          <div className="mt-3 rounded border border-[#30363d] bg-[#0d1117] p-3 flex flex-col gap-3">
+            <p className="text-[12px] font-semibold text-[#8b949e]">Nuevo cotitular</p>
+            <div className="grid grid-cols-3 gap-3">
+              <div className="col-span-2">
+                <Select
+                  label="Titular"
+                  value={newTitId}
+                  onChange={e => setNewTitId(e.target.value)}
+                >
+                  <SelectOption value="">— seleccionar —</SelectOption>
+                  {todosTitulares
+                    .filter(t => !activos.some(a => a.titular_id === t.id))
+                    .map(t => <SelectOption key={t.id} value={String(t.id)}>{t.nombre}</SelectOption>)}
+                </Select>
+              </div>
+              <Input
+                label="% participación"
+                type="number" min="0" max="100" step="0.01"
+                value={newPct}
+                onChange={e => setNewPct(e.target.value)}
+                placeholder="50"
+              />
+            </div>
+            <Input
+              label="Fecha de inicio"
+              type="date"
+              value={newFecha}
+              onChange={e => setNewFecha(e.target.value)}
+            />
+            <div className="flex gap-2 justify-end">
+              <Button size="sm" variant="secondary" onClick={() => setAddOpen(false)}>Cancelar</Button>
+              <Button size="sm" variant="primary" onClick={agregarCotitular} disabled={!newTitId || addSaving}>
+                {addSaving ? 'Añadiendo…' : 'Añadir'}
+              </Button>
+            </div>
+          </div>
+        )}
       </div>
-      <div className="grid grid-cols-2 gap-4">
-        <Input label="Notario" value={notario} onChange={e => setNotario(e.target.value)} onBlur={guardar} placeholder="Nombre del notario" />
-        <Input label="Promotora" value={promotora} onChange={e => setPromotora(e.target.value)} onBlur={guardar} placeholder="Promotora / constructora" />
-      </div>
-      {saving && <p className="text-[12px] text-[#484f58]">Guardando…</p>}
+
+      {/* ── Datos de adquisición del titular seleccionado ── */}
+      {selId ? (
+        <>
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#8b949e] -mb-2">
+            Datos de adquisición — {lista.find(t => t.id === selId)?.titular_nombre}
+          </p>
+          <div className="grid grid-cols-3 gap-4">
+            <Input label="Fecha de compra" type="date" value={fecha} onChange={e => setFecha(e.target.value)} onBlur={guardar} />
+            <MoneyInput label="Precio de compra (€)" value={precio} onChange={setPrecio} onBlur={guardar} placeholder="0,00" />
+            <MoneyInput label="Gastos de compra (€)" value={gastos} onChange={setGastos} onBlur={guardar} placeholder="0,00" />
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <Input label="Notario" value={notario} onChange={e => setNotario(e.target.value)} onBlur={guardar} placeholder="Nombre del notario" />
+            <Input label="Promotora" value={promotora} onChange={e => setPromotora(e.target.value)} onBlur={guardar} placeholder="Promotora / constructora" />
+          </div>
+          {saving && <p className="text-[12px] text-[#484f58]">Guardando…</p>}
+        </>
+      ) : (
+        <p className="text-[13px] text-[#484f58]">
+          Sin titular activo — añade uno usando «Añadir cotitular».
+        </p>
+      )}
     </div>
   );
 }

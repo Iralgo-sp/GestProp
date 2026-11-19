@@ -1,8 +1,8 @@
 import { useEffect } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { invoke } from '@tauri-apps/api/core';
-import { getCurrentWindow } from '@tauri-apps/api/window';
-import { LogOut, ChevronDown, Users } from 'lucide-react';
+import { Home, LogOut, ChevronDown, Users } from 'lucide-react';
+
+const IS_HOMECORE = import.meta.env.VITE_HOMECORE === '1';
 import { cn } from '@/lib/utils';
 import { Separator } from '@/components/ui/separator';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -32,8 +32,12 @@ export function Sidebar() {
   const groupOrder = ['principal', 'economico', 'sistema'];
 
   useEffect(() => {
-    const title = activo ? `GestProp · ${activo.nombre}` : 'GestProp';
-    getCurrentWindow().setTitle(title).catch(() => {});
+    if (!IS_HOMECORE) {
+      import('@tauri-apps/api/window').then(({ getCurrentWindow }) => {
+        const title = activo ? `GestProp · ${activo.nombre}` : 'GestProp';
+        getCurrentWindow().setTitle(title).catch(() => {});
+      }).catch(() => {});
+    }
   }, [activo]);
 
   function titularFontSize(nombre: string): string {
@@ -43,8 +47,12 @@ export function Sidebar() {
     return '12px';
   }
 
-  async function handleExit() {
-    await invoke('sair_app');
+  function handleExit() {
+    if (IS_HOMECORE) {
+      window.launcher?.goHome();
+    } else {
+      import('@tauri-apps/api/core').then(({ invoke }) => invoke('sair_app')).catch(() => {});
+    }
   }
 
   return (
@@ -141,13 +149,23 @@ export function Sidebar() {
 
         {/* Footer */}
         <div className="shrink-0 border-t border-[#30363d]">
-          <button
-            onClick={handleExit}
-            className="flex items-center gap-3 w-full px-4 py-3 text-[16px] font-medium text-[#8b949e] hover:text-[#f85149] hover:bg-[#f85149]/10 transition-colors"
-          >
-            <LogOut size={17} strokeWidth={1.8} />
-            Salir de GestProp
-          </button>
+          {IS_HOMECORE ? (
+            <button
+              onClick={handleExit}
+              className="flex items-center gap-3 w-full px-4 py-3 text-[16px] font-medium text-[#8b949e] hover:text-[#58a6ff] hover:bg-[#58a6ff]/10 transition-colors"
+            >
+              <Home size={17} strokeWidth={1.8} />
+              Inicio HomeCore
+            </button>
+          ) : (
+            <button
+              onClick={handleExit}
+              className="flex items-center gap-3 w-full px-4 py-3 text-[16px] font-medium text-[#8b949e] hover:text-[#f85149] hover:bg-[#f85149]/10 transition-colors"
+            >
+              <LogOut size={17} strokeWidth={1.8} />
+              Salir de GestProp
+            </button>
+          )}
           <div className="px-4 pb-3 pt-0.5">
             <p className="text-[13px] text-[#484f58]">v0.1.0</p>
           </div>

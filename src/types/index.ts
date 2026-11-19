@@ -84,6 +84,11 @@ export interface Inmueble {
   // calculado
   estado_ocupacion?:  EstadoOcupacion;
   titular_actual?:    Pick<Titular, 'id' | 'codigo' | 'nombre'> | null;
+  titulares_activos?: Array<Pick<Titular, 'id' | 'codigo' | 'nombre'> & { porcentaje: number | null }>;
+  /** @deprecated usar titulares_activos */
+  titular_id?:        number | null;
+  /** @deprecated usar titulares_activos */
+  titular_nombre?:    string | null;
 }
 
 export type InmuebleInput = Omit<Inmueble, 'id' | 'codigo' | 'creado_en' | 'modificado_en' | 'estado_ocupacion' | 'titular_actual'>;
@@ -97,11 +102,13 @@ export interface Titularidad {
   fecha_adquisicion:    string | null;
   precio_adquisicion:   number | null; // céntimos
   gastos_adquisicion:   number | null; // céntimos
+  porcentaje:           number | null; // 0-100 %, null = no especificado
   notario:              string | null;
   promotora:            string | null;
   notas:                string | null;
   // joins
   titular?:             Pick<Titular, 'id' | 'codigo' | 'nombre'>;
+  titular_nombre?:      string;
 }
 
 // ── Arrendatario ─────────────────────────────────────────────

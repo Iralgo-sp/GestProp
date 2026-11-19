@@ -13,6 +13,9 @@ import { ProveedoresPage }   from '@/pages/Proveedores';
 import { InformesPage }      from '@/pages/Informes';
 import { ConfiguracionPage } from '@/pages/Configuracion';
 
+// En HomeCore, Titulares y Configuración se gestionan desde el lanzador
+const IS_HOMECORE = import.meta.env.VITE_HOMECORE === '1';
+
 export default function App() {
   return (
     <Shell>
@@ -27,9 +30,9 @@ export default function App() {
         <Route path="/gastos/*"        element={<GastosPage />} />
         <Route path="/pagos/*"         element={<PagosPage />} />
         <Route path="/proveedores/*"   element={<ProveedoresPage />} />
-        <Route path="/titulares/*"     element={<TitularesPage />} />
         <Route path="/informes/*"      element={<InformesPage />} />
-        <Route path="/configuracion"   element={<ConfiguracionPage />} />
+        {!IS_HOMECORE && <Route path="/titulares/*"   element={<TitularesPage />} />}
+        {!IS_HOMECORE && <Route path="/configuracion" element={<ConfiguracionPage />} />}
       </Routes>
     </Shell>
   );

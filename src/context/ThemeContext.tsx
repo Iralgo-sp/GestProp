@@ -33,7 +33,8 @@ export const TEMA_MUESTRAS: Record<Tema, [string, string, string, string]> = {
   rosa:   ['#F7F6D7', '#6E1E3B', '#5A6B28', '#891830'],
 };
 
-const STORAGE_KEY = 'gestprop_tema';
+// En HomeCore compartimos la misma clave que FinLock para sincronizar el tema.
+const STORAGE_KEY = import.meta.env.VITE_HOMECORE === '1' ? 'finlock:tema' : 'gestprop_tema';
 const TEMA_DEFAULT: Tema = 'oscuro';
 
 function leerTema(): Tema {

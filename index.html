@@ -7,7 +7,9 @@
     <script>
       (function () {
         try {
-          var tema = localStorage.getItem('gestprop_tema') || 'oscuro';
+          // En HomeCore (Electron) compartimos la clave finlock:tema; en Tauri usamos gestprop_tema
+          var key = 'gestprop_tema';
+          var tema = localStorage.getItem(key) || localStorage.getItem('finlock:tema') || 'oscuro';
           document.documentElement.setAttribute('data-theme', tema);
         } catch (e) {
           document.documentElement.setAttribute('data-theme', 'oscuro');

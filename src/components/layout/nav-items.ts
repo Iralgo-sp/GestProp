@@ -21,6 +21,8 @@ export interface NavItem {
   group?: 'principal' | 'economico' | 'sistema';
 }
 
+const IS_HOMECORE = import.meta.env.VITE_HOMECORE === '1';
+
 export const NAV_ITEMS: NavItem[] = [
   // Principal
   { label: 'Cuadro de mando', path: '/dashboard',      icon: LayoutDashboard, group: 'principal' },
@@ -34,7 +36,12 @@ export const NAV_ITEMS: NavItem[] = [
   { label: 'Pagos',           path: '/pagos',          icon: Wallet,          group: 'economico' },
   { label: 'Proveedores',     path: '/proveedores',    icon: Truck,           group: 'economico' },
   // Sistema
-  { label: 'Titulares',       path: '/titulares',      icon: UserCog,         group: 'sistema' },
-  { label: 'Informes',        path: '/informes',       icon: BarChart3,       group: 'sistema' },
-  { label: 'Configuración',   path: '/configuracion',  icon: Settings,        group: 'sistema' },
+  // En HomeCore: Titulares y Configuración están en la pantalla principal del lanzador
+  ...(!IS_HOMECORE ? [
+    { label: 'Titulares', path: '/titulares', icon: UserCog, group: 'sistema' as const },
+  ] : []),
+  { label: 'Informes',    path: '/informes', icon: BarChart3, group: 'sistema' },
+  ...(!IS_HOMECORE ? [
+    { label: 'Configuración', path: '/configuracion', icon: Settings, group: 'sistema' as const },
+  ] : []),
 ];

@@ -32,10 +32,12 @@ export const inmuebles = {
   desarchivar:(id: number)                                        => invoke<void>('desarchivar_inmueble', { id }),
   eliminar: (id: number)                                          => invoke<void>('eliminar_inmueble', { id }),
   titularidades: (id: number)                                     => invoke<Titularidad[]>('listar_titularidades', { inmuebleId: id }),
-  asignar_titular: (data: Omit<Titularidad,'id'|'titular'>)       => invoke<Titularidad>('asignar_titular_inmueble', { data }),
+  asignar_titular: (data: Omit<Titularidad,'id'|'titular'|'titular_nombre'>) => invoke<{id:number}>('asignar_titular_inmueble', { data }),
+  agregar_cotitular: (data: Omit<Titularidad,'id'|'titular'|'titular_nombre'>) => invoke<{id:number}>('agregar_cotitular', { data }),
+  finalizar_titularidad: (id: number, fechaFin?: string)          => invoke<void>('finalizar_titularidad', { id, fechaFin: fechaFin ?? null }),
   actualizarAdquisicion: (titularidadId: number, data: {
     fechaAdquisicion: string | null; precioAdquisicion: number | null; gastosAdquisicion: number | null;
-    notario: string | null; promotora: string | null;
+    notario: string | null; promotora: string | null; porcentaje?: number | null;
   }) =>
     invoke<Titularidad>('actualizar_datos_adquisicion', {
       titularidadId,
@@ -44,6 +46,7 @@ export const inmuebles = {
       gastosAdquisicion: data.gastosAdquisicion,
       notario: data.notario,
       promotora: data.promotora,
+      porcentaje: data.porcentaje ?? null,
     }),
 };
 
@@ -75,6 +78,7 @@ export interface ContratoBasicoInput {
   fecha_inicio:       string;
   fecha_fin_prevista: string | null;
   inmueble_id:        number;
+  titular_id?:        number | null;
   /** ids de inmuebles accesorios vinculados al mismo contrato (garaje, trastero…) */
   inmuebles_adicionales?: number[];
   /** Reparto explícito de `renta_importe` entre todos los inmuebles del

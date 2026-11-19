@@ -277,6 +277,7 @@ export function ContratosPage() {
         inmuebles_adicionales: form.inmuebles_adicionales,
         reparto_inmuebles:  construirReparto(idsInmueblesContrato(form.inmueble_id, form.inmuebles_adicionales), form.reparto),
         arrendatario_id:    Number(form.arrendatario_id),
+        titular_id:         activoId ?? undefined,
         renta_importe:      Math.round(parseFloat(form.renta_euros) * 1000),
         dia_vencimiento:    Number(form.dia_vencimiento),
         plazo_pago_dias:    Number(form.plazo_pago_dias),
