@@ -1,6 +1,4 @@
-import { cn } from '@/lib/utils';
-
-type Variant = 'default' | 'ok' | 'warn' | 'danger' | 'muted';
+type Variant = 'default' | 'ok' | 'warn' | 'danger' | 'muted' | 'brass';
 
 interface BadgeProps {
   variant?: Variant;
@@ -9,21 +7,56 @@ interface BadgeProps {
   children: React.ReactNode;
 }
 
-const variantClass: Record<Variant, string> = {
-  default: 'bg-[#1f6feb]/20 text-[#58a6ff] border-[#1f6feb]/40',
-  ok:      'bg-[#3fb950]/15 text-[#3fb950] border-[#3fb950]/40',
-  warn:    'bg-[#d29922]/15 text-[#d29922] border-[#d29922]/40',
-  danger:  'bg-[#f85149]/15 text-[#f85149] border-[#f85149]/40',
-  muted:   'bg-[#30363d]/60 text-[#8b949e] border-[#30363d]',
+const variantStyle: Record<Variant, React.CSSProperties> = {
+  default: {
+    background: 'color-mix(in srgb, var(--color-accent) 10%, var(--color-surface))',
+    color: 'var(--color-accent)',
+    border: '1px solid color-mix(in srgb, var(--color-accent) 35%, var(--color-surface))',
+  },
+  ok: {
+    background: 'color-mix(in srgb, var(--color-ok) 14%, var(--color-surface))',
+    color: 'var(--color-ok)',
+    border: '1px solid color-mix(in srgb, var(--color-ok) 45%, var(--color-surface))',
+  },
+  warn: {
+    background: 'color-mix(in srgb, var(--color-warn) 14%, var(--color-surface))',
+    color: 'var(--color-warn)',
+    border: '1px solid color-mix(in srgb, var(--color-warn) 45%, var(--color-surface))',
+  },
+  danger: {
+    background: 'color-mix(in srgb, var(--color-danger) 12%, var(--color-surface))',
+    color: 'var(--color-danger)',
+    border: '1px solid color-mix(in srgb, var(--color-danger) 40%, var(--color-surface))',
+  },
+  muted: {
+    background: 'color-mix(in srgb, var(--color-border) 50%, var(--color-surface))',
+    color: 'var(--color-muted)',
+    border: '1px solid var(--color-border)',
+  },
+  brass: {
+    /* "latón": énfasis especial, igual que el badge-cerrada de FinLock */
+    background: 'rgba(156,122,60,.14)',
+    color: '#9C7A3C',
+    border: '1px solid rgba(156,122,60,.55)',
+  },
 };
 
 export function Badge({ variant = 'default', className, style, children }: BadgeProps) {
   return (
-    <span className={cn(
-      'inline-flex items-center justify-center gap-1.5 rounded px-1.5 py-0.5 text-[14px] font-medium border',
-      variantClass[variant],
-      className,
-    )} style={style}>
+    <span
+      className={className}
+      style={{
+        display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+        gap: '4px', borderRadius: '4px',
+        fontSize: '11px', fontWeight: 700,
+        letterSpacing: '.04em',
+        padding: '2px 7px',
+        whiteSpace: 'nowrap',
+        lineHeight: '1.4',
+        ...variantStyle[variant],
+        ...style,
+      }}
+    >
       {children}
     </span>
   );

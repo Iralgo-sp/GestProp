@@ -25,8 +25,8 @@ export function SortTh({ label, sortKey, current, dir, onSort, className = '', s
         {sortKey && (
           active ? (
             dir === 'asc'
-              ? <ChevronUp size={11} className="text-[#58a6ff] shrink-0" />
-              : <ChevronDown size={11} className="text-[#58a6ff] shrink-0" />
+              ? <ChevronUp size={11} style={{ color: 'var(--color-accent)' }} className="shrink-0" />
+              : <ChevronDown size={11} style={{ color: 'var(--color-accent)' }} className="shrink-0" />
           ) : (
             <ChevronsUpDown size={11} className="opacity-0 group-hover/th:opacity-30 shrink-0 transition-opacity" />
           )

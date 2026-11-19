@@ -1,6 +1,12 @@
-import { cn } from '@/lib/utils';
 import { ChevronDown } from 'lucide-react';
 import type { SelectHTMLAttributes } from 'react';
+import { cn } from '@/lib/utils';
+
+const labelStyle: React.CSSProperties = {
+  fontSize: '11px', fontWeight: 600, textTransform: 'uppercase',
+  letterSpacing: '.04em', color: 'var(--color-muted)',
+  display: 'block', marginBottom: '4px',
+};
 
 interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
   label?:    string;
@@ -11,32 +17,52 @@ interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
 export function Select({ label, error, className, id, children, style, ...props }: SelectProps) {
   const inputId = id ?? label?.toLowerCase().replace(/\s+/g, '_');
   return (
-    <div className="flex flex-col gap-2">
+    <div style={{ display: 'flex', flexDirection: 'column' }}>
       {label && (
-        <label htmlFor={inputId} className="text-[14px] font-medium text-[#8b949e]">
+        <label htmlFor={inputId} style={labelStyle}>
           {label}
-          {props.required && <span className="ml-0.5 text-[#f85149]">*</span>}
+          {props.required && <span style={{ color: 'var(--color-danger)', marginLeft: '2px' }}>*</span>}
         </label>
       )}
-      <div className="relative">
+      <div style={{ position: 'relative' }}>
         <select
           id={inputId}
           className={cn(
-            'h-9 w-full appearance-none rounded-md border border-[#484f58]',
-            'bg-[#0d1117] pr-9 text-[16px] text-[#e6edf3] outline-none',
-            'focus:border-[#58a6ff] focus:ring-1 focus:ring-[#58a6ff]/30',
+            'w-full appearance-none rounded border outline-none cursor-pointer',
+            'bg-[var(--color-surface)] text-[var(--color-text)]',
+            'border-[var(--color-border)]',
+            'focus:border-[var(--color-accent)]',
             'disabled:cursor-not-allowed disabled:opacity-50',
-            error && 'border-[#f85149]',
+            error && 'border-[var(--color-danger)]',
             className,
           )}
-          style={{ paddingLeft: '12px', ...style }}
+          style={{
+            height: '32px', fontSize: '13px',
+            paddingLeft: '10px', paddingRight: '28px',
+            boxShadow: '0 0 0 0 transparent',
+            transition: 'border-color .12s, box-shadow .12s',
+            ...style,
+          }}
+          onFocus={e => {
+            e.currentTarget.style.boxShadow = '0 0 0 3px color-mix(in srgb, var(--color-accent) 20%, transparent)';
+          }}
+          onBlur={e => {
+            e.currentTarget.style.boxShadow = '0 0 0 0 transparent';
+          }}
           {...props}
         >
           {children}
         </select>
-        <ChevronDown size={16} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8b949e]" />
+        <ChevronDown
+          size={14}
+          style={{
+            position: 'absolute', right: '8px', top: '50%',
+            transform: 'translateY(-50%)',
+            color: 'var(--color-muted)', pointerEvents: 'none',
+          }}
+        />
       </div>
-      {error && <p className="text-[14px] text-[#f85149]">{error}</p>}
+      {error && <p style={{ fontSize: '11px', color: 'var(--color-danger)', marginTop: '3px' }}>{error}</p>}
     </div>
   );
 }

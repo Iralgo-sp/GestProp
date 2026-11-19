@@ -58,10 +58,11 @@ const KIND_ICON: Record<Kind, typeof AlertTriangle> = {
   info:    Info,
   error:   XCircle,
 };
+/* Colores semánticos del confirm dialog — independientes del tema */
 const KIND_COLOR: Record<Kind, string> = {
-  warning: '#d29922',
-  info:    '#58a6ff',
-  error:   '#f85149',
+  warning: 'var(--color-warn)',
+  info:    'var(--color-accent)',
+  error:   'var(--color-danger)',
 };
 
 /**
@@ -106,9 +107,9 @@ export function ConfirmDialogHost() {
           </div>
           <div className="flex-1 pt-0.5 min-w-0">
             {current.opts.title && (
-              <p className="text-[16px] font-semibold text-[#e6edf3]">{current.opts.title}</p>
+              <p style={{ fontSize: '15px', fontWeight: 600, color: 'var(--color-text)' }}>{current.opts.title}</p>
             )}
-            <p className="mt-1 text-[15px] leading-relaxed text-[#8b949e] whitespace-pre-wrap break-words">{current.text}</p>
+            <p style={{ marginTop: '4px', fontSize: '13px', lineHeight: '1.6', color: 'var(--color-muted)', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{current.text}</p>
           </div>
         </div>
         <DialogFooter>

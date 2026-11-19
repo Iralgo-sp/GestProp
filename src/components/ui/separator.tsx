@@ -11,7 +11,7 @@ export function Separator({ orientation = 'horizontal', className }: SeparatorPr
     <Sep.Root
       orientation={orientation}
       className={cn(
-        'bg-[#30363d] shrink-0',
+        'bg-[var(--color-border)] shrink-0',
         orientation === 'horizontal' ? 'h-px w-full' : 'w-px h-full',
         className,
       )}

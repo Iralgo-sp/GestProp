@@ -1,29 +1,32 @@
 @import "tailwindcss";
 
-/* ── Tokens de diseño GestProp ───────────────────────────────── */
+/* ── Tokens de diseño HomeCore — paleta base = FinLock "claro" ─── */
 @theme {
-  /* Paleta base — dark neutro */
-  --color-bg:       #0f1117;
-  --color-sidebar:  #161b22;
-  --color-surface:  #1c2128;
-  --color-surface2: #21262d;
-  --color-border:   #30363d;
-  --color-text:     #e6edf3;
-  --color-muted:    #8b949e;
-  --color-accent:   #58a6ff;
-  --color-accent-h: #79c0ff;
-  --color-accent-bg: rgba(88, 166, 255, 0.15);
-  --color-primary-btn:   #1f6feb;
-  --color-primary-btn-h: #388bfd;
+  /* Paleta base — papel cálido (FinLock "claro") */
+  --color-bg:          #EBEEE6;
+  --color-sidebar:     #12180F;
+  --color-surface:     #F9FAF6;
+  --color-surface2:    #FFFFFF;
+  --color-border:      #D6DACE;
+  --color-border-soft: #E3E6DC;
+  --color-text:        #1E2A22;
+  --color-muted:       #57644F;
+  --color-accent:      #303E68;
+  --color-accent-h:    #26314F;
+  --color-accent-bg:   rgba(48, 62, 104, 0.10);
+  --color-primary-btn:   #303E68;
+  --color-primary-btn-h: #26314F;
+  --color-brass:         #9C7A3C;
 
   /* Semánticos */
-  --color-ok:       #3fb950;
-  --color-warn:     #d29922;
-  --color-danger:   #f85149;
-  --color-info:     #58a6ff;
+  --color-ok:       #2F6B4F;
+  --color-warn:     #9A6700;
+  --color-danger:   #A23B2E;
+  --color-info:     #303E68;
 
   /* Tipografía */
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-sans:  system-ui, 'Segoe UI', sans-serif;
+  --font-serif: ui-serif, Georgia, 'Iowan Old Style', 'Times New Roman', serif;
 
   /* Espaciado base */
   --radius-sm: 4px;
@@ -43,10 +46,14 @@ html, body, #root {
   background-color: var(--color-bg);
   color: var(--color-text);
   font-family: var(--font-sans);
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
+
+/* Añadir animaciones básicas para los dialogs */
+@keyframes fadeIn  { from { opacity: 0 } to { opacity: 1 } }
+@keyframes zoomIn  { from { opacity: 0; transform: translate(-50%,-50%) scale(.97) } to { opacity: 1; transform: translate(-50%,-50%) scale(1) } }
 
 /* Scrollbar delgada */
 ::-webkit-scrollbar       { width: 6px; height: 6px; }
@@ -62,7 +69,7 @@ html, body, #root {
    usa un fondo distinto (surface2) — si no, en temas oscuros apenas se
    distingue del fondo de la pantalla que hay detrás. */
 select option {
-  background-color: var(--color-surface2);
+  background-color: var(--color-surface);
   color: var(--color-text);
 }
 
@@ -188,7 +195,7 @@ img { -webkit-user-drag: none; pointer-events: none; }
 
 [data-theme="claro"] {
   --color-bg:            #EBEEE6;
-  --color-sidebar:       #F9FAF6;
+  --color-sidebar:       #12180F;
   --color-surface:       #f2f4ee;
   --color-surface2:      #FFFFFF;
   --color-border:        #D6DACE;
